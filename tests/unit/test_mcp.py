@@ -359,3 +359,30 @@ def test_cli_parity_byte_identical(ws, capsys):
                                                               "source": "x"})]) == 0
     assert cli.main(["mcp", "call", "flight_get", "{}"]) == 1
     assert "needs flight_id" in capsys.readouterr().err
+
+
+# ── Spec 09 v0.22 §11.1: levels on the MCP surfaces ──────────────────────────
+
+def test_flight_get_keeps_an_events_level_and_both_figures():
+    ev = {"event_id": "fuel_press_max@x", "source": "limit", "limit_id": "fuel_press_max", "label": "Fuel pressure maximum",
+          "param": "fuel_press_psi", "unit": "psi", "severity": "CAUTION", "level": "normal_range", "limit_type": "MAX",
+          "limit_value": 46.0, "outer_value": 51.0, "outer_note": "OM: acceptable for max. 3 s after a power setting change",
+          "observed_value": 47.6, "excess": 1.6, "elapsed_s": 100.0, "duration_s": 720.0, "outer_s": 0.0,
+          "text": "Fuel pressure 47.6 psi for 12 min — above the 46 psi normal maximum, below 51 psi."}
+    ins = {"id": "i1", "severity": "info", "level": "normal_range", "message": {"text": "t"}}
+    g = {"flight_analysis": {"flight_id": "f1", "header": {}, "phases": [], "exceedances": [ev]},
+         "insight_set": {"topics": [{"topic_id": "limit_exceedances", "insights": [ins]}]}}
+    out = T.shape_flight({}, g)
+    got = out["events"][0]
+    for k in ("level", "limit_value", "outer_value", "outer_note", "outer_s", "text"):
+        assert got[k] == ev[k], k
+    assert out["topics"][0]["insights"][0]["level"] == "normal_range"
+
+
+def test_profile_get_returns_both_figures(ws):
+    h, *_ = ws
+    server = M.Server()
+    res, _ = _tool(server, "profile_get", {})
+    fp = next(l for l in res["limits"] if l["id"] == "fuel_press_max")
+    assert (fp["limit_value"], fp["outer_value"], fp["band_allowance_s"]) == (46.0, 51.0, 3)
+    assert fp["outer_note"].startswith("OM:") and "51 psi" in fp["help"]

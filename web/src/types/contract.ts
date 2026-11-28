@@ -72,7 +72,17 @@ export interface ExceedanceEvent {
   limit_id?: string | null;
   event_id?: string;
   excess?: number | null;
+  // Spec 09 v0.22 §6.9 — absent before engine 1.2.0 (read as "limit").
+  // normal_range: between the normal and outer bounds, reported at info;
+  // limit: beyond the outer bound, and every event of a limit without one.
+  level?: EventLevel;
+  outer_value?: number;
+  outer_note?: string;
+  outer_s?: number;   // seconds beyond the outer bound inside a normal_range event
+  text?: string;      // a normal_range event's sentence, from the engine
 }
+
+export type EventLevel = "normal_range" | "limit";
 
 // Spec 09: one entry of the engine profile's limit catalogue, carried on
 // FlightAnalysis.limits.
@@ -98,6 +108,11 @@ export interface LimitDef {
   min_duration_by_phase?: Record<string, number> | null;
   requires_reached_since_start?: boolean;
   note?: string;
+  // Spec 09 v0.22 §11.1/§12.1.
+  outer_value?: number;
+  band_allowance_s?: number;
+  outer_note?: string;
+  help?: string;
 }
 
 // Spec 14 §5 Engine tab.
@@ -188,6 +203,8 @@ export interface Insight {
   events?: (InsightEvent | CasInsightEvent)[];
   // Spec 09 §6.3: false when this limit can't be filtered (the editor says why).
   filterable?: boolean;
+  // Spec 09 v0.22 §10.1: a limit's normal_range insight (info, band events).
+  level?: "normal_range";
 }
 
 // A CAS event as carried on its limit_exceedances insight — no observed
@@ -221,6 +238,8 @@ export interface InsightEvent {
   // magnitude, then duration (v0.21).
   suppressed_by: "phase" | "duration" | "magnitude" | null;
   phases?: string[]; // v0.20: the phases the event's rows lie in, in order
+  level?: EventLevel; // v0.22
+  text?: string;      // v0.22: a normal_range event's sentence
 }
 
 // Spec 14 §7.3 — one entry per configured trigger on a topic, whether or
@@ -439,6 +458,10 @@ export interface Frequency {
   delta: number | null;
   z: number | null;
   qualifies: boolean;
+  // Spec 12 v0.11 §5.8: a limit with an outer bound has this frequency
+  // for its normal_range events and `outer` for its limit-level ones.
+  level?: EventLevel;
+  outer?: Frequency;
 }
 
 // Spec 12 §9.3 (Session C, extended Session D) — the fixed readiness-
@@ -471,6 +494,9 @@ export interface EventTick {
   date: string;
   x: number | null;
   has_event: boolean;
+  // Spec 12 v0.11 §8.4: for a limit with an outer bound, the level of the
+  // flight's events (limit when any lies beyond the outer bound).
+  level?: EventLevel | null;
   // Spec 12 v0.10 §8.4: on a CAS alert's metric, the flight's events for
   // the tick tooltip.
   cas_events?: { classification: "GROUND" | "IN_FLIGHT"; phase: string; duration_s: number; not_lane_check_reason?: NotLaneCheckReason }[];
@@ -491,6 +517,10 @@ export interface FleetMetric {
   frequency?: Frequency;
   events?: EventTick[];
   readiness?: Readiness;
+  // Spec 12 v0.11 §8.4: a limit with an outer bound (Spec 09 §6.9) — the
+  // bound, and the same bound on the peak_excess scale.
+  outer_value?: number;
+  outer_excess?: number;
 }
 
 // Spec 12 §7/§11.2 — engine-computed ordering over metrics[*].shift.
@@ -1307,6 +1337,12 @@ export interface FilterPreview {
     visible_events: number;
     visible_by_phase: Record<string, number>;
     excludes_every_phase: boolean;
+  } | null;
+  // Spec 09 v0.22 §12.1: for a limit with an outer bound, events hidden
+  // and left visible at each level.
+  levels?: {
+    suppressed: Record<EventLevel, number>;
+    visible: Record<EventLevel, number>;
   } | null;
 }
 

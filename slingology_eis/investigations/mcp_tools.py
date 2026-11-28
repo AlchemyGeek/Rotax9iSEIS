@@ -185,14 +185,18 @@ def shape_flight(args: dict, g: dict) -> dict:
     phase_min: dict = {}
     for p in fa.get("phases") or []:
         phase_min[p["phase"]] = round(phase_min.get(p["phase"], 0.0) + (p["end_s"] - p["start_s"]) / 60.0, 1)
-    ev_keys = ("event_id", "source", "label", "param", "severity", "limit_type", "limit_value", "observed_value",
-               "excess", "unit", "start_utc", "elapsed_s", "duration_s", "note")
+    # Spec 09 v0.22 §11.1: a limit event's level, and for a limit with an
+    # outer bound that bound, its OM qualifier and a normal_range event's text.
+    ev_keys = ("event_id", "source", "label", "param", "severity", "level", "limit_type", "limit_value",
+               "outer_value", "observed_value", "excess", "unit", "start_utc", "elapsed_s", "duration_s",
+               "outer_s", "outer_note", "text", "note")
     topics = []
     for t in (g.get("insight_set") or {}).get("topics") or []:
         if not t.get("enabled", True):
             continue
         topics.append({"topic_id": t["topic_id"], "analysis": (t.get("analysis") or {}).get("text"),
                        "insights": [{"id": i.get("id"), "severity": i.get("severity"),
+                                     **({"level": i["level"]} if i.get("level") else {}),
                                      "message": (i.get("message") or {}).get("text")} for i in t.get("insights") or []],
                        "triggers": [{"type": s.get("type"), "met": s.get("met"), "detail": s.get("detail")}
                                     for s in t.get("trigger_status") or []]})

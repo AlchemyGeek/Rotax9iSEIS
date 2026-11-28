@@ -58,9 +58,9 @@ The ENGINE ECU caution comes from the engine computer, and when it appears matte
 ## limit_exceedances
 title: Operators Manual limits
 applies_to: all
-last_reviewed: 2026-10-02
+last_reviewed: 2026-11-28
 
-This checks every reading the engine reports against the limits in the Rotax Operators Manual for your engine: temperatures, pressures, RPM, manifold pressure, voltage, EGT split and time at takeoff power. Moments when a reading is expected to be out of range, such as engine start, warm-up or the fuel pump test, are allowed for, and very brief blips are ignored. Each limit that was exceeded appears once, with how long and by how much, and links to that moment on the chart. If a limit is exceeded on every flight because of a known sensor or installation characteristic, you can set a filter with a note; the app keeps watching the filtered limit and tells you if the pattern changes.
+This checks every reading the engine reports against the limits in the Rotax Operators Manual for your engine: temperatures, pressures, RPM, manifold pressure, voltage, EGT split and time at takeoff power. Moments when a reading is expected to be out of range, such as engine start, warm-up or the fuel pump test, are allowed for, and very brief blips are ignored. Each limit that was exceeded appears once, with how long and by how much, and links to that moment on the chart. Some limits have two figures in the manual, a normal one and an outer one that is acceptable for a short time, such as fuel pressure up to 51 psi for 3 s after a power change: a reading between the two is shown at info with both figures, and only a reading past the outer figure is reported at the limit's own severity. If a limit is exceeded on every flight because of a known sensor or installation characteristic, you can set a filter with a note; the app keeps watching the filtered limit and tells you if the pattern changes.
 
 ## flight_summary
 title: Flight summary numbers

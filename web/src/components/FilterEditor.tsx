@@ -235,8 +235,16 @@ export function FilterEditor({
           </div>
         ) : (
         <div className="mono" style={{ fontSize: 11, color: "var(--text-secondary)", marginTop: 3, lineHeight: 1.5 }}>
-          OM {limit.limit_type === "MIN" ? "min" : "max"} {limit.limit_value} {unit}
+          OM {limit.outer_value !== undefined ? "normal " : ""}{limit.limit_type === "MIN" ? "min" : "max"} {limit.limit_value} {unit}
+          {limit.outer_value !== undefined && <> · outer {limit.outer_value} {unit}</>}
           {flightPeak !== undefined && flightPeak !== null && <> · this flight {sign}{fmt(flightPeak)} {unit}</>}
+          {limit.outer_value !== undefined && (
+            // Spec 09 v0.22 §7.6/§12.1: one filter covers both levels.
+            <div data-testid="filter-levels-note" style={{ fontFamily: "inherit" }}>
+              {limit.outer_note ? `${limit.outer_note.replace(/\.?$/, ".")} ` : ""}
+              Readings between the two are reported at info; the filter applies to them and to readings beyond {limit.outer_value} {unit}.
+            </div>
+          )}
         </div>
         )}
         {!isCas && liveMag && liveMag.n > 0 && (
@@ -385,6 +393,12 @@ export function FilterEditor({
                     {preview.phases.visible_events > 0 &&
                       ` (${Object.entries(preview.phases.visible_by_phase).map(([ph, n]) => `${ph} ${n}`).join(" · ")})`}
                   </div>
+                </div>
+              )}
+              {preview.levels && (
+                <div data-testid="level-preview" style={{ marginTop: 6 }}>
+                  Hidden: {preview.levels.suppressed.normal_range} between the OM figures, {preview.levels.suppressed.limit} beyond {limit.outer_value} {unit}.
+                  {" "}Still visible: {preview.levels.visible.normal_range} between the OM figures, {preview.levels.visible.limit} beyond {limit.outer_value} {unit}.
                 </div>
               )}
             </>

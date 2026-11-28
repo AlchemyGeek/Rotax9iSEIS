@@ -380,6 +380,7 @@ export function Trends() {
                         events={metric.events}
                         frequency={metric.frequency}
                         verb={panel.cas_id ? "occurred" : "exceeded"}
+                        outer={metric.outer_value != null ? { value: metric.outer_value, unit: fleet.metrics[m.metric_id]?.unit === "%" ? undefined : metric.unit } : undefined}
                         highlightFlight={highlightFlight}
                         onOpenFlight={(id) => navigate(`/flights/${id}`)}
                       />
@@ -390,7 +391,9 @@ export function Trends() {
                     <TrendsPanelStrip
                       metricId={m.metric_id}
                       metric={metric}
-                      label={metricLabel(m.metric_id)}
+                      label={metricLabel(m.metric_id, metric.outer_value != null
+                        ? { value: metric.outer_value, unit: fleet.metrics[m.metric_id.replace(/_time_beyond_outer_pct$/, "_peak_excess")]?.unit }
+                        : undefined)}
                       // Spec 12 §11.7 (Session C): per-limit
                       // metrics (and overboost_time) now carry
                       // their real unit from the engine profile;

@@ -62,6 +62,12 @@ Writing rules (the same as the EIS Research page, Spec 06 §8):
   its page, the aircraft's own spread). A finding never contains one.
 - **Every magnitude beside its reference**: "swing 180 rpm, against the OM's ±… (OM 916 iS, Ed. 1, p. 2-5)" or
   "against this aircraft's own spread (IQR 170–190)". Never a bare number.
+- **A reading between the OM's normal and outer figures is not an exceedance.** Some limits have two
+  figures (`profile_get`: `limit_value` and `outer_value`, with the OM's qualifier in `outer_note`); an event
+  with `level: "normal_range"` lies between them. Describe it with both figures and the qualifier — "47.6 psi
+  for 12 min, above the OM's 46 psi normal maximum and below its 51 psi outer figure (OM: acceptable for max.
+  3 s after a power setting change)" — never as exceeding, breaching or over a limit. Only a `level: "limit"`
+  event is past the OM limit.
 - **Describe a cycle as a swing about the setpoint**: "rpm swings 180 rpm peak to peak about 5,650 rpm, every
   3.8 s" — not "rpm drops by 180".
 - **Cite OM pages** you read with `document_read` (name, page). Quote at most a sentence.
@@ -159,7 +165,8 @@ caveats and the per-slice rows. In a notebook each returns a `Result`: `print(r)
 
 - `aircraft_get` — the aircraft record and the owner's notes. Read the notes: they say what was changed and
   when (a new propeller, a governor adjustment).
-- `profile_get` — the engine profile's limits with their OM references.
+- `profile_get` — the engine profile's limits with their OM references; a limit with an outer bound gives both
+  figures (`limit_value`, `outer_value`) and the OM's qualifier (`outer_note`).
 - `documents_list`, `document_read` — the owner's manuals and bulletins, read in place: `{"name":
   "Bulletins/APL-SB-23.pdf", "find": "hunting"}` (case and accents ignored) or `{"name": "om.pdf", "page": 45,
   "pages": 2}` (at most 3 pages). Notebook: `eis.document("om.pdf").find("boost")`, `.page(45)`.

@@ -1,5 +1,6 @@
 import type {
-  CasEvent, ExceedanceEvent, FilterTarget, FlightAnalysis, FlightEvent, Insight, InsightSet, InsightSeverity, Phase,
+  CasEvent, EventLevel, ExceedanceEvent, FilterTarget, FlightAnalysis, FlightEvent, Insight, InsightSet, InsightSeverity,
+  LimitDef, Phase,
 } from "../types/contract";
 import { phaseAtTime } from "./phases";
 import { notLaneCheckText } from "./casEvent";
@@ -37,6 +38,13 @@ export interface EventRow {
   phases: string[] | null;
   insight: Insight | null;
   eventIndex: number; // index into insight.events / insight.evidence
+  // Spec 09 v0.22 §6.9 / Spec 03 v0.41 §5.2: limit events only. A
+  // normal_range event reads its engine sentence (both figures, the OM's
+  // qualifier) instead of "against the OM max"; every limit event's
+  // expanded row ends with the limit's help sentence.
+  level: EventLevel | null;
+  levelText: string | null;
+  help: string | null;
 }
 
 export interface FilteredGroup {
@@ -58,7 +66,14 @@ function fmtNum(v: number): string {
 }
 
 function limitTargetLabel(e: ExceedanceEvent): string {
-  return `${e.label} (${e.limit_type === "MIN" ? "min" : "max"} ${fmtNum(e.limit_value)} ${e.unit})`;
+  const side = e.limit_type === "MIN" ? "min" : "max";
+  const outer = e.outer_value !== undefined ? ` · outer ${fmtNum(e.outer_value)} ${e.unit}` : "";
+  return `${e.label} (${side} ${fmtNum(e.limit_value)} ${e.unit}${outer})`;
+}
+
+function limitHelp(limits: LimitDef[] | undefined, e: ExceedanceEvent): string | null {
+  const def = (limits ?? []).find((l) => l.id === e.limit_id && l.limit_type === e.limit_type);
+  return def?.help ?? null;
 }
 
 export function buildEventRows(fa: FlightAnalysis, insightSet: InsightSet): EventRow[] {
@@ -84,6 +99,7 @@ export function buildEventRows(fa: FlightAnalysis, insightSet: InsightSet): Even
         excessText: null, reason: notLaneCheckText(e),
         severity: hit?.insight.severity ?? null, filterState, insight: hit?.insight ?? null, eventIndex: hit?.index ?? 0,
         suppressedBy: insEvent?.suppressed_by ?? null, phases: null,
+        level: null, levelText: null, help: null,
       };
     }
     const lim = e as ExceedanceEvent;
@@ -98,6 +114,8 @@ export function buildEventRows(fa: FlightAnalysis, insightSet: InsightSet): Even
       reason: limEvent?.suppressed_by === "phase" ? `suppressed (phase: ${(limEvent.phases ?? []).join(", ")})` : null,
       severity: hit?.insight.severity ?? null, filterState, insight: hit?.insight ?? null, eventIndex: hit?.index ?? 0,
       suppressedBy: limEvent?.suppressed_by ?? null, phases: limEvent?.phases ?? null,
+      level: lim.level ?? "limit", levelText: lim.level === "normal_range" ? (lim.text ?? null) : null,
+      help: limitHelp(fa.limits, lim),
     };
   });
 

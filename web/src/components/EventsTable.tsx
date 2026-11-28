@@ -176,11 +176,19 @@ function Row({ row, muted, expanded, onToggle, ...props }: EventsTableProps & { 
         <tr style={{ borderBottom: filterOpen || noteOpen ? "none" : "1px solid var(--border)" }}>
           <td colSpan={9} style={{ padding: "4px 10px 10px 34px", fontSize: 12, color: "var(--text-secondary)" }}>
             {lim ? (
-              <span className="mono">
-                {lim.observed_value.toFixed(1)} {lim.unit} against the OM {lim.limit_type === "MIN" ? "min" : "max"} {lim.limit_value} {lim.unit}
-                {" · "}{fmtDuration(lim.duration_s)} · {row.phase ?? "phase unknown"}
-                {lim.start_utc ? ` · from ${lim.start_utc.slice(11, 19)} UTC` : ""}
-              </span>
+              <>
+                {row.levelText ? (
+                  // Spec 09 v0.22 §6.9.5: the engine's sentence — both figures and the OM's qualifier.
+                  <span data-testid="event-level-text">{row.levelText}</span>
+                ) : (
+                  <span className="mono">
+                    {lim.observed_value.toFixed(1)} {lim.unit} against the OM {lim.limit_type === "MIN" ? "min" : "max"} {lim.limit_value} {lim.unit}
+                    {" · "}{fmtDuration(lim.duration_s)} · {row.phase ?? "phase unknown"}
+                    {lim.start_utc ? ` · from ${lim.start_utc.slice(11, 19)} UTC` : ""}
+                  </span>
+                )}
+                {row.help && <div data-testid="event-limit-help" style={{ marginTop: 4, color: "var(--text-tertiary)", whiteSpace: "normal" }}>{row.help}</div>}
+              </>
             ) : (
               <CasEventDetails
                 defaultOpen

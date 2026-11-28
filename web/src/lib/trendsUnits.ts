@@ -20,13 +20,17 @@ export const TRENDS_METRIC_UNITS: Record<string, string> = {
 
 export function unitFor(metricId: string): string {
   if (metricId in TRENDS_METRIC_UNITS) return TRENDS_METRIC_UNITS[metricId];
-  if (metricId.endsWith("_time_above_pct")) return "%";
+  if (metricId.endsWith("_time_above_pct") || metricId.endsWith("_time_beyond_outer_pct")) return "%";
   if (metricId.endsWith("_block_s")) return "s";
   return "";
 }
 
 // "cylinder 3" for egt3_deviation, else the metric id humanized.
-export function metricLabel(metricId: string): string {
+// Spec 12 v0.11 §8.4: time_beyond_outer_pct names its bound when known.
+export function metricLabel(metricId: string, outer?: { value: number; unit?: string }): string {
+  if (metricId.endsWith("_time_beyond_outer_pct") && outer) {
+    return `time beyond ${outer.value}${outer.unit ? ` ${outer.unit}` : ""}, % of engine time`;
+  }
   const cyl = /^egt([1-4])_deviation$/.exec(metricId);
   if (cyl) return `cylinder ${cyl[1]}`;
   if (metricId === "egt_spread") return "EGT spread";

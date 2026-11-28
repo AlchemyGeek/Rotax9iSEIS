@@ -592,13 +592,22 @@ export function Settings() {
                       }
                       if (lim.min_rpm) suppression.push(`rpm ≥ ${lim.min_rpm}`);
                       if (lim.requires_reached_since_start) suppression.push("after first reached this flight");
+                      if (lim.band_allowance_s) suppression.push(`between the figures: must persist over ${lim.band_allowance_s}s`);
                       return (
                         <tr key={`${lim.id}-${lim.limit_type}`} style={{ borderTop: "1px solid var(--border-subtle)" }}>
                           <td style={{ padding: "6px 8px 6px 0", color: "var(--text-primary)" }}>{lim.label}</td>
                           <td className="mono" style={{ padding: "6px 8px", color: "var(--text-secondary)" }}>
                             {lim.limit_type === "MIN" ? "≥" : "≤"} {lim.limit_value} {lim.unit}
+                            {lim.outer_value !== undefined && (
+                              // Spec 09 v0.22 §6.9: the normal figure, then the outer one with the OM's qualifier.
+                              <div style={{ color: "var(--text-tertiary)" }} title={lim.outer_note}>
+                                outer {lim.limit_type === "MIN" ? "≥" : "≤"} {lim.outer_value} {lim.unit}
+                              </div>
+                            )}
                           </td>
-                          <td style={{ padding: "6px 8px", color: "var(--text-tertiary)" }}>{lim.severity}</td>
+                          <td style={{ padding: "6px 8px", color: "var(--text-tertiary)" }}>
+                            {lim.outer_value !== undefined ? <>info between · {lim.severity} beyond</> : lim.severity}
+                          </td>
                           <td style={{ padding: "6px 8px", color: "var(--text-tertiary)" }}>{suppression.join(" · ") || "—"}</td>
                         </tr>
                       );

@@ -17,6 +17,9 @@ import { ECU_CLASS_LABEL, NOT_LANE_CHECK_PHRASE } from "../lib/casEvent";
 // ticks carry the flight's alert events, named in the tooltip.
 
 function tickDetail(e: EventTick): string {
+  // Spec 12 v0.11 §8.4: a limit with an outer bound names the level.
+  if (e.level === "limit") return "beyond the OM outer figure";
+  if (e.level === "normal_range") return "between the normal and outer figures";
   if (!e.cas_events?.length) return e.has_event ? "event" : "no event";
   return e.cas_events
     .map((c) => `${ECU_CLASS_LABEL[c.classification]} (${c.phase}), ${Math.round(c.duration_s)} s`
@@ -32,9 +35,11 @@ interface Props {
   onOpenFlight: (flightId: string) => void;
   // "occurred" for an alert (it has no limit to exceed).
   verb?: "exceeded" | "occurred";
+  // Spec 12 v0.11 §8.4: a limit with an outer bound, for the header.
+  outer?: { value: number; unit?: string };
 }
 
-export function EventStrip({ events, frequency, highlightFlight, onOpenFlight, verb = "exceeded" }: Props) {
+export function EventStrip({ events, frequency, highlightFlight, onOpenFlight, verb = "exceeded", outer: outerBound }: Props) {
   const split = Math.max(0, events.length - frequency.recent.flights);
   const referenceEvents = events.slice(0, split);
   const recentEvents = events.slice(split);
@@ -53,7 +58,7 @@ export function EventStrip({ events, frequency, highlightFlight, onOpenFlight, v
       });
     }
 
-    const data = events.map((e) => [e.x, 1, e.flight_id, e.date, e.has_event, tickDetail(e)]);
+    const data = events.map((e) => [e.x, 1, e.flight_id, e.date, e.has_event, tickDetail(e), e.level ?? null]);
 
     return {
       animation: false,
@@ -73,10 +78,12 @@ export function EventStrip({ events, frequency, highlightFlight, onOpenFlight, v
           data,
           symbol: "rect",
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          symbolSize: (val: any) => [val[2] === highlightFlight ? 5 : 3, val[4] ? 16 : 7],   // white alone is close to the grey ticks
+          // A normal_range tick is a shorter mark than a limit-level one (§8.4).
+          symbolSize: (val: any) => [val[2] === highlightFlight ? 5 : 3, val[4] ? (val[6] === "normal_range" ? 11 : 16) : 7],   // white alone is close to the grey ticks
           itemStyle: {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            color: (p: any) => (p.data[2] === highlightFlight ? colors.chartHighlight : p.data[4] ? colors.textSecondary : colors.borderSubtle),
+            color: (p: any) => (p.data[2] === highlightFlight ? colors.chartHighlight
+              : p.data[4] ? (p.data[6] === "normal_range" ? colors.severityInfo : colors.textSecondary) : colors.borderSubtle),
           },
         },
         // Each shaded region is its own silent, dataless series — a
@@ -90,8 +97,16 @@ export function EventStrip({ events, frequency, highlightFlight, onOpenFlight, v
     } as EChartsOption;
   }, [events, recentEvents, referenceEvents, highlightFlight]);
 
-  const header = `${verb} on ${frequency.recent.events} of ${frequency.recent.flights} recent flight`
-    + `${frequency.recent.flights === 1 ? "" : "s"} · ${frequency.reference.events} of ${frequency.reference.flights} earlier`;
+  const outer = frequency.outer;
+  const beyond = outerBound ? `beyond ${outerBound.value}${outerBound.unit ? ` ${outerBound.unit}` : ""}` : "beyond the outer figure";
+  const header = outer
+    // Spec 12 v0.11 §8.4: both frequencies, the normal_range one first;
+    // never "exceeded" of the band.
+    ? `in the normal range on ${frequency.recent.events} of ${frequency.recent.flights} recent flight`
+      + `${frequency.recent.flights === 1 ? "" : "s"} · ${frequency.reference.events} of ${frequency.reference.flights} earlier`
+      + `; ${beyond} on ${outer.recent.events} of ${outer.recent.flights} · ${outer.reference.events} of ${outer.reference.flights}`
+    : `${verb} on ${frequency.recent.events} of ${frequency.recent.flights} recent flight`
+      + `${frequency.recent.flights === 1 ? "" : "s"} · ${frequency.reference.events} of ${frequency.reference.flights} earlier`;
 
   return (
     <div>

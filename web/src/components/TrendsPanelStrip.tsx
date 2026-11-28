@@ -247,6 +247,20 @@ export function TrendsPanelStrip({
       }
     }
 
+    // Spec 12 v0.11 §8.4: a limit with an outer bound draws it as a second
+    // line on its peak_excess strip, on the excess scale.
+    if (metric.outer_excess != null && metric.outer_value != null && _metricId.endsWith("_peak_excess")) {
+      markLines.push({
+        silent: true, symbol: "none",
+        lineStyle: { color: colors.severityLimit, type: "dotted", width: 1.5 },
+        label: {
+          formatter: `OM outer figure (${withUnit(metric.outer_value, unit)})`, position: "insideEndTop",
+          color: colors.severityLimit, fontFamily: fontSans, fontSize: 10,
+        },
+        data: [{ yAxis: metric.outer_excess }],
+      });
+    }
+
     // §8.3/§8.4 (Session F) — the whole-history fit, a detail strip:
     // off by default, shown only with the panel's own affordance on.
     // FleetMetric.trend carries only a slope (Spec 01 §8.4), no
