@@ -1,6 +1,6 @@
 # SlingologyEIS — Rotax iS Engine Analytics
 
-**Version 1.1.2** — check yours with `slingology-eis --version`.
+**Version 1.2.0** — check yours with `slingology-eis --version`.
 
 Free, open-source engine health analytics for Rotax iS FADEC-controlled aircraft engines
 (912iS, 915iS, 916iS), built for how these engines actually work rather than retrofitted
@@ -24,7 +24,11 @@ read where they are, never copied or uploaded:
   investigation as a notebook; the EIS pages run at `127.0.0.1:8420` while Desktop is open. See
   *Investigations* below.
 
-**Status:** 1.1.0 adds *Investigations*: a Claude Desktop extension through which your own Claude
+**Status:** 1.2.0 reads both figures the Operators Manual gives for fuel pressure and oil
+pressure — the normal one and the wider one it allows briefly — so a reading between them is shown
+at *info* with both figures, and only a reading past the outer figure is an event at the limit's
+severity. 1.1.x gave investigation notebooks an answer-first shape and redesigned the Research page
+and the Journal. 1.1.0 added *Investigations*: a Claude Desktop extension through which your own Claude
 asks questions of your flights with EIS's deterministic instruments, reads the Operators Manual
 and service bulletins from your folders, and writes a Jupyter notebook you read in the app or run
 in JupyterLab; period/swing strips and *Mark for Claude* on the flight chart; an inbox that raises

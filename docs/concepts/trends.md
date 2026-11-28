@@ -17,7 +17,7 @@ A single unusual flight can be weather, a long taxi, a short hop. A metric that 
 
 The top of the page is a plain-language list, one row per metric that has moved, ranked by how far it moved:
 
-> **Cylinder balance · cylinder 4** — cylinder 4 is about 6.1 °F running hotter than it used to (relative to the other cylinders) — last 11 flights (10.6 h) vs. 50 earlier flights — *and the rate of change has shifted*
+> **Cylinder balance · EGT spread** — EGT spread is about 4.6 °F running wider than it used to — last 8 flights (10.2 h) vs. 55 earlier flights
 
 Each row names the area and metric, states the change in the metric's own units and direction, says which flights were compared, and adds qualifiers where they apply: the rate of change has shifted (a *bend* — the metric was drifting slowly and now drifts faster, or has started to); the recent average is *within 25 % of the OM limit*; it has reached *the edge of your filter band*; or, for a pinned reference, *since <your label>*. There are no severity colours here; the ranking is the message.
 
@@ -48,13 +48,18 @@ Below the summary, metrics are grouped into panels. Each strip plots the metric 
 - **Thermal** — oil and coolant peaks, with climb thermal rate as context.
 - **Boost / power** — time at takeoff power against the 300 s limit; boost at takeoff as the difference from your own model (the model's fit is in the caption).
 - **Fuel · planning** — cruise efficiency and cruise fuel flow. Marked *planning* because they reflect wind, weight and power setting; listed last.
-- **Limit: …** — one panel per Operators Manual limit that is filtered or has ever been exceeded in this workspace. The first strip is an **event strip**: a tick per flight that had an event, headed *exceeded on 2 of 12 recent flights · 1 of 46 earlier* — how often is the primary signal. Below it, the size of the excess on the flights that had one, with the limit as the zero line and any filter band drawn.
+- **Limit: …** — one panel per Operators Manual limit that is filtered or has ever been exceeded in this workspace. The first strip is an **event strip**: a tick per flight that had an event, headed *exceeded on 2 of 12 recent flights · 1 of 46 earlier* — how often is the primary signal. Below it, the size of the excess on the flights that had one, with the limit as the zero line and any filter band drawn. For a limit with two figures, ticks for readings between them sit at half height in the info colour and the header gives both frequencies (*in the normal range on 8 of 8 recent flights · 55 of 55 earlier; beyond 51 psi on 0 of 8 · 0 of 55*); the excess strip draws the outer figure as a dotted line, and a *time beyond the outer figure* strip shows how much of each flight was spent past it.
 - **Alert: ENGINE ECU** — the same event strip for engine-computer alerts that were not expected.
 - **Never exceeded (N)** — a collapsed group of limits with nothing to show.
 
 <figure class="screenshot" markdown>
 ![A Trends panel: a metric over engine hours with reference band, recent window and OM line](../img/trends-panel.png){ .screenshot }
 <figcaption>One strip: reference band, recent window, outliers ringed, the OM limit drawn.</figcaption>
+</figure>
+
+<figure class="screenshot" markdown>
+![The fuel-pressure limit panel: the normal-range ticks on every flight, the excess strip with the 51 psi outer figure dotted, and the time-beyond strip at zero](../img/trends-limit-two-figures.png){ .screenshot }
+<figcaption>A two-figure limit on Trends: fuel pressure sits in the normal range on every flight, and has never gone past the 51 psi outer figure.</figcaption>
 </figure>
 
 ## Readiness notes

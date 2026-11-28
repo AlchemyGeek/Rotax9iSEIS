@@ -6,9 +6,9 @@
 
 ## The idea
 
-Every engine has quirks. A fuel-pressure sender that reads a couple of psi high. A prop governor that lets the RPM touch 5,820 for a few seconds on every takeoff. A cylinder that has always run 50 °F hotter. Report them once and they are information; report them on every flight and they are noise that buries the thing you actually need to see.
+Every engine has quirks. An idle set a little low, so the RPM dips under the manual's minimum while taxiing. A prop governor that lets the RPM touch 5,820 for a few seconds on every takeoff. A cylinder that has always run 50 °F hotter. Report them once and they are information; report them on every flight and they are noise that buries the thing you actually need to see.
 
-The app will not decide for you that a quirk is harmless. What it offers instead is a way for you to say so, in a form that is recorded, reversible, and still watched. That last part matters: a filtered limit is not switched off. The app keeps measuring it and tells you if the pattern changes — if the sender starts reading five psi high instead of two, or the overshoot starts lasting longer.
+The app will not decide for you that a quirk is harmless. What it offers instead is a way for you to say so, in a form that is recorded, reversible, and still watched. That last part matters: a filtered limit is not switched off. The app keeps measuring it and tells you if the pattern changes — if the idle starts dipping 300 rpm low instead of 100, or the overshoot starts lasting longer.
 
 ## Scope: this flight, or every flight?
 
@@ -26,13 +26,15 @@ The question to ask of any decision is *what does it apply to*. The app answers 
 
 A filter says: *on my aircraft this limit is exceeded in a way I understand and accept, within these bounds.* One filter per limit per workspace, created from any event row (*Filter this limit…*) or from the limit's insight card. It has up to three independent conditions, and an event is tolerated if **any one** of them covers it:
 
-- **Magnitude** — "a little past the limit is fine": up to a fixed amount in the limit's own units (say +2.5 psi), a percentage of the limit, or, once there is enough history, a number of standard deviations from the filter's own reference.
+- **Magnitude** — "a little past the limit is fine": up to a fixed amount in the limit's own units (say 150 rpm), a percentage of the limit, or, once there is enough history, a number of standard deviations from the filter's own reference.
 - **Duration** — "brief excursions are fine": events up to N seconds are tolerated.
 - **Excluded phases** — "not during taxi": an event lying wholly within the phases you tick is tolerated. The app can pre-select the phase of the event you started from, but only if you ask.
 
 Before you save, a preview says exactly what the filter would do across the workspace: *This would hide 412 events on 38 flights; 2 flights would still show a breach.* A note is required for a **WARNING** limit and optional for a **CAUTION**; one limit — oil pressure minimum — can never be filtered, and the 5,800 rpm ceiling allows only a small absolute tolerance.
 
-Afterwards, tolerated events collapse on every Flight view into one line per limit — *17 fuel pressure events within your filter, up to +2.5 psi* — expandable if you want the detail. An event the filter does not cover is a **breach**: shown as an ordinary row, marked *beyond your filter*.
+Afterwards, tolerated events collapse on every Flight view into one line per limit — *2 idle RPM minimum events within your filter* — expandable if you want the detail. An event the filter does not cover is a **breach**: shown as an ordinary row, marked *beyond your filter*.
+
+On a limit with two figures (fuel pressure, oil pressure maximum) one filter covers both levels, measured from the normal figure; the editor shows both figures with the manual's wording, and its preview counts the readings between the figures and those beyond the outer one separately. Readings between the figures are already at **info**, so most aircraft never need a filter there — a filter is for an event *past a limit* that you understand.
 
 <figure class="screenshot" markdown>
 ![The filter editor opened from an event row, with its preview](../img/filter-editor.png){ .screenshot }
@@ -50,7 +52,7 @@ Afterwards, tolerated events collapse on every Flight view into one line per lim
 
 Every topic card shows its triggers and their current values under *▸ triggers*. *Edit rules…* (or *Edit trigger ↓* on an insight) opens an editor beside the card where you can change the numbers — how many flights a comparison needs, how strong a trend must be before it is reported, a trigger's severity label — or switch the topic off. Triggers that follow an Operators Manual limit are shown as such and cannot be given a different number.
 
-As you edit, a live preview counts the effect across the workspace: *On your 61 flights: 4 changes (1 newly flagged, 3 cleared)*, with the affected flights linked. *Apply to all flights* saves it; *Reset to shipped* puts a rule back to the app's default. While any rule differs from shipped, the Journal shows the current and shipped values side by side.
+As you edit, a live preview counts the effect across the workspace: *On your 63 flights: 4 changes (1 newly flagged, 3 cleared)*, with the affected flights linked. *Apply to all flights* saves it; *Reset to shipped* puts a rule back to the app's default. While any rule differs from shipped, the Journal shows the current and shipped values side by side.
 
 <figure class="screenshot" markdown>
 ![The rule editor beside a topic card, with its fleet-wide preview](../img/rule-editor.png){ .screenshot }

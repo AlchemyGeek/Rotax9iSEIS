@@ -15,6 +15,74 @@ flights whose stored result predates the running engine. Web-only changes don't 
 
 ---
 
+## 1.2.0 — unreleased
+
+**Two figures from the Operators Manual: the normal range and the outer bound** (Spec 09 v0.22–v0.23
+§6.9, Phase 9). Where the OM prints two figures for one reading — fuel pressure 46 psi with 51 psi
+acceptable for at most 3 s after a power setting change; oil pressure 72.5 psi with 101.5 psi
+acceptable at cold start and warming up — the engine profile now holds both. A reading between
+them is an **info** event that carries both figures and the OM's own words and is never called an
+exceedance; only a reading past the outer figure is an event at the limit's severity.
+
+**Existing workspaces:** the engine version moves to 1.2.0, so the next Sync offers to re-analyse
+every stored flight. Say yes once. On the 126 test logs the only changes are the fuel- and
+oil-pressure limits below; every other limit's events are identical.
+
+### Limits (Spec 09 §6.9, Spec 01 v0.32)
+
+- **Two levels under one limit.** A limit with an outer bound forms *normal range* events between
+  the figures, at info, and *limit* events beyond the outer figure, at the limit's severity. A
+  band excursion of 3 s or less is dropped (the OM's allowance; applied to every short excursion,
+  with or without a power change — owner, Q16). The allowance never applies beyond the outer
+  bound. The limit's own gates (phases, minimum rpm, minimum duration) apply at both levels.
+- **Event text** is built from the profile: *Fuel pressure 47.6 psi for 12 min — above the 46 psi
+  normal maximum, below 51 psi. OM: acceptable for max. 3 s after a power setting change.*
+- **Profile changes (916iS, 915iS, 912iS):**
+  - `fuel_press_max`: outer bound 51 psi, 3 s allowance; the per-phase minimum durations (climb
+    10 s, cruise 30 s, descent 10 s) are removed, so taxi, takeoff and landing are checked again;
+    `min_rpm: 1000` added (with the engine stopped the pump alone holds the rail in the band).
+  - `fuel_press_min`: outer bound 36 psi, 3 s allowance; `min_rpm` and 10 s kept.
+  - `oil_press_max`: outer bound 101.5 psi (102 on the 912iS), no allowance.
+    `oil_press_cold_max` is **retired** — its figure is now the outer bound; a filter on it
+    reports *unknown limit*, notes stay on their flights.
+  - `oil_press_min_low_rpm` added to the 916iS and 915iS: 11.6 psi below 3,500 rpm, WARNING, not
+    filterable, 10 s (this project's duration, not an OM figure: oil pressure takes up to 5 s to
+    build at start).
+  - 916iS bus-voltage notes say *Not an OM limit*, as on the other engines.
+- **On the test logs:** `fuel_press_max` limit events 207 on 55 logs → 0; normal-range events 439
+  on 88 logs. `fuel_press_min` keeps its one event. No new limit-level event anywhere.
+- **Topics register (Spec 10 v0.15 D21):** the `fuel_press_max` allowlist entry is retired — the
+  offset on N117ZS is now a normal-range event at info; saturation counts limit-level events only.
+
+### Filters, Trends and the app (Spec 09 §12.1, Spec 12 v0.11, Spec 03 v0.41)
+
+- **One filter covers both levels**, measured from the normal figure; the editor shows both
+  figures with the OM wording and previews the effect at each level. Existing filters keep their
+  meaning.
+- **Insights:** one per limit per level; a normal-range insight is info.
+- **Events table:** a normal-range event reads its sentence with both figures; every expanded
+  limit row ends with the limit's help sentence.
+- **Settings → Engine:** the outer figure beside the normal one, *info between · severity beyond*.
+- **Trends:** normal-range flights as half-height info ticks; the limit panel's header gives both
+  frequencies (*in the normal range on … · beyond 51 psi on …*); the outer figure as a dotted line
+  on the excess strip; a new *time beyond the outer figure* strip. The panel's OM line stays the
+  normal figure for now (Spec 12 Q6).
+- **Metrics:** excess is measured from the normal figure; `time_above_pct` counts each second once
+  across both levels; new `time_beyond_outer_pct`.
+- **Investigations:** MCP events carry their level, both figures and the OM note; `profile_get`
+  returns both figures; the guide never calls a normal-range event an exceedance.
+- **The text report** (`notebooks/04`) counts limit-level exceedances and normal-range readings
+  separately.
+
+### Documentation
+
+- *Operators Manual limits and events*, *Your decisions*, *Trends*, *Phases of flight*, the
+  glossary (*Normal range*) and the settings reference describe the two figures; the OM limits
+  page shows both; *From an insight to a decision* is rewritten around the idle-RPM minimum while
+  taxiing; screenshots retaken on 1.2.0.
+
+---
+
 ## 1.1.2 — November 27, 2026
 
 **The notebook has a shape** (Spec 16 D19, after the owner's first full investigation read as sound

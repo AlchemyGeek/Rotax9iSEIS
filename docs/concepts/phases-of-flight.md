@@ -8,7 +8,7 @@
 
 Engine readings only mean something in context. 47 psi of fuel pressure is above the manual's normal maximum: for twenty minutes of cruise that is worth knowing, for a second as the power changes it is what the manual allows. 0 volts at the end of a log is the master switch going off, not an electrical failure. EGT spread during the climb says little; during a settled cruise it says a lot.
 
-Without phase awareness the fuel-pressure maximum "fired" on four flights out of five and the low-voltage limit on half of them, which is the fastest way to teach a pilot to ignore every alert. So the first thing the app does with a log is work out, second by second, what the aircraft was doing.
+Without phase awareness the low-voltage limit "fired" on half the flights as the master switch went off, and the idle-RPM minimum on every start before the engine had settled — the fastest way to teach a pilot to ignore every alert. So the first thing the app does with a log is work out, second by second, what the aircraft was doing.
 
 <figure class="diagram">
 --8<-- "diagrams/phases.svg"

@@ -21,7 +21,7 @@ Everything you can change, where it lives, its shipped default, and what changin
 | Setting | Default | Scope | What it does |
 |---|---|---|---|
 | **Engine profile** | chosen at workspace creation | workspace | Which Operators Manual the limits come from. Cannot be changed afterwards; make a new workspace. |
-| **OM limits** | per engine | read-only | The full table; see [Operators Manual limits by engine](om-limits.md). The *Suppression* column says when a limit is checked — only in some flight phases, or only once it has been exceeded for a set time — so expected moments such as takeoff power are not reported as exceedances. |
+| **OM limits** | per engine | read-only | The full table; see [Operators Manual limits by engine](om-limits.md). Where the manual gives two figures the table shows the outer one too, with *info between · severity beyond*. The *Suppression* column says when a limit is checked — only in some flight phases, or only once it has been exceeded for a set time — so expected moments such as takeoff power are not reported as exceedances. |
 | **Engine overrides** | none | read-only | *None* means every limit is the Operators Manual value shown; nothing has been changed for this aircraft. |
 | **Log channels** | not assigned | workspace | What a general-purpose input carries depends on how your aircraft's EIS is configured, so the app never guesses — an unassigned channel stays viewable under its raw name. Assigning one (for example *CO ppm*) is recorded in the Journal and triggers re-analysis. An optional **Ignore value** marks one number the input sends when its sensor isn't reporting — the AXIS analog inputs read 254 for the first seconds after power-up — so it is treated as no reading rather than as a real one. |
 

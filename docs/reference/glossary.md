@@ -28,7 +28,7 @@
 
 **Engine hours** — The engine meter reading, carried in every log. The x-axis of every trend.
 
-**Event** — A reading past an Operators Manual limit for long enough to matter, or an unexpected CAS alert: when, which phase, how long, how far.
+**Event** — A reading past an Operators Manual limit for long enough to matter, or an unexpected CAS alert: when, which phase, how long, how far. On a two-figure limit an event is either *between the figures* (at info) or *beyond the outer figure* (at the limit's severity).
 
 **Evidence** — In a notebook, the table, figure or log view a finding rests on: numbered (*Table 1*), with a caption saying what it shows, the calculation folded beside it.
 
@@ -60,7 +60,7 @@
 
 **Lane check** — The pre-takeoff single-lane engine test. The app recognises it by RPM and pattern and reports whether both lanes were covered.
 
-**Limit** — An Operators Manual operating limit for your engine model.
+**Limit** — An Operators Manual operating limit for your engine model. Some have two figures — see *Normal range*.
 
 **Log** — A file your Garmin avionics wrote during one power-up: a G3X log, its Garmin Pilot export, an AXIS card log or an aircraft log.
 
@@ -69,6 +69,8 @@
 **Merge gap** — In a slice rule, the longest dip in the conditions that does not split a slice in two.
 
 **n_min** — How many other flights the reference needs before a comparison is made. Default 10.
+
+**Normal range** — Between the two figures the Operators Manual gives for one reading: the normal one (fuel pressure 46 psi) and the outer one it allows briefly or in stated conditions (51 psi for at most 3 s after a power change). A reading there is shown at info with both figures and the manual's words, never called an exceedance; a reading past the outer figure is an event at the limit's severity.
 
 **Notebook** — An investigation as a Jupyter `.ipynb`, in seven sections: the question, the Answer, proposed actions, findings with their evidence, how it was done, follow-ups, and the working, folded. Listed on the Research page; re-runs on your flights with EIS on your computer.
 

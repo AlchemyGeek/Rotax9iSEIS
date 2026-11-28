@@ -44,7 +44,7 @@ The app lists everything it found with *Needs analysis* beside each log, and an 
 
 Click **Analyze**. The app reads each log, decides whether it is a flight, works out the phases of flight, checks the Operators Manual limits and builds your reference. A season of logs takes a minute or two; the page shows progress per log. Leave the tab open until it finishes — the browser warns you if you try to close it mid-way.
 
-When it finishes, a notice sums up what happened — on N117ZS's 124 logs, *61 new flights analyzed*, three exact copies skipped, one aircraft log added to the flight its AXIS card log already made, and *59 files skipped — not a flight* — and the list fills in.
+When it finishes, a notice sums up what happened — on N117ZS's 126 logs, *63 new flights analyzed* and *59 skipped — not a flight*, with any copies of a log already in the workspace counted apart — and the list fills in.
 
 <figure class="screenshot" markdown>
 ![The Flights page after the first analysis](../img/flights-overview.png){ .screenshot }

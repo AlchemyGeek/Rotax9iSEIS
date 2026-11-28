@@ -1,7 +1,7 @@
 # Operators Manual limits and events
 
 <div class="in-brief" markdown>
-**In brief.** The Rotax Operators Manual sets limits — temperatures, pressures, RPM, boost, time at takeoff power. When a reading crosses one for long enough to matter, the app records an **event**: when, in which phase, for how long and by how much. The engine computer's own **ENGINE ECU** alert is treated the same way, once the app has sorted the expected occurrences (start, lane check, shutdown) from the unexpected. Events are listed in the **Events** table on the Flight view and summarised on the *Operators Manual limits* card; a flight with any carries a **LIMIT** badge.
+**In brief.** The Rotax Operators Manual sets limits — temperatures, pressures, RPM, boost, time at takeoff power. When a reading crosses one for long enough to matter, the app records an **event**: when, in which phase, for how long and by how much. The engine computer's own **ENGINE ECU** alert is treated the same way, once the app has sorted the expected occurrences (start, lane check, shutdown) from the unexpected. Where the manual gives two figures for one reading — a normal one and a wider one it allows briefly — a reading between them is shown at **info** with both figures, not as an exceedance. Events are listed in the **Events** table on the Flight view and summarised on the *Operators Manual limits* card; a flight with an event past a limit carries a **LIMIT** badge.
 </div>
 
 ## Where the limits come from
@@ -25,13 +25,18 @@ A reading past a limit for a single second is not an event. Three rules keep the
 
 **Some limits have two figures.** For fuel pressure and for oil pressure maximum, the manual gives a normal figure and a wider one: fuel pressure 46 psi, with up to 51 psi acceptable for at most 3 s after a power setting change (and 42 psi, with 36 psi, on the low side); oil pressure 72.5 psi, with up to 101.5 psi acceptable at cold start and while warming up. A reading between the two figures is shown at **info**, with both figures and the manual's own words — it is not called an exceedance. A reading past the wider figure is an event at the limit's own label. Each figure has its own entry in the Events table and its own frequency in Trends.
 
+<figure class="screenshot" markdown>
+![An expanded fuel-pressure row: the sentence with both figures and the manual's wording, then the limit's help](../img/event-normal-range.png){ .screenshot }
+<figcaption>A fuel-pressure reading between the figures, expanded: both figures, the manual's own words, and what to do if it happens on most flights.</figcaption>
+</figure>
+
 **Nearby excursions are one event.** Once a reading has gone past a limit, the event does not end until the reading has been back inside for 30 s. A value that bounces across the line for two minutes is one two-minute event, not forty tiny ones.
 
-What remains is listed in the **Events** table: time, phase, which limit, duration, how far past, and a link that jumps the chart to that moment — a triangle where the event started and a dashed line where it reached its worst value. Each limit appears at most once per flight.
+What remains is listed in the **Events** table: time, phase, which limit, duration, how far past, and a link that jumps the chart to that moment — a triangle where the event started and a dashed line where it reached its worst value. The Events table lists every event; the limit's insight on the Flight view gathers them, one per limit and level.
 
 <figure class="screenshot" markdown>
-![The Events table on a Flight view with two limit events](../img/flight-events-table.png){ .screenshot }
-<figcaption>The Events table: one row per limit exceeded, with phase, duration and excess.</figcaption>
+![The Events table on a Flight view: one takeoff RPM event at LIMIT and seven fuel-pressure readings at INFO](../img/flight-events-table.png){ .screenshot }
+<figcaption>The Events table: one row per event, with phase, duration, excess and its level — a takeoff-RPM event past the limit, and fuel pressure between its two figures at info.</figcaption>
 </figure>
 
 ## Severity labels
@@ -60,7 +65,7 @@ Occurrences shorter than a few seconds are counted as *blips* and not treated as
 
 ## Where events go next
 
-Events are facts about one flight, but their *pattern* over many flights is what tells you about the engine. Every limit that has ever been exceeded in a workspace gets its own panel on the [Trends](trends.md) page, showing on which flights it fired and by how much. And a limit that fires on every flight for a reason you understand — a sensor that reads a little high, an installation quirk — can be given a [filter](your-decisions.md) with a note, after which the app shows those events collapsed into one line and keeps watching for the day the pattern changes.
+Events are facts about one flight, but their *pattern* over many flights is what tells you about the engine. Every limit that has ever been exceeded in a workspace gets its own panel on the [Trends](trends.md) page, showing on which flights it fired and by how much — for a two-figure limit, how often readings sat between the figures and how often they went beyond the outer one, counted separately. And a limit that fires on every flight for a reason you understand — a sensor that reads a little high, an installation quirk — can be given a [filter](your-decisions.md) with a note, after which the app shows those events collapsed into one line and keeps watching for the day the pattern changes.
 
 ---
 

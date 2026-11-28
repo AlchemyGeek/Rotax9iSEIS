@@ -1,7 +1,7 @@
 # SlingologyEIS — Backlog
 
-Last updated: November 27, 2026 (1.1.2: the notebook's shape, Spec 16 D19)
-Toolkit version: 1.1.2 (engine 1.1.0) · Research paper: Edition 0.4 (draft for review)
+Last updated: November 28, 2026 (1.2.0: normal range and outer bound, Spec 09 Phase 9)
+Toolkit version: 1.2.0 · Research paper: Edition 0.4 (draft for review)
 
 Open work, organised by the spec or area that owns it. Everything completed is in
 [CHANGELOG.md](CHANGELOG.md); this file no longer carries struck-through history.
@@ -244,12 +244,18 @@ say) is added from its OM with every limit cited, the run-up band and `expected_
 and its per-engine topic status in `docs/specs/topics/register.json`. (OMs are never stored in
 the repo.)
 
-### E2. Fuel-pressure exceedances — root cause on N117ZS
+### E2. Fuel pressure in the normal range — root cause on N117ZS
 **Type:** research
-`fuel_press_max` fires on most flights with a steady +0.9–1.6 psi offset through climb, cruise
-and descent (Spec 10 D15, cause 3a: likely sender calibration vs regulator pressure; confirm
-with a mechanic). Allowlisted and filterable with a note. A9 would separate pump cycling from
-sensor or pressure problems. Deliberately kept apart from building the tool.
+Since 1.2.0 the steady +0.9–1.6 psi offset through climb, cruise and descent is a normal-range
+event at info (46–51 psi; Spec 10 D21 replaces D15), not an exceedance. The cause is still open
+(likely sender calibration vs regulator pressure; confirm with a mechanic). A9 would separate pump
+cycling from sensor or pressure problems. Deliberately kept apart from building the tool.
+
+### E3. Trends: which figure is the OM line for a two-figure limit
+**Type:** design · **Owner:** Spec 12 Q6 (Spec 09 Q14)
+The limit panel's level-crossing line is the normal figure as built, with the outer figure dotted on
+the excess strip. Per-flight fuel-pressure peaks run 46.3–50.6 psi, so the choice decides whether
+the panel ever shows a crossing. Decide when Trends next changes.
 
 ---
 
