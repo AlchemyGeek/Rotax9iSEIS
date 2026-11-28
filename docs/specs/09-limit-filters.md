@@ -1,7 +1,7 @@
 # Spec 09 — Limit Filters and Change Monitoring
 
 **Project:** SlingologyEIS
-**Status:** v0.21 — Phase 8 (phase-of-flight exclusion, §7.5) implemented (commit f92c55c), with v0.21's reason-order amendment pending, to ship as engine 0.30.0; Phases 1–6 implemented (engine 0.22.0); Phase 7 topic limit references implemented (Spec 10 Phase B, engine 0.25.0); Phase 7's D6 limit fixes (§6.8) proposed, not implemented (§16); Q5 resolved by Spec 12 §8.2 (Session B); §5/§8.2 cross-references to Spec 12 Phase 6's event frequency (Session C)
+**Status:** v0.22 — Phase 9 (normal range and outer bound, §6.9) proposed, not implemented (§16); v0.21: Phase 8 (phase-of-flight exclusion, §7.5) implemented (commit f92c55c), with v0.21's reason-order amendment pending, to ship as engine 0.30.0; Phases 1–6 implemented (engine 0.22.0); Phase 7 topic limit references implemented (Spec 10 Phase B, engine 0.25.0); Phase 7's D6 limit fixes (§6.8) proposed, not implemented (§16); Q5 resolved by Spec 12 §8.2 (Session B); §5/§8.2 cross-references to Spec 12 Phase 6's event frequency (Session C)
 **Suggested repo path:** `docs/specs/09-limit-filters.md`
 **Builds on:** Spec 01 (engine contract, baselines §8.4, insight rules, annotations R3), Spec 02 (workspace files, `FleetSelection`), Spec 03 (Flight view, Baselines & models, Notes page), Spec 08 (persistence pattern for consecutive-flight insights)
 **Baseline reviewed:** branch `webui` at commit `3f71549` (2026-09-29), engine 0.14.0
@@ -31,6 +31,7 @@
 | 0.19 | §12.1 reworded for Spec 03 v0.16: events are a first-class **Events** section on the Flight view (one chronological table, limit and CAS), not cards inside the limits topic. Filter actions, pre-fill, preview and the mirrored topic badges are unchanged; only where the rows render. |
 | 0.20 | **Phase-of-flight exclusion (§7.5, Phase 8 proposed).** A filter on a limit can list flight phases to exclude. An event lying **wholly** within the excluded phases is suppressed (`suppressed_by: "phase"`); an event touching any phase not excluded, or UNKNOWN, is judged by the filter's other conditions as before. Phase is a third intention alongside magnitude and duration: any condition that tolerates an event suppresses it, and a filter may carry phases alone. Excluded-phase events stay in the change monitor's metrics, so growth in them makes the filter Drifting, and they are never a breach (§8.1). New policy field `phases_allowed` (default true, §6.3); `rpm_takeoff_max` and `overboost` declare `false`, because a phase exclusion would bypass the ceiling's 30 rpm cap and the 5-minute rule (§6.4, §6.7). CAS targets get no phase condition: their ground/in-flight split already belongs to the classifier (Q12). Phase *scope* — a band applying only within chosen phases — is deferred (Q10). Acceptance 24–28. |
 | 0.21 | **From the Phase 8 implementation (f92c55c).** Reason order changed to `phase`, then `magnitude`, then `duration` (§11.3): magnitude-before-duration is the order the code used before v0.20, so a flight with no phase filter keeps exactly the labels it had, as acceptance 28 requires; v0.20's "simplest reason" ordering would have relabelled events that both a band and a duration tolerate. §7.5 records where an event's phases come from (evaluation time, from the stored phase segments; uncovered rows are UNKNOWN) and that rows the profile dropped inside an event still count toward its phases. Q11 resolved: excluding every phase is allowed, with the preview warning. Engine 0.30.0 for Phase 8, accepting that the Sync rules (Spec 03 v0.17) mark every flight for re-analysis on the bump. |
+| 0.22 | **Normal range and outer bound (§6.9, Phase 9 proposed).** A limit may carry the OM's second, wider figure as an outer bound. An event between the bounds is reported at `info`, with both figures and the OM's qualifier, and is never called an exceedance; an event beyond the outer bound is reported at the limit's severity. Inside the band a continuous excursion of 3 s or less raises nothing where the OM gives that allowance; power change is not detected. Applied to `fuel_press_max`, `fuel_press_min` and `oil_press_max` in all three profiles; `oil_press_cold_max` is retired; `min_duration_by_phase` leaves `fuel_press_max`; 916iS and 915iS gain `oil_press_min_low_rpm`; the 916iS bus-voltage notes say they are not OM limits. Filters are unchanged and apply to both levels (§7.6). One insight per limit per level (§10.1). Spec 10 D15 revised (D21): saturation counts outer-bound events only and the `fuel_press_max` allowlist entry is retired. Decided in chat 2026-11-28. Acceptance 29–37; Q13–Q15. |
 
 **Note on numbering:** Number 06 stays reserved for the tabled research mode.
 
@@ -84,6 +85,7 @@ This section is written for pilots, not developers. It can be reused in the READ
 5. **Guardrails** for WARNING-severity limits.
 6. Fix fragmentation (one insight per limit per flight, and jitter-tolerant event detection) and duplication (topic threshold insights follow the profile limit).
 7. **Reuse the baseline machinery** for all statistics: one set of functions, one exclusion list, one z threshold per metric, the same stratification.
+8. (v0.22) Report a reading that is outside the OM's normal range but inside the OM's outer figure as what it is, at `info`, without calling it an exceedance and without hiding it (§6.9).
 
 **Non-goals:**
 
@@ -111,6 +113,10 @@ This section is written for pilots, not developers. It can be reused in the READ
 
 **Frozen baseline.** A baseline over a fixed list of flight IDs chosen when a filter is created or re-baselined, computed with the same functions (`baseline`, `baseline_stratified`) as the live baseline. The **membership** is frozen; the numbers are recomputed from the current flight analyses, so they stay correct after an engine upgrade re-analyses the flights, and a flight later excluded from baselines drops out of the frozen baseline as well.
 
+**Normal bound, outer bound, band (v0.22).** The normal bound is a limit's `min_val` or `max_val`. The outer bound is an optional second figure on the same side, further from normal, printed by the OM for the same parameter. The band is the readings between them (§6.9).
+
+**Level (v0.22).** Every event has one: `normal_range` if its peak lies in the band, `limit` if its peak is beyond the outer bound. An event on a limit with no outer bound is always `limit`. Excess is measured from the normal bound at either level.
+
 ## 5. Per-limit baseline metrics
 
 Every limit in the workspace's engine profile gets two per-flight metrics, filtered or not:
@@ -130,6 +136,7 @@ For `overboost`, `peak_excess` is replaced by `limit_overboost_block_s`, the lon
 - `update_fleet` baselines them exactly like every other metric: points, trend over engine hours, outliers at `resolve_outlier_z_threshold(metric_id)`, and stratified baselines.
 - They have no insight rules (§3 non-goals). Spec 12 §8.4 draws them on the Trends view, in a generated panel per limit — not a hand-maintained group here.
 - **Share of flights with events** is derived from the `time_above_pct` points (value > 0); it is not a separate metric. For `overboost`, whose `block_s` is a continuous block length present on nearly every flight rather than a sparse exceedance value, "has an event" is `block_s > limit_value` instead. Spec 12 §5.8's event frequency (the Trends page's per-limit change signal) reuses this exact "has an event" rule and the `FREQUENCY_DELTA` constant below (§8.2), computed over Trends' own recent window rather than this spec's fixed `frequency_window` monitored flights — two different windows for two different pages, not a second, competing definition of an event.
+- **Limits with an outer bound (v0.22, §6.9).** `peak_excess` and `time_above_pct` keep their definitions and are measured from the normal bound, so they cover events at both levels. Such a limit gets a third metric, `limit_<limit_id>_time_beyond_outer_pct` (flight column `lim_<limit_id>_time_beyond_outer_pct`): total duration of its `limit`-level events ÷ engine-running time, in %, 0 if none; baselined and stratified like the other two. "Has an event" is computed per level for these limits.
 
 ## 6. Engine profile changes
 
@@ -145,8 +152,9 @@ Proposed IDs for the 916iS:
 | ~~Max continuous RPM~~ | ~~`rpm_continuous_max`~~ — retired in v0.12 (§6.7) |
 | Takeoff RPM (5-min limit) | `rpm_takeoff_max` |
 | Oil pressure min (>3500 rpm) | `oil_press_min` |
+| Oil pressure min (<3500 rpm) | `oil_press_min_low_rpm` — 912iS since its OM verification; 916iS and 915iS from v0.22 (§6.9) |
 | Oil pressure max (>3500 rpm) | `oil_press_max` |
-| Oil pressure max (cold start) | `oil_press_cold_max` |
+| ~~Oil pressure max (cold start)~~ | ~~`oil_press_cold_max`~~ — retired in v0.22 (§6.9); its figure is `oil_press_max`'s outer bound |
 | Oil temp minimum (takeoff) | `oil_temp_takeoff_min` |
 | Oil temp maximum | `oil_temp_max` |
 | Oil temp optimal band (low) | `oil_temp_optimal_low` |
@@ -260,7 +268,7 @@ The diagnosis (`reports/spec10_d6_limit_diagnosis_2026-10-03.md`, whole log set,
 |---|---|---|---|---|
 | `fuel_press_min` | 0/50 after §6.6 | 2 (engine-stopped readings) | `min_rpm: 1000` (§6.6) | Done, commit 2632d01 |
 | `volts_min` | 23/50 | 2 — 88 % of events are 0.0 V at SHUTDOWN (master/avionics off) | **D14:** `min_rpm: 1000`, as `fuel_press_min`. A phase list won't do, for the §6.6 reason. Acceptance 23 checks that low-voltage events with the engine running still fire. | Decided |
-| `fuel_press_max` | 40/50 | 3a — steady +0.9–1.6 psi offset through CLIMB/CRUISE/DESCENT, consistent flight to flight, plausible values | **D15:** no profile change; the OM's 46 psi stays. Pilot filter with a note (§6.3, §7); Spec 10 allowlist entry for the reference log set, which records "confirm sender calibration vs regulator pressure with a mechanic". | Decided |
+| `fuel_press_max` | 40/50 | 3a — steady +0.9–1.6 psi offset through CLIMB/CRUISE/DESCENT, consistent flight to flight, plausible values | **D15 (v0.14):** no profile change; pilot filter with a note; Spec 10 allowlist entry. **Revised in v0.22 (Spec 10 D21):** the offset lies inside the OM's 46–51 psi band and is reported as a `normal_range` event at `info` (§6.9). The allowlist entry is retired; its mechanic note ("confirm sender calibration vs regulator pressure with a mechanic") moves to the limit's help text. | Revision proposed (Phase 9) |
 | `rpm_idle_min` | 25/50 | 3a — 43 events are steady low idle: per-flight ground idle 1,772 ± 16 rpm (1,710–1,790), every event median within 50 rpm of 1,800; plus 2 — one start-up spool-up (KFCM, 1,080 rpm rising to 1,800 over 35 s) | **D16:** the 915 i A OM lists engine speed at idle as a **minimum** of 1,800 rpm (no band, no duration), matching the research paper's OM-916 table, so the limit stays a minimum at 1,800. The `min_rpm: 1000` gate (commit b6fbaba) stays — a running FADEC engine sustaining under 1,000 rpm would be near stall and evident otherwise. New **idle-established condition:** the limit applies only after rpm has reached 1,800 at least once since engine start — the OM's minimum is about the engine at idle, and during spool-up it isn't there yet (a phase exclusion can't do this: most of the spool-up falls in WARMUP, and excluding WARMUP would hide a low warm-up idle). The steady offset is cause 3a: pilot filter, and a Spec 10 allowlist entry ("N117ZS ground idle consistently ~1,770–1,780 rpm, 20–30 rpm below the OM minimum; worth checking the idle throttle-position setting with a Rotax service centre"). The profile note's "Short dips are normal governor variation" (our assumption, not Rotax's) becomes the rationale for `min_duration_s: 30`: it absorbs momentary dips during throttle changes, which the 10 rpm reporting resolution can't resolve reliably. | Decided |
 | `rpm_takeoff_max` | 47/50 (Phase 6 definition) | 3a — small overshoot at full-power application (78 % ≤ 20 rpm), brief, on 94 % of flights; propeller-governor lag on this constant-speed installation. The six flights peaking above 5,830 rpm (to 5,890) are each a 1 s power-application transient — the same pattern's tail | **D17:** hard 5,800 rpm ceiling kept; pilot magnitude filter capped at +30 rpm (§6.7); Spec 10 allowlist entry ("prop-governor overshoot on power application; every reading above 5,800 rpm is formally an exceedance of the maximum rpm limit, and whether action is required is for the Maintenance Manual Line to say; a 40–90 rpm power-up overshoot is worth mentioning to whoever maintains the propeller governor"). **No OM transient allowance** exists in the 5,800–5,900 rpm band (the 6,500 rpm / 3 s figure is the overload-clutch slipping case, a maintenance event). **No resolution tolerance:** rpm is logged in 10 rpm steps, so a reading of 5,810 means at least 5,805 rpm — resolution justifies none. Peaks above 5,830 stay visible even with the filter, correctly. | Decided |
 
@@ -326,6 +334,65 @@ The filter on the ceiling and the 5-minute rule on overboost are independent: a 
 5. **All four profiles.** 916iS and 915iS (both VERIFIED) and 912iS and 914iS (PLACEHOLDER) get changes 1–4. The 912iS and 914iS values keep their `PLACEHOLDER` markers; only the structure changes, so verifying them against their OMs later means editing numbers.
 6. **Profile corrections made in the same change.** The `overboost` note in the 916iS and 915iS profiles reads "at or above 5,800 rpm / 100% power"; it becomes "above 5,500 rpm or 100 % power for more than 5 minutes", matching `rpm_threshold`. The 912iS profile declares `turbocharged: true`; the 912iS is normally aspirated, so it becomes `false`. The 5-minute rule still applies to the 912iS, so its `overboost` section stays (the name is a misnomer on a non-turbo engine; renaming is out of scope, Q9).
 
+### 6.9 Normal range and outer bound (v0.22)
+
+Where the OM prints two figures for one parameter, the profile holds both. The limit's `min_val` / `max_val` is the **normal bound**; an optional **outer bound** is the OM's second, wider figure on the same side. EIS never invents an outer bound.
+
+What the OM gives (Chapter 2.1 of each manual; figures only):
+
+| Engine | Parameter | Normal bound | Outer bound | What the OM says about the outer figure |
+|---|---|---|---|---|
+| 916iS, 915iS | Fuel pressure max | 46 psi (3.2 bar) | 51 psi (3.5 bar) | Acceptable for max. 3 s, only after a power setting change |
+| 916iS, 915iS | Fuel pressure min | 42 psi (2.9 bar) | 36 psi (2.5 bar) | Same |
+| 912iS | Fuel pressure max | 46.41 psi (3.2 bar) | 51 psi (3.5 bar) | Same |
+| 912iS | Fuel pressure min | 40.61 psi (2.8 bar) | 36 psi (2.5 bar) | Same |
+| 916iS, 915iS | Oil pressure max | 72.5 psi (5.0 bar) | 101.5 psi (7.0 bar) | At cold start and warming up |
+| 912iS | Oil pressure max | 73 psi (5.0 bar) | 102 psi (7 bar) | For a short period at cold start |
+
+**Stated plainly.** For oil pressure the two levels are what the OM says. For fuel pressure, classing a *sustained* reading between 46 and 51 psi as `info` is this project's reading: the OM's 51 psi is a three-second allowance, not a standing limit. The event text therefore always carries the OM's own qualifier (6.9.5), and the reading stays measured and monitored (§8.1). This revises Spec 10 D15 (§6.8).
+
+**6.9.1 Profile fields.** Optional, on a limit entry (names are proposals; the behaviour is the spec):
+
+```json
+{ "id": "fuel_press_max", "max_val": 46.0, "outer_val": 51.0, "band_allowance_s": 3,
+  "outer_note": "OM: acceptable for max. 3 s after a power setting change", "severity": "CAUTION" }
+```
+
+- `outer_val`: the outer bound. It must lie beyond the normal bound on the limit's side; a profile where it does not fails to load.
+- `band_allowance_s`: a continuous excursion into the band lasting this long or less raises nothing. Set only where the OM gives a duration.
+- `outer_note`: what the OM says about the outer figure, in one line, shown with every `normal_range` event.
+- `severity` keeps its meaning and applies to `limit`-level events. `normal_range` events are always `info`.
+
+`band_allowance_s` is not the retired `time_limit_s` (§6.7), which suppressed events *beyond* a limit. A profile declaring `time_limit_s` still fails to load.
+
+**6.9.2 Event formation.** For a limit with an outer bound, two event series are formed under the one `limit_id`:
+
+- **Band events** (level `normal_range`): from rows beyond the normal bound. A continuous excursion of `band_allowance_s` or less is dropped **before** merging and takes no part in merging (§6.2). The rest merge with the usual gap.
+- **Outer events** (level `limit`): from rows beyond the outer bound, merged with the usual gap. `band_allowance_s` never applies to them.
+
+A band event that contains an outer event says so in its text; the outer event is reported on its own at the limit's severity. The limit's existing gates (`phases`, `min_rpm`, `min_duration_s`, the idle-established condition) apply to both series (Q13). A limit with no outer bound behaves exactly as before, and all its events are level `limit`.
+
+**6.9.3 Power change is not detected.** The OM ties the fuel-pressure allowance to a power setting change. EIS applies the 3 s allowance to any short excursion in the band (decided 2026-11-28). Phase 9 reports how many short excursions on the log set do not follow a power change; if the number is not small, this is reopened.
+
+**6.9.4 `min_duration_by_phase` leaves `fuel_press_max`.** Its values (CLIMB 10 s, CRUISE 30 s, DESCENT 10 s, other phases unchecked) were neither OM nor physics. Taxi, takeoff and landing are checked again. The field stays in the schema for any other limit that uses it.
+
+**6.9.5 Event text.** Built from profile values, never hard-coded (Spec 01 §8.8). A `normal_range` event reads, for example: *"Fuel pressure 47.6 psi for 12 min — above the 46 psi normal maximum, below 51 psi. OM: acceptable for max. 3 s after a power setting change."* The word "exceedance", and "normal" as a verdict, are not used for a `normal_range` event.
+
+**6.9.6 Profile changes (916iS, 915iS, 912iS).**
+
+| Limit | Change |
+|---|---|
+| `fuel_press_max` | Outer bound 51 psi; `band_allowance_s: 3`; `min_duration_by_phase` removed. Normal bound unchanged (46; 46.41 on the 912iS). CAUTION. |
+| `fuel_press_min` | Outer bound 36 psi; `band_allowance_s: 3`. Normal bound unchanged (42; 40.61 on the 912iS). WARNING. `min_rpm: 1000` and `min_duration_s: 10` kept (Q13). |
+| `oil_press_max` | Outer bound 101.5 psi (102 on the 912iS); no `band_allowance_s` (the OM gives no duration). Normal bound unchanged (72.5; 73). CAUTION. |
+| `oil_press_cold_max` | **Retired.** Its figure is now `oil_press_max`'s outer bound. Handled as §6.7 handled `rpm_continuous_max`: its metrics stop, an existing filter on it becomes `FILTER_UNKNOWN_LIMIT`, notes stay on their flights. |
+| `oil_press_min_low_rpm` | **Added to 916iS and 915iS** at 11.6 psi (0.8 bar, the OM's minimum below 3,500 rpm), with the 912iS entry's structure (WARNING, not filterable, `min_rpm: 1000`, `min_duration_s: 5`). No outer bound. |
+| `volts_min`, `volts_max` (916iS only) | **Wording only.** The notes gain "Not an OM limit — 12 V airframe bus heuristic", as the 915iS and 912iS notes already say (Q15). |
+
+Each changed limit's `note` is trimmed so it does not repeat the `outer_note`.
+
+Not changed: `oil_temp_optimal_low` stays `report_in_exceedances: false` and is reported by the oil temperature topic. Every flight passes through that band while warming up, so an `info` event there would appear on every flight.
+
 ## 7. Filter semantics
 
 ### 7.1 Magnitude condition
@@ -373,6 +440,10 @@ Filters apply retroactively to every flight in the workspace. A flight's insight
 - **Where an event's phases come from (v0.21).** They are derived when insights are evaluated, from the phase segments every stored flight analysis already carries, so existing analyses need no new data. A row that no segment covers counts as UNKNOWN. An event's phases are taken over its whole time span, including rows the profile's own rules dropped inside it (§6.2): a phase those rows were in still counts, which errs toward keeping the event visible.
 - **Phase labels can be wrong**, for example post-shutdown rows labelled DESCENT (§6.6). A phase filter inherits that. Two safeguards: the editor previews, across the whole workspace, exactly which events the condition would suppress and in which phases (§12.1); and excluded-phase events stay monitored (§8.1). Because filters apply retroactively (§7.4), a change in phase detection in a new engine version re-applies the condition to every flight, and the change monitor shows any resulting shift.
 
+### 7.6 Limits with an outer bound (v0.22)
+
+A filter on a limit with an outer bound (§6.9) applies to that limit's events at both levels. The band is measured from the normal bound, as before, so a filter can suppress a `normal_range` event or a `limit`-level one. Existing `filters.json` records keep their meaning; there is no migration.
+
 ## 8. Change monitor
 
 Every valid filter is monitored. Computation is stateless and reads the per-limit metrics from the `FleetAnalysis` (§11.2).
@@ -383,6 +454,7 @@ Every valid filter is monitored. Computation is stateless and reads the per-limi
 - **Frozen baseline:** the §5 metrics' points from `FleetAnalysis` restricted to the reference flight IDs, run through `baseline` / `baseline_stratified`. Because `FleetAnalysis` points already omit excluded flights, a reference flight the pilot later excludes drops out automatically.
 - **Monitored flights:** included flights dated after the last reference flight. A log imported later but dated earlier appears on the chart and is not used for drift.
 - **Excluded-phase events are monitored like any others (v0.20).** The per-limit metrics the monitor reads (`peak_excess`, `time_above_pct`, share of flights with events) are computed over **all** of the limit's events, including those suppressed by phase. If idle dips in an excluded TAXI get deeper, longer or more frequent, the filter goes **Drifting**. A phase-suppressed event is never a **Breach**, since a breach is an event no condition tolerates.
+- **`normal_range` events are monitored like any others (v0.22).** They feed `peak_excess` and `time_above_pct`, filtered or not. Removing `min_duration_by_phase` from `fuel_press_max` (§6.9.4) changes its metrics on every flight; because frozen baselines are recomputed from the re-analysed flights (§4), this must not by itself make a filter Drifting (acceptance 35).
 - **Editing the band, duration or excluded phases** resets the reference to the current most recent flights and adds a history entry (§9).
 - **Timing matches baselines.** Like `evaluate_insights`, the monitor uses the exclusion list and `baseline_config` carried in the `FleetAnalysis` provenance. Toggling an exclusion takes effect on the next "Rebuild baselines", consistent with Spec 03 §5.5.
 
@@ -457,6 +529,8 @@ At least one of `magnitude`, `duration` or `phases` must be present. Editing `ph
 | Filter, all events suppressed | One `filtered` insight: `info` for CAUTION limits, `watch` for WARNING limits. "N events within your filter." |
 | Filter, some events breach | One breach insight at the rule's severity ("beyond your filter"), listing only the breaching events. Plus one `filtered` insight for the suppressed rest, if any. |
 
+**Per level (v0.22).** For a limit with an outer bound (§6.9) the rule is one insight per limit **per level** per flight, so it can raise two on one flight: one at `info` for its `normal_range` events (kind `normal_range`: event count, worst peak, total time in the band, both figures and the `outer_note`) and one at the rule's severity for its `limit`-level events. With a filter, suppressed events of both levels are counted in the one `filtered` insight, and a breach is reported at its own level's severity. `kind` gains `normal_range`.
+
 Insight IDs become `content_hash({flight_id, topic_id, limit_id, kind})`, where `kind` is `exceedance | filtered | breach`. That makes them stable across wording changes, which also fixes the note-orphaning edge noted in `evaluate_insights` for this topic.
 
 Because `kind` is part of the id, adding a filter (or a flight gaining its first breach) changes which id a limit's insight has. A note keyed to one kind of a limit's insight is therefore also shown on that limit's first insight when its own kind has none, rather than disappearing from view (Phase 3).
@@ -516,10 +590,13 @@ Overboost events are `limit_exceedances` events (§6.4). The filter band applies
 - `excess: number`
 - merged durations (§6.2)
 - v0.12: overboost blocks past the limit, in the same shape (§6.4)
+- v0.22: `level: "normal_range" | "limit"` (§6.9)
 
 `FlightAnalysis.metrics` gains the §5 columns. `analysis_key` changes, because event detection and metrics change.
 
 `FlightAnalysis.limits` (added in Phase 1): the engine profile's limit catalogue this flight was checked against, one entry per limit side: `{id, param, label, unit, limit_type, limit_value, severity, report_in_exceedances, stratify_by, filter_policy?, close_call_margin_s?}` (`time_limit_s` removed in v0.12, §6.7). It lets `evaluate_insights` resolve a `limit_ref` and a filter's limit without taking the engine profile as a new argument, and it is covered by `analysis_key` through the profile hash. Empty for analyses written before engine 0.17; those fall back to the legacy numeric thresholds until re-analysed.
+
+v0.22: a catalogue entry for a limit with an outer bound also carries `outer_value`, `band_allowance_s?` and `outer_note`. `analysis_key` changes with Phase 9 (event detection and metrics change), so every flight is re-analysed on the engine bump. The MCP tools return what the pages show: events carry `level`, and `profile_get` returns both bounds (Spec 16 §4.2).
 
 ### 11.2 Operations
 
@@ -545,6 +622,7 @@ interface Insight {
     observed_value: number; excess: number;
     suppressed_by: "magnitude" | "duration" | "phase" | null;   // "phase" v0.20; precedence phase > magnitude > duration (v0.21)
     phases: string[];                      // v0.20: the phases the event's rows lie in, in order
+    level: "normal_range" | "limit";      // v0.22 (§6.9); "limit" for every event on a limit without an outer bound
   }[];
 }
 
@@ -598,6 +676,7 @@ When several conditions tolerate one event, `suppressed_by` names one of them in
 - **Phase chips (v0.20).** Shown only when the limit's policy has `phases_allowed`. One chip per detector phase except UNKNOWN, in the order a flight runs: PRE_START, ENGINE_START, WARMUP, TAXI, TAKEOFF_ROLL, CLIMB, CRUISE, DESCENT, APPROACH, LANDING_ROLL, SHUTDOWN. Ticking a chip excludes that phase. Opened from an event, the event's phases are pre-selected only on request ("exclude this event's phases"), never by default.
 - **Preview before saving** shows the `preview_limit_filter` result: "This would hide 412 events on 38 flights; 2 flights would still show a breach," with the affected flights. For a phase condition (v0.20) it also lists how many events and flights it would suppress, broken down by phase, and how many events of this limit would stay visible, with their phases, so the pilot sees what stays visible as well as what goes quiet.
 - A phase-suppressed event's row reads *suppressed (phase: TAXI)*, with its phases (v0.20).
+- **Level (v0.22).** A `normal_range` event's row carries the `info` token and the §6.9.5 text, in time order with the other events. The limit's help text states both figures and the `outer_note` (and, for `fuel_press_max`, the mechanic note from §6.8). The filter editor and its preview show each event's level. The Investigations guide (`investigations/guide.md`) says a `normal_range` event is described with both figures and never written up as an exceedance.
 - **Topic cards mirror the events (v0.13, unchanged).** A topic whose rule lists the limit in `limit_refs` (§10.2) shows the event's badge and links to the row; it never shows a separate limit insight. The `limit_exceedances` card itself carries only its analysis sentence and badges (Spec 03 §5.2).
 
 ### 12.2 Notes page
@@ -646,6 +725,8 @@ All values are initial placeholders, to be tuned on the full log set.
 | `min_rpm` (`fuel_press_min`) | 1,000 rpm | profile |
 | `stratify_by` | per §6.5 | profile |
 | `phases_allowed` | true; false on `rpm_takeoff_max` and `overboost` | profile, all four (§6.3) |
+| `outer_val` | 51 / 36 psi (fuel pressure); 101.5 psi, 102 on the 912iS (oil pressure) | profile, OM figures (§6.9) |
+| `band_allowance_s` | 3 s on `fuel_press_max` and `fuel_press_min`; none on `oil_press_max` | profile, OM figure (§6.9) |
 
 ## 14. Acceptance
 
@@ -679,6 +760,15 @@ All tests run in Claude Code against the full log set (100+ logs), plus KACV as 
 26. **Combined intentions (synthetic):** with magnitude + phase, an event in an excluded phase beyond the band is suppressed by phase; the same event in a phase not excluded is a breach; `suppressed_by` follows §11.3's precedence.
 27. **Monitoring:** on a synthetic fleet where excluded-phase events grow in `peak_excess` over the 2 most recent monitored flights, the filter is **Drifting**. No phase-suppressed event is ever counted as a breach.
 28. **Validation and storage:** an unknown phase name, UNKNOWN, a duplicate, `phases` on `rpm_takeoff_max` or `overboost`, or `phases` on a CAS target each produce a diagnostic and leave the target unfiltered; a filter with `phases` only is valid; an existing `filters.json` without `phases` loads unchanged; with no filter carrying `phases`, every flight's insights are identical to before.
+29. **KACV, fuel pressure max (v0.22).** KACV raises one `info` insight for `fuel_press_max` and no CAUTION for it. No event is at `limit` level (peak 50.4 psi). With an absolute +2.5 psi filter, the 50.4 psi event is the only breach and is reported at `info` (this replaces acceptance 6's expectation once Phase 9 lands).
+30. **Start and shutdown stay quiet.** On KACV, fuel pressure passes through 22–35 psi for 2 s at engine start and 31 psi for 1 s at shutdown with rpm ≥ 1,000, and oil pressure reads 6 psi for 1 s at start; none raises an event at either level. Across the log set, no `fuel_press_min`, `oil_press_min_low_rpm` or `oil_press_max` event lies wholly within engine start or shutdown (Spec 10 acceptance 10).
+31. **Short excursions.** Report, per limit, the number of continuous band excursions of 3 s or less, and how many do not follow a power change (stating the definition of "power change" used for the report). No such excursion raises an event.
+32. **Level changes.** Report every event whose level or severity differs from the engine before this change: former `fuel_press_max` CAUTION events now `info`; former `oil_press_max` and `oil_press_cold_max` events; any new `limit`-level event (above 51 psi, below 36 psi, above 101.5 psi). Each new `limit`-level event is reviewed individually before release.
+33. **Taxi, takeoff and landing are checked.** `fuel_press_max` band events appear in the phases `min_duration_by_phase` left unchecked; report the per-phase counts and time.
+34. **Levels (synthetic):** 47 psi for 60 s → one `normal_range` event; 47 psi for 3 s → none; 52 psi for 1 s → one `limit` event at CAUTION; 47 psi for 10 min with 52 psi for 1 s inside → one of each. Oil pressure 80 psi for 1 s → one `normal_range` event (no allowance); 105 psi → `limit`.
+35. **Monitoring continuity.** With the reference workspace's existing filters, no filter changes status solely because of this change; on a synthetic fleet whose band events grow over the 2 most recent monitored flights, the filter is Drifting.
+36. **Profiles.** All three profiles load; `outer_val` on the wrong side of the normal bound fails to load; no profile contains `oil_press_cold_max`; 916iS and 915iS contain `oil_press_min_low_rpm`; a filter on `oil_press_cold_max` produces `FILTER_UNKNOWN_LIMIT`.
+37. **Wording.** No `normal_range` event or insight text contains "exceed" in any form; every one contains both figures and the `outer_note` (a rendering test, as Spec 06 acceptance 9).
 
 ## 15. Open questions
 
@@ -696,6 +786,9 @@ All tests run in Claude Code against the full log set (100+ logs), plus KACV as 
 | Q10 | **Phase scope:** should a magnitude or duration band be able to apply only within chosen phases ("tolerate +2 psi, but only in CRUISE")? | Deferred, by decision (2026-10-11). Exclusion first; revisit once phase filters have been used. Scope makes every filter a combination of conditions, and exclusion covers the cases seen so far. |
 | Q11 | Should a filter be allowed to exclude every phase, which in effect turns the limit off? | **Resolved (Phase 8):** allowed; the preview states plainly that no event of this limit will be shown. Turning a limit off on purpose belongs with the silencing levels (Spec 11), so this may be revisited there. |
 | Q12 | Should CAS targets accept a phase condition? | No, for now (decided 2026-10-15). The classifier already separates ground and in-flight ENGINE ECU events (Spec 10 D18/D19), and a mislabelled phase could hide an in-flight one. Revisit once phase filters on limits have been used. |
+| Q13 | **Low-side gates (v0.22).** Should an event beyond the outer bound be raised at any duration? On KACV that would raise a WARNING at every engine start and shutdown (fuel pressure below 36 psi for 1–2 s with rpm ≥ 1,000). | **Applied as: the limit's existing `min_rpm` and `min_duration_s` apply to both levels**, so `fuel_press_min` keeps its 10 s minimum at 36 psi as at 42 psi; "any duration" holds on the high side only. No reading reported before goes unreported. To be confirmed by the owner with Phase 9's data. |
+| Q14 | **Trends level crossing (Spec 12 §5.5)** for a limit with an outer bound: is the OM line the normal bound or the outer bound? | Leaning: the outer bound, with the normal bound drawn as a second, lighter line. Decided in Spec 12. |
+| Q15 | The 916iS `volts_min` / `volts_max` notes did not say "Not an OM limit", as the 915iS and 912iS notes do. | **Resolved (owner, 2026-11-28):** wording aligned in Phase 9 (§6.9.6). Whether a non-OM bus-voltage rule belongs in a profile at all is a separate decision under the Oct 4 principles, not taken here. |
 
 ## 16. Implementation plan and status
 
@@ -711,6 +804,7 @@ Built in phases, each shippable on its own.
 | 6 | RPM limits and overboost (v0.12): `magnitude_modes` / `duration_allowed` in `filter_policy` replacing the overboost special case (§6.3); overboost blocks merged and reported by `limit_exceedances`, `overboost_time` threshold trigger removed (§6.4, §10.3); `rpm_continuous_max` retired, `rpm_takeoff_max` ceiling with its filter policy, `time_limit_s` removed, profile corrections, all four profiles (§6.7); `insight_rules.json` version bump; characterization goldens and fleet values regenerated; acceptance 17–20 | Proposed |
 | 7 | Topic limit references (v0.13) — **done** in Spec 10 Phase B (commit 2358bf5). Remaining: the Spec 10 D6 limit fixes (§6.8) — D14 `volts_min` gate, D15/D16/D17 allowlist entries, D16 idle-established condition and profile note; acceptance 22–23 — delivered with Spec 10 Phase D | Partly done |
 | 8 | Phase-of-flight exclusion (v0.20): `phases_allowed` in `filter_policy`, false on `rpm_takeoff_max` and `overboost` in all four profiles (§6.3); `phases` on `LimitFilter` with validation (§7.3, §9); whole-event tolerance and `suppressed_by: "phase"` with event phases (§7.5, §11.3); excluded-phase events kept in the monitor's metrics (§8.1); editor chips, fleet-wide preview by phase, filter card and event-row display (§12); acceptance 24–28 | Done (f92c55c); v0.21 reason order pending; engine 0.30.0 |
+| 9 | Normal range and outer bound (v0.22, §6.9): profile fields and loader checks; two event series per limit with `level`; band allowance before merging; `time_beyond_outer_pct` (§5); one insight per level (§10.1); profile changes of §6.9.6 in all three engines; event and help text (§12.1); MCP surfaces (§11.1); Spec 10 D21 and the saturation change; acceptance 29–37, with the reports of 31–33 recorded here | Proposed |
 
 **Phase 8 notes.** On the full log set, `rpm_idle_min` excluding TAXI and LANDING_ROLL suppresses 42 of 52 events (35 TAXI, 7 LANDING_ROLL); 10 stay visible, each reaching APPROACH, DESCENT or WARMUP. Four of those are TAXI → WARMUP → TAXI: the whole-event rule working as written, but a WARMUP segment mid-taxi is likely a stop while taxiing labelled WARMUP — a phase-detection question, kept out of this spec. "Exclude this event's phases" is offered from an event only, not from an insight card (follow-up if wanted).
 
