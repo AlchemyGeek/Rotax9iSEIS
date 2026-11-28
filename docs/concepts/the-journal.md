@@ -38,7 +38,7 @@ Click a line and it opens in place: the value (your band, the new setting beside
 | **Rule edit** | The topic, and the insights the edit adds or removes. | The trigger's value beside the shipped one; *Reset to shipped*. |
 | **Disabled topic** | The topic, and the insights it would have raised. | *Enable*. |
 | **Pinned reference** | The metric, and how many flights it is pinned to. | The pinned flights and your label; *Unpin*. |
-| **Research finding** | The notebook's title and its finding in one sentence. | The notebook's summary; *Open the notebook*, *Remove from Journal*. |
+| **Research finding** | The notebook's title and its finding in one sentence. | The notebook's Answer; *Open the notebook*, *Remove from Journal*. |
 | **Annotation** | The first line of your note. | The whole note and what it is attached to; *Delete*. |
 | **Acknowledged insight** | Reserved for single-insight acknowledgements, which are planned. | |
 

@@ -30,6 +30,8 @@
 
 **Event** — A reading past an Operators Manual limit for long enough to matter, or an unexpected CAS alert: when, which phase, how long, how far.
 
+**Evidence** — In a notebook, the table, figure or log view a finding rests on: numbered (*Table 1*), with a caption saying what it shows, the calculation folded beside it.
+
 **Evidence package** — One file from a study: each question's finding, magnitude and reference, caveats, and the per-slice table. Written for someone who has never seen the app.
 
 **Exclude (from reference)** — Keep a flight's own analysis but stop it shaping what other flights are compared with. Needs a reason.
@@ -38,7 +40,7 @@
 
 **Filter** — Your statement that a limit is exceeded on your aircraft in a way you understand and accept, within bounds you set. Applies to every flight; still watched.
 
-**Finding** — The one-sentence first part of a Research result, always with a count: *in 93 of 98 slices*.
+**Finding** — The one-sentence first part of a Research result, always with a count: *in 93 of 98 slices*. In a notebook, each finding is a sentence with its evidence; the first sentence of *What the data shows* is the one the Journal keeps.
 
 **Fingerprint (flight)** — A code derived from a log's contents by which studies name flights. The same log gives the same fingerprint anywhere; nothing about the log can be recovered from it.
 
@@ -68,7 +70,7 @@
 
 **n_min** — How many other flights the reference needs before a comparison is made. Default 10.
 
-**Notebook** — An investigation as a Jupyter `.ipynb`: the question, Claude's narrative, code with its outputs, figures, tables and log views. Listed on the Research page; re-runs on your flights with EIS on your computer.
+**Notebook** — An investigation as a Jupyter `.ipynb`, in seven sections: the question, the Answer, proposed actions, findings with their evidence, how it was done, follow-ups, and the working, folded. Listed on the Research page; re-runs on your flights with EIS on your computer.
 
 **OAT band** — One of four outside-air-temperature conditions (cold, mild, warm, hot) within which thermal metrics are compared.
 
@@ -81,6 +83,8 @@
 **Pin** — Fix a metric's reference to a chosen set of flights instead of the rolling history.
 
 **Preset** — A slice rule the app ships, measured against real logs: full-power segment, governed climb, stable cruise, idle, warm-up. Copy and edit freely.
+
+**Proposed action** — In a notebook's Answer: what to do, who would do it, what it would settle, and when to re-check — or *None*, and why.
 
 **Question (yours)** — A title that gathers your marks, listed in the inbox with a status (*new*, *investigating*, *nothing here*, *watching*, *acted on*). *Investigate* with no text takes the newest open one.
 

@@ -1,7 +1,7 @@
 # SlingologyEIS — Backlog
 
-Last updated: November 18, 2026 (1.1.0 release: P5 done, P9 the Investigations follow-ups; owner's ask)
-Toolkit version: 1.0.2 · Research paper: Edition 0.4 (draft for review)
+Last updated: November 27, 2026 (1.1.2: the notebook's shape, Spec 16 D19)
+Toolkit version: 1.1.2 (engine 1.1.0) · Research paper: Edition 0.4 (draft for review)
 
 Open work, organised by the spec or area that owns it. Everything completed is in
 [CHANGELOG.md](CHANGELOG.md); this file no longer carries struck-through history.

@@ -6,9 +6,9 @@
 
 ## Three ways out
 
-**The Journal.** Ask Claude to note the finding in the Journal when it finishes — the one entry Claude may write there. It becomes one line under *Research findings*: the notebook's title and the finding in one sentence, with the date and a link to the notebook. The Journal is the record of what you decided and why; a finding that led to a call, a change or a deliberate decision to do nothing belongs there. Then mark your question *Watch* or *Acted*, with a note, in the inbox.
+**The Journal.** Ask Claude to note the finding in the Journal when it finishes — the one entry Claude may write there. It becomes one line under *Research findings*: the notebook's title and the finding in one sentence — the first line of its *What the data shows* — with the date and a link to the notebook. The Journal is the record of what you decided and why; a finding that led to a call, a change or a deliberate decision to do nothing belongs there. Then mark your question *Watch* or *Acted*, with a note, in the inbox.
 
-**A page for the person who can act.** *Export as a page (.html)* on the notebook gives one file anyone can open: the question, the narrative, every number beside its reference, the tables and figures. In the oscillation case the propeller controller's manufacturer recognised a known behaviour from one email with a plot and the per-takeoff table, and offered a firmware update the same day.
+**A page for the person who can act.** *Export as a page (.html)* on the notebook gives one file anyone can open, laid out like the notebook: the answer and the proposed actions first, then each finding with its numbered table, figure or log view, every number beside its reference. A proposed action already names who would do it and what it would settle; the one addressed to the manufacturer is where your message starts. In the oscillation case the propeller controller's manufacturer recognised a known behaviour from one email with a plot and the per-takeoff table, and offered a firmware update the same day.
 
 **Another owner.** Export the notebook (.zip); another owner of the same engine imports it and runs it on their flights ([Notebooks you keep and share](research-studies.md)). Two aircraft showing the same shape is a different conversation with a manufacturer from one.
 

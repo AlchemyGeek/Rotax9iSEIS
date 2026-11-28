@@ -1,23 +1,28 @@
 # Notebooks you keep and share
 
 <div class="in-brief" markdown>
-**In brief.** Every investigation is a **notebook**: the question, Claude's narrative, the code it ran against your logs with each output, figures, tables, and log views of the windows that matter — with your marks at the top when it took up one of your questions. Notebooks are saved in the workspace and listed on the Research page with who wrote them and their finding. A notebook refers to flights by their fingerprint, never by file, so it travels: export it, and another owner imports it, reads your investigation, and with EIS on their computer runs it on *their* flights.
+**In brief.** Every investigation is a **notebook**, laid out so the answer comes first: the question, what the data shows and what it means, and the proposed actions; then the findings, each a sentence with the table, figure or log view it rests on; then how it was done. Your marks are there when it took up one of your questions. Notebooks are saved in the workspace and listed on the Research page with who wrote them and their finding. A notebook refers to flights by their fingerprint, never by file, so it travels: export it, and another owner imports it, reads your investigation, and with EIS on their computer runs it on *their* flights.
 </div>
 
 ## What a notebook holds
 
-- the **question** and, when it was one of yours, your **marks** — each note, then a log view of its window;
-- Claude's **markdown**: what it saw, what it measured and why, the hypothesis, the alternatives ruled out, what it means and what to do;
-- **code cells** with their outputs — numbers, tables, figures — so you can read what was done and disagree with it;
-- **log views** — the Flight view's chart for a window, with *Open flight*;
-- files Claude wrote (a CSV, a figure) beside the notebook;
-- a header: who wrote it, its status, the engine version, and whether its outputs are current for this workspace.
+A notebook has seven sections, always in this order. The first three are what to read when you have five minutes:
+
+1. **The question** — as asked, and its scope: which flights were looked at, which manual pages were used, what was taken as given, what the logs can't tell.
+2. **Answer** — *What the data shows*, three to five sentences, each with its count (*in 93 of 98 takeoffs*); and *What it means* — a hypothesis, how sure Claude is, and what would change its mind.
+3. **Proposed actions** — numbered, each saying what to do, who would do it (you, your mechanic, a manufacturer), what it would settle, and when EIS can watch it, *re-check after the next N flights*. Or *None*, and why.
+4. **Findings** — each one a sentence and the evidence it rests on: a table, a figure or a **log view** (the Flight view's chart for a window, with *Open flight*), numbered *Table 1*, *Figure 2*, *Log view 3*, with a caption saying what it shows. The calculation behind it is folded under *show the calculation*.
+5. **How this was done** — the plan, the data and how flights were cut into slices, the method, the alternatives ruled out, and anything from outside your logs labelled as context.
+6. **Follow-ups** — dated, when Claude came back to the notebook; each ends with what changed above.
+7. **Working** — the exploring Claude did on the way, kept but folded.
+
+Sections 1–3 are written when Claude finishes, from what it states as the answer — not left as prose somewhere in the middle. The notebook also holds the files a cell wrote (a CSV, a figure) and a header: who wrote it, its status, how many actions it proposes, the engine version, and whether its outputs are current for this workspace. Notebooks written before 1.1.2 have no sections; they read as they always did.
 
 It does not hold your logs. A log view draws its window from the flight in your workspace; where that flight is absent, it shows the picture saved with the notebook.
 
 <figure class="diagram">
 --8<-- "diagrams/research-notebook.svg"
-<figcaption>A notebook on the Research page: header and summary, then narrative, code folded away, outputs and log views.</figcaption>
+<figcaption>A notebook on the Research page: the Answer first, then findings with their numbered evidence, how it was done, and the exploring folded at the end.</figcaption>
 </figure>
 
 It is an ordinary Jupyter `.ipynb`: it opens in JupyterLab or VS Code, and runs there against your workspace ([Run a notebook in JupyterLab](../walkthroughs/notebook-jupyterlab.md)).
@@ -28,7 +33,7 @@ Notebooks live in the workspace and travel with a workspace export. On the Resea
 
 ## Following up
 
-The conversation is where you and Claude think out loud; the notebook is what stays. Analysis Claude relies on goes into the notebook as a cell; a quick look to decide where to go next stays in the chat. When you talk on after a notebook is finished and the answer changes — a new measurement, an alternative ruled out — Claude adds a dated *Follow-up* section to the same notebook and finishes it again. While it works the notebook reads *reopened*; afterwards the new summary is on top and the earlier one is kept beneath it, under *Earlier summaries*, with its date. Say "put that in the notebook" whenever you want something kept. Facts about the aircraft — a part changed, a setting — belong in your notes in **Settings → Aircraft**; Claude asks you to add them there.
+The conversation is where you and Claude think out loud; the notebook is what stays. Analysis Claude relies on goes into the notebook as a cell; exploring goes under *Working*; a quick look to decide where to go next stays in the chat. A cell that fails is fixed in place, not left behind a working copy, and Claude cannot finish while one is still failing. When you talk on after a notebook is finished and the answer changes — a new measurement, an alternative ruled out — Claude adds a dated follow-up under *Follow-ups*, ending with what changed, and finishes the notebook again. While it works the notebook reads *reopened*; afterwards the new Answer is on top and the earlier one is folded inside it, with its date. Say "put that in the notebook" whenever you want something kept. Facts about the aircraft — a part changed, a setting — belong in your notes in **Settings → Aircraft**; Claude asks you to add them there.
 
 ## Sharing
 
