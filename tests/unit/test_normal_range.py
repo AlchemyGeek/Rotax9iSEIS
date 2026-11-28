@@ -213,3 +213,15 @@ def test_filter_preview_counts_each_level():
     plain = {k: v for k, v in FP_MAX.items() if k not in ("outer_val", "band_allowance_s", "outer_note")}
     fa.limits = limit_catalog({"limits": [plain]})
     assert preview_limit_filter([fa], fleet, rules, [], draft)["levels"] is None
+
+
+def test_report_topic_counts_band_readings_apart_from_hard_limits():
+    from slingology_eis.topics import limit_exceedances
+    evs = _events(FP_MAX, [44.0] * 10 + [47.0] * 60 + [44.0] * 40 + [52.0] * 2 + [44.0] * 10)
+    out = limit_exceedances(evs)
+    assert out["analysis"] == ("1 OM hard-limit exceedance(s) this flight; "
+                               "1 reading(s) between the OM's normal and outer figures:")
+    band = [i["text"] for i in out["insights"] if i["text"].startswith("·")]
+    assert len(band) == 1 and not EXCEED.search(band[0]) and "51 psi" in band[0]
+    only_band = limit_exceedances(_events(FP_MAX, [44.0] * 10 + [47.0] * 60 + [44.0] * 10))
+    assert only_band["analysis"].startswith("No OM hard-limit exceedances this flight; 1 reading(s)")

@@ -578,9 +578,19 @@ def _normal_range_group_text(g: dict) -> str:
 
 
 def limit_exceedances(exceedances: list) -> dict:
-    if exceedances:
-        return {
-            "analysis": f"{len(exceedances)} OM hard-limit exceedance(s) this flight:",
-            "insights": [{"trigger": "threshold", "text": f"⚠ {exc}"} for exc in exceedances],
-        }
-    return {"analysis": "No OM hard-limit exceedances this flight.", "insights": []}
+    """The report's limit topic. Spec 09 v0.22 §6.9: an event between a
+    limit's normal and outer figures is counted and marked on its own,
+    never as a hard-limit exceedance."""
+    hard = [e for e in exceedances if getattr(e, "level", "limit") != "normal_range"]
+    band = [e for e in exceedances if getattr(e, "level", "limit") == "normal_range"]
+    if not exceedances:
+        return {"analysis": "No OM hard-limit exceedances this flight.", "insights": []}
+    head = (f"{len(hard)} OM hard-limit exceedance(s) this flight" if hard
+            else "No OM hard-limit exceedances this flight")
+    if band:
+        head += f"; {len(band)} reading(s) between the OM's normal and outer figures"
+    return {
+        "analysis": head + ":",
+        "insights": [{"trigger": "threshold", "text": f"⚠ {exc}"} for exc in hard]
+        + [{"trigger": "threshold", "text": f"· {exc}"} for exc in band],
+    }
