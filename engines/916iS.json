@@ -73,22 +73,33 @@
       "note": "Minimum 2.0 bar / 29 psi above 3,500 rpm. Phase-filtered — pre-flight and engine start readings excluded."
     },
     {
+      "id": "oil_press_min_low_rpm",
+      "param": "oil_press_psi",
+      "label": "Oil pressure min (<3500 rpm)",
+      "unit": "psi",
+      "min_val": 11.6,
+      "severity": "WARNING",
+      "_filter_policy_note": "Same reasoning as oil_press_min.",
+      "filter_policy": {
+        "filterable": false,
+        "reason": "0.8 bar is the absolute floor at any running speed. A reading below it with the engine running is always reported."
+      },
+      "_min_rpm_note": "Checked only with the engine running (at or above 1,000 rpm) so pre-start / post-shutdown zeros aren't events. Applies at every running speed — above 3,500 rpm oil_press_min (29 psi) is the tighter limit.",
+      "min_rpm": 1000,
+      "_min_duration_note": "10 s, not the 912iS's 5 s: at engine start oil pressure builds from 0 over about 5 s with rpm already above 1,000 (2 of the 126 test logs), a start transient, not low pressure. Not an OM figure; decided by the owner in Spec 09 Phase 9 (2026-11-28).",
+      "min_duration_s": 10,
+      "note": "Min. 0.8 bar / 11.6 psi below 3,500 rpm (OM 2.1). Absolute floor for a running engine."
+    },
+    {
       "id": "oil_press_max",
       "param": "oil_press_psi",
       "label": "Oil pressure max (>3500 rpm)",
       "unit": "psi",
       "max_val": 72.5,
+      "outer_val": 101.5,
+      "outer_note": "OM: acceptable at cold start and while warming up",
       "severity": "CAUTION",
       "note": "Maximum 5.0 bar / 72.5 psi normal operation"
-    },
-    {
-      "id": "oil_press_cold_max",
-      "param": "oil_press_psi",
-      "label": "Oil pressure max (cold start)",
-      "unit": "psi",
-      "max_val": 101.5,
-      "severity": "CAUTION",
-      "note": "Up to 7.0 bar / 101.5 psi acceptable during cold start warmup"
     },
 
     {
@@ -184,6 +195,9 @@
       "label": "Fuel pressure minimum",
       "unit": "psi",
       "min_val": 42.0,
+      "outer_val": 36.0,
+      "band_allowance_s": 3,
+      "outer_note": "OM: acceptable for max. 3 s after a power setting change",
       "severity": "WARNING",
       "_min_rpm_note": "Checked only with the engine at or above 1,000 rpm: with the engine stopped the fuel pump is off and the reading falls to 0 psi. Phase labels can't be relied on at the end of a log (the N117ZS logs label post-shutdown rows as DESCENT/APPROACH), so an RPM gate, not a phase list. Removed 102 false WARNING events on 53 flights and no real ones (Spec 09 §16).",
       "min_rpm": 1000,
@@ -196,18 +210,16 @@
       "label": "Fuel pressure maximum",
       "unit": "psi",
       "max_val": 46.0,
+      "outer_val": 51.0,
+      "band_allowance_s": 3,
+      "outer_note": "OM: acceptable for max. 3 s after a power setting change",
       "severity": "CAUTION",
       "_stratify_by_note": "Spec 09 Q7: peak excess varies with OAT on the N117ZS log set (eta² 0.18, cold +4.1 vs mild +3.3 psi); time above does not.",
       "stratify_by": "oat_band",
-      "min_duration_by_phase": {
-        "TAXI": null,
-        "TAKEOFF": null,
-        "CLIMB": 10,
-        "CRUISE": 30,
-        "DESCENT": 10,
-        "LANDING": null
-      },
-      "note": "3.2 bar / 46 psi nominal max. Transient exceedances suppressed during taxi/pump test and tank switching in cruise. 51 psi allowed for 3 sec after power change per OM."
+      "_min_rpm_note": "Checked only with the engine at or above 1,000 rpm, the same gate as fuel_press_min: with the engine stopped the fuel pump can run before start, and that pressure is not the engine's operating fuel pressure. Added in Spec 09 Phase 9 (owner, 2026-11-28), when min_duration_by_phase left this limit and pre-start pump runs became band events.",
+      "min_rpm": 1000,
+      "note": "Max. 3.2 bar / 46 psi at the fuel rail (OM 2.1).",
+      "help_note": "If fuel pressure sits in this band on most flights, have a mechanic confirm the sender's calibration against the regulator pressure."
     },
 
     {
@@ -219,7 +231,7 @@
       "severity": "CAUTION",
       "_min_rpm_note": "Checked only with the engine at or above 1,000 rpm, same gate as fuel_press_min and rpm_idle_min: with the engine stopped (master or avionics off at shutdown) the bus reads 0.0 V, which is not a fault.",
       "min_rpm": 1000,
-      "note": "Below ~12V indicates alternator failure or excessive load"
+      "note": "Not an OM limit — 12 V airframe bus heuristic. Below ~12V indicates alternator failure or excessive load"
     },
     {
       "id": "volts_max",
@@ -228,7 +240,7 @@
       "unit": "V",
       "max_val": 14.5,
       "severity": "CAUTION",
-      "note": "Above 14.5V indicates voltage regulator fault"
+      "note": "Not an OM limit — 12 V airframe bus heuristic. Above 14.5V indicates voltage regulator fault"
     }
   ],
 

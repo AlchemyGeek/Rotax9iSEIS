@@ -64,8 +64,8 @@ def test_warning_limits_are_filterable_with_a_required_note():
     warning_ids = [lid for lid, lim in CAT.items() if lim["severity"] == "WARNING"]
     assert {"oil_temp_max", "coolant_temp_max", "fuel_press_min", "overboost", "egt_split_high_flow"} <= set(warning_ids)
     for lid in warning_ids:
-        if lid == "oil_press_min":
-            continue  # explicit profile override — see test_oil_pressure_minimum_is_never_filterable
+        if lid in ("oil_press_min", "oil_press_min_low_rpm"):
+            continue  # explicit profile overrides — see test_oil_pressure_minimum_is_never_filterable
         p = resolve_filter_policy(CAT[lid])
         assert p["filterable"], lid
         assert p["note_required"], lid

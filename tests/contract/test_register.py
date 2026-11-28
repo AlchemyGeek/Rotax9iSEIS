@@ -154,11 +154,13 @@ def test_removed_and_research_topics_carry_the_same_status_on_every_engine(regis
                 assert t["status"][engine] == s16, f"{t['topic_id']}/{engine}: expected {s16!r}"
 
 
-def test_allowlist_has_the_three_cause_3a_entries(register):
+def test_allowlist_has_the_two_cause_3a_entries(register):
+    """Spec 10 D21 (v0.15): fuel_press_max's D15 entry is retired — its
+    offset lies in the OM's 46–51 psi band, reported at info."""
     allowlist = {e["limit_id"]: e for e in register["allowlist"]}
-    assert set(allowlist) == {"fuel_press_max", "rpm_idle_min", "rpm_takeoff_max"}
+    assert set(allowlist) == {"rpm_idle_min", "rpm_takeoff_max"}
     for lid, entry in allowlist.items():
         assert entry["aircraft"] == "N117ZS"
         assert entry["cause"] == "3a"
         assert entry["evidence"]
-        assert entry["register_ref"] in ("D15", "D16", "D17")
+        assert entry["register_ref"] in ("D16", "D17")

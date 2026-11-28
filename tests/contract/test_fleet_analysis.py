@@ -155,10 +155,15 @@ def test_filter_monitor_replay_fuel_pressure(real_flight_analyses):
     check the status after each later flight. Hand-verified on the N117ZS
     log set: no monitored event exceeds +4.0 psi (so never Breached);
     Review due once 50 engine hours have passed since the filter was set;
-    Drifting on the one flight where 10 of the last 10 monitored flights
-    had events vs 70% of the reference. Pinned to flights up to
-    2026-09-27 so new logs don't move it. Runs on the Spec 12 R1.1 replay
-    harness (tests/replay.py) — assertions unchanged from before Spec 12."""
+    Pinned to flights up to 2026-09-27 so new logs don't move it. Runs
+    on the Spec 12 R1.1 replay harness (tests/replay.py).
+
+    Spec 09 v0.22 (Phase 9): before it, the filter went Drifting on the
+    one flight where 10 of the last 10 monitored flights had events vs
+    70% of the reference. With min_duration_by_phase gone from
+    fuel_press_max (§6.9.4) taxi, takeoff and landing are checked again,
+    and all 50 replayed flights (20 of 20 reference, 30 of 30 monitored)
+    have a band event, so event frequency has nothing left to drift on."""
     if not real_flight_analyses:
         pytest.skip("no local flight logs")
     from slingology_eis.filters import evaluate_filter_health, select_reference
@@ -180,5 +185,5 @@ def test_filter_monitor_replay_fuel_pressure(real_flight_analyses):
     assert "breached" not in statuses
     first_due = statuses.index("review_due")
     assert set(statuses[:first_due]) == {"stable"}
-    assert statuses.count("drifting") == 1
-    assert set(statuses[first_due:]) <= {"review_due", "drifting"}
+    assert statuses.count("drifting") == 0
+    assert set(statuses[first_due:]) == {"review_due"}

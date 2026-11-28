@@ -160,13 +160,6 @@
   ],
   "allowlist": [
     {
-      "limit_id": "fuel_press_max",
-      "aircraft": "N117ZS",
-      "cause": "3a",
-      "evidence": "Steady +0.9–1.6 psi offset through CLIMB/CRUISE/DESCENT, consistent flight to flight, plausible values; confirm sender calibration vs regulator pressure with a mechanic.",
-      "register_ref": "D15"
-    },
-    {
       "limit_id": "rpm_idle_min",
       "aircraft": "N117ZS",
       "cause": "3a",

@@ -19,8 +19,8 @@ These are the limits the app checks every flight against, taken from each engine
 | Idle RPM minimum | ≥ 1,800 rpm | ≥ 1,800 rpm | ≥ 1,400 rpm | CAUTION |
 | Takeoff RPM (5-min limit) | ≤ 5,800 rpm | ≤ 5,800 rpm | ≤ 5,800 rpm | WARNING |
 | Oil pressure min (>3500 rpm) | ≥ 29 psi | ≥ 29 psi | ≥ 29 psi | WARNING |
-| Oil pressure max (>3500 rpm) | ≤ 72.5 psi | ≤ 72.5 psi | ≤ 73 psi | CAUTION |
-| Oil pressure max (cold start) | ≤ 101.5 psi | ≤ 101.5 psi | ≤ 102 psi | CAUTION |
+| Oil pressure min (<3500 rpm) | ≥ 11.6 psi | ≥ 11.6 psi | ≥ 12 psi | WARNING |
+| Oil pressure max (>3500 rpm) | ≤ 72.5 psi (outer 101.5 psi) | ≤ 72.5 psi (outer 101.5 psi) | ≤ 73 psi (outer 102 psi) | CAUTION |
 | Oil temp minimum (takeoff) | ≥ 122°F | ≥ 122°F | ≥ 122°F | WARNING |
 | Oil temp maximum | ≤ 248°F | ≤ 266°F | ≤ 266°F | WARNING |
 | Oil temp optimal band (low) | ≥ 194°F | ≥ 194°F | ≥ 194°F | CAUTION |
@@ -30,11 +30,10 @@ These are the limits the app checks every flight against, taken from each engine
 | EGT3 maximum | ≤ 1,742°F | ≤ 1,742°F | ≤ 1,742°F | WARNING |
 | EGT4 maximum | ≤ 1,742°F | ≤ 1,742°F | ≤ 1,742°F | WARNING |
 | Manifold pressure maximum | ≤ 53.15 inHg | ≤ 51.09 inHg | — | WARNING |
-| Fuel pressure minimum | ≥ 42 psi | ≥ 42 psi | ≥ 40.61 psi | WARNING |
-| Fuel pressure maximum | ≤ 46 psi | ≤ 46 psi | ≤ 46.41 psi | CAUTION |
+| Fuel pressure minimum | ≥ 42 psi (outer 36 psi) | ≥ 42 psi (outer 36 psi) | ≥ 40.61 psi (outer 36 psi) | WARNING |
+| Fuel pressure maximum | ≤ 46 psi (outer 51 psi) | ≤ 46 psi (outer 51 psi) | ≤ 46.41 psi (outer 51 psi) | CAUTION |
 | Bus voltage minimum | ≥ 11.5 V | ≥ 11.5 V | ≥ 11.5 V | CAUTION |
 | Bus voltage maximum | ≤ 14.5 V | ≤ 14.5 V | ≤ 14.5 V | CAUTION |
-| Oil pressure min (<3500 rpm) | — | — | ≥ 12 psi | WARNING |
 
 ## EGT split and takeoff power
 
@@ -53,8 +52,8 @@ Phase suppression and minimum durations for the 916iS profile. Other engines use
 | Idle RPM minimum | must persist 30 s; engine at or above 1,000 rpm; after first reached this flight |
 | Takeoff RPM (5-min limit) | — |
 | Oil pressure min (>3500 rpm) | checked only during climb, cruise, descent; never filterable |
-| Oil pressure max (>3500 rpm) | — |
-| Oil pressure max (cold start) | — |
+| Oil pressure min (<3500 rpm) | must persist 10 s; engine at or above 1,000 rpm; never filterable |
+| Oil pressure max (>3500 rpm) | between the two figures: info; past the outer figure: caution |
 | Oil temp minimum (takeoff) | checked only during takeoff, climb, cruise |
 | Oil temp maximum | — |
 | Oil temp optimal band (low) | noted on the card, not an event |
@@ -64,10 +63,9 @@ Phase suppression and minimum durations for the 916iS profile. Other engines use
 | EGT3 maximum | — |
 | EGT4 maximum | — |
 | Manifold pressure maximum | — |
-| Fuel pressure minimum | must persist 10 s; engine at or above 1,000 rpm |
-| Fuel pressure maximum | must persist climb 10 s, cruise 30 s, descent 10 s; not checked during taxi, takeoff, landing |
+| Fuel pressure minimum | must persist 10 s; engine at or above 1,000 rpm; between the two figures: info, only past 3 s; past the outer figure: warning |
+| Fuel pressure maximum | engine at or above 1,000 rpm; between the two figures: info, only past 3 s; past the outer figure: caution |
 | Bus voltage minimum | engine at or above 1,000 rpm |
 | Bus voltage maximum | — |
-| Oil pressure min (<3500 rpm) | must persist 5 s; engine at or above 1,000 rpm; never filterable |
 
 *Bus voltage limits are not Operators Manual limits; they are a check for 12 V installations that the app includes because a charging fault shows there first.*

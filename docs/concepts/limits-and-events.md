@@ -19,9 +19,11 @@ Twenty-one limits are checked on a 916iS, including per-cylinder EGT maximums, t
 
 A reading past a limit for a single second is not an event. Three rules keep the Events table honest:
 
-**Some limits need the excursion to last.** Idle minimum must persist 30 s before it counts — a brief dip as the governor settles is normal. Fuel pressure minimum needs 10 s. Fuel pressure maximum needs 10 s in climb and descent but 30 s in cruise, where switching tanks causes a longer, harmless spike.
+**Some limits need the excursion to last.** Idle minimum must persist 30 s before it counts — a brief dip as the governor settles is normal. Fuel pressure minimum needs 10 s, at either of its two figures. Between fuel pressure's two figures (below), an excursion of 3 s or less is not an event — the allowance the manual gives after a power change.
 
-**Some limits are only checked when they make sense.** Low oil pressure, low fuel pressure and low voltage are not checked with the engine stopped. Oil pressure minimum is checked only once airborne. The oil-temperature-before-takeoff minimum is checked from the takeoff roll on. Fuel pressure maximum is not checked during taxi at all, because that is when you run the pump test. The *Suppression* column in the limits table shows these rules per limit.
+**Some limits are only checked when they make sense.** Low oil pressure, fuel pressure (high and low) and low voltage are not checked with the engine stopped. Oil pressure minimum is checked only once airborne. The oil-temperature-before-takeoff minimum is checked from the takeoff roll on. The *Suppression* column in the limits table shows these rules per limit.
+
+**Some limits have two figures.** For fuel pressure and for oil pressure maximum, the manual gives a normal figure and a wider one: fuel pressure 46 psi, with up to 51 psi acceptable for at most 3 s after a power setting change (and 42 psi, with 36 psi, on the low side); oil pressure 72.5 psi, with up to 101.5 psi acceptable at cold start and while warming up. A reading between the two figures is shown at **info**, with both figures and the manual's own words — it is not called an exceedance. A reading past the wider figure is an event at the limit's own label. Each figure has its own entry in the Events table and its own frequency in Trends.
 
 **Nearby excursions are one event.** Once a reading has gone past a limit, the event does not end until the reading has been back inside for 30 s. A value that bounces across the line for two minutes is one two-minute event, not forty tiny ones.
 

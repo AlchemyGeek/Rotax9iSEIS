@@ -89,17 +89,10 @@
       "label": "Oil pressure max (>3500 rpm)",
       "unit": "psi",
       "max_val": 73.0,
+      "outer_val": 102.0,
+      "outer_note": "OM: admissible for a short period at cold start",
       "severity": "CAUTION",
       "note": "Normal 2.0 to 5.0 bar (29 to 73 psi) above 3,500 rpm (OM 2.1 Oil pressure)"
-    },
-    {
-      "id": "oil_press_cold_max",
-      "param": "oil_press_psi",
-      "label": "Oil pressure max (cold start)",
-      "unit": "psi",
-      "max_val": 102.0,
-      "severity": "CAUTION",
-      "note": "Max. 7 bar (102 psi), for a short period admissible at cold start (OM 2.1 Oil pressure; OM 4.17 'up to around 7 bar (101.5 psi) does not indicate a malfunction')"
     },
 
     {
@@ -185,11 +178,14 @@
       "label": "Fuel pressure minimum",
       "unit": "psi",
       "min_val": 40.61,
+      "outer_val": 36.0,
+      "band_allowance_s": 3,
+      "outer_note": "OM: acceptable for max. 3 s after a power setting change",
       "severity": "WARNING",
       "_min_rpm_note": "Checked only with the engine at or above 1,000 rpm: with the engine stopped the fuel pumps are off and the reading falls to 0 psi. RPM gate rather than phase list because phase labels can't be relied on at the end of a log (Spec 09 §16).",
       "min_rpm": 1000,
       "min_duration_s": 10,
-      "note": "Fuel pressure at fuel rail min. 2.8 bar / 40.61 psi (OM 2.1 Fuel pressure). Exceedance down to 2.5 bar / 36 psi acceptable for max. 3 sec after a power setting change."
+      "note": "Fuel pressure at fuel rail min. 2.8 bar / 40.61 psi (OM 2.1 Fuel pressure)."
     },
     {
       "id": "fuel_press_max",
@@ -197,18 +193,15 @@
       "label": "Fuel pressure maximum",
       "unit": "psi",
       "max_val": 46.41,
+      "outer_val": 51.0,
+      "band_allowance_s": 3,
+      "outer_note": "OM: acceptable for max. 3 s after a power setting change",
       "severity": "CAUTION",
       "stratify_by": "oat_band",
-      "_min_duration_by_phase_note": "Operational suppression carried over from the 916iS profile (pump tests in taxi, tank switching in cruise) — not an OM value. The OM itself tolerates only 3 sec after a power change; these durations are deliberately looser. Review against real 912iS logs when available.",
-      "min_duration_by_phase": {
-        "TAXI": null,
-        "TAKEOFF": null,
-        "CLIMB": 10,
-        "CRUISE": 30,
-        "DESCENT": 10,
-        "LANDING": null
-      },
-      "note": "Fuel pressure at fuel rail max. 3.2 bar / 46.41 psi (OM 2.1 Fuel pressure). Exceedance up to 3.5 bar / 51 psi acceptable for max. 3 sec after a power setting change."
+      "_min_rpm_note": "Checked only with the engine at or above 1,000 rpm, the same gate as fuel_press_min: with the engine stopped the fuel pump can run before start, and that pressure is not the engine's operating fuel pressure. Added in Spec 09 Phase 9 (owner, 2026-11-28), when min_duration_by_phase left this limit and pre-start pump runs became band events.",
+      "min_rpm": 1000,
+      "note": "Fuel pressure at fuel rail max. 3.2 bar / 46.41 psi (OM 2.1 Fuel pressure).",
+      "help_note": "If fuel pressure sits in this band on most flights, have a mechanic confirm the sender's calibration against the regulator pressure."
     },
 
     {

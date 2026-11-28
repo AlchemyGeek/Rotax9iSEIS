@@ -78,9 +78,11 @@ def test_limit_saturation_rate_at_most_half_unless_allowlisted(admitted_flights_
     n_total = len(flights)
     allowlisted = {e["limit_id"] for e in register["allowlist"] if e["aircraft"] == "N117ZS"}
 
+    # Spec 10 D21 (v0.15): for a limit with an outer bound only
+    # limit-level events count; normal_range events are reported at info.
     flights_with = {}
     for fa, df, events in flights:
-        for lid in {e.limit_id for e in events}:
+        for lid in {e.limit_id for e in events if e.level == "limit"}:
             flights_with.setdefault(lid, set()).add(fa.flight_id)
 
     report = {lid: len(fids) / n_total for lid, fids in flights_with.items()}
@@ -98,16 +100,22 @@ def test_limit_saturation_rate_at_most_half_unless_allowlisted(admitted_flights_
 
 @requires_flight_logs
 def test_no_event_lies_wholly_within_start_warmup_or_post_shutdown(admitted_flights_with_raw):
+    """Spec 10 acceptance 10 (v0.15, D21): no limit-level event lies wholly
+    within engine start, warm-up or shutdown; a normal_range event may lie
+    within WARMUP (the OM's outer oil-pressure figure is for cold start and
+    warming up), but no event at either level lies wholly within engine
+    start or shutdown (Spec 09 acceptance 30)."""
     from slingology_eis.phases import Phase
     excluded_phases = {Phase.ENGINE_START, Phase.WARMUP, Phase.SHUTDOWN, Phase.PRE_START}
+    band_excluded = {Phase.ENGINE_START, Phase.SHUTDOWN, Phase.PRE_START}
     flights, _cfg = admitted_flights_with_raw
     offenders = []
     for fa, df, events in flights:
         for e in events:
             mask = (df["datetime"] >= e.started_at) & (df["datetime"] <= e.ended_at)
             phases_seen = set(df.loc[mask, "phase"])
-            if phases_seen and phases_seen.issubset(excluded_phases):
-                offenders.append((fa.flight_id, e.limit_id, e.started_at, phases_seen))
+            if phases_seen and phases_seen.issubset(band_excluded if e.level == "normal_range" else excluded_phases):
+                offenders.append((fa.flight_id, e.limit_id, e.level, e.started_at, phases_seen))
     assert not offenders, f"event(s) wholly inside a start/warmup/shutdown phase: {offenders}"
 
 

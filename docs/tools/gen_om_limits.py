@@ -36,9 +36,11 @@ def limit_cell(lim):
     lo, hi = lim.get("min_val"), lim.get("max_val")
     if lo is not None and hi is not None:
         return f"{fmt(lo, unit)} – {fmt(hi, unit)}"
+    # Spec 09 v0.22 §6.9: the OM's second figure, where it gives one.
+    outer = f" (outer {fmt(lim['outer_val'], unit)})" if lim.get("outer_val") is not None else ""
     if lo is not None:
-        return f"≥ {fmt(lo, unit)}"
-    return f"≤ {fmt(hi, unit)}"
+        return f"≥ {fmt(lo, unit)}{outer}"
+    return f"≤ {fmt(hi, unit)}{outer}"
 
 
 def suppression(lim):
@@ -61,6 +63,10 @@ def suppression(lim):
         parts.append(f"engine at or above {lim['min_rpm']:,} rpm")
     if lim.get("requires_reached_since_start"):
         parts.append("after first reached this flight")
+    if lim.get("outer_val") is not None:
+        allow = lim.get("band_allowance_s")
+        parts.append("between the two figures: info" + (f", only past {allow} s" if allow else "")
+                     + f"; past the outer figure: {lim.get('severity', '').lower()}")
     if lim.get("report_in_exceedances") is False:
         parts.append("noted on the card, not an event")
     fp = lim.get("filter_policy") or {}
