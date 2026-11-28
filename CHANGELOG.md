@@ -15,7 +15,7 @@ flights whose stored result predates the running engine. Web-only changes don't 
 
 ---
 
-## 1.2.0 — unreleased
+## 1.2.0 — November 28, 2026
 
 **Two figures from the Operators Manual: the normal range and the outer bound** (Spec 09 v0.22–v0.23
 §6.9, Phase 9). Where the OM prints two figures for one reading — fuel pressure 46 psi with 51 psi
