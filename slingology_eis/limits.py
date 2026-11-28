@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -79,6 +80,25 @@ class Limit:
     # not from the first sample (rpm_idle_min: the OM's 1,800 rpm idle
     # minimum doesn't apply until the engine has actually idled there once).
     requires_reached_since_start: bool = False
+    # Spec 09 v0.22 §6.9: the OM's second, wider figure on the same side as
+    # the normal bound (min_val / max_val), its one-line qualifier, and how
+    # long a continuous excursion into the band may last without raising
+    # anything (only where the OM gives a duration). None = no outer bound:
+    # every event is level "limit", exactly as before.
+    outer_val: Optional[float] = None
+    band_allowance_s: Optional[float] = None
+    outer_note: str = ""
+    # A sentence for the limit's help beyond what the profile values say
+    # (fuel_press_max: the mechanic check that was D15's allowlist note).
+    help_note: str = ""
+
+    @property
+    def limit_type(self) -> str:
+        return "MIN" if self.min_val is not None else "MAX"
+
+    @property
+    def normal_val(self) -> Optional[float]:
+        return self.min_val if self.min_val is not None else self.max_val
 
 
 # ── Engine config loader ──────────────────────────────────────────────────────
@@ -235,6 +255,10 @@ def engine_limits_from_config(engine_config: dict) -> list[Limit]:
             merge_gap_s=entry.get("exceedance_merge_gap_s"),
             min_rpm=entry.get("min_rpm"),
             requires_reached_since_start=entry.get("requires_reached_since_start", False),
+            outer_val=entry.get("outer_val"),
+            band_allowance_s=entry.get("band_allowance_s"),
+            outer_note=entry.get("outer_note", ""),
+            help_note=entry.get("help_note", ""),
         ))
     return limits
 
@@ -306,12 +330,52 @@ def validate_limit_ids(engine_config: dict) -> None:
                 f"'time_limit_s', removed in v0.12 (Spec 09 §6.7) — no limit uses a duration-"
                 f"suppression gate any more; the OM 5-minute rule belongs to 'overboost'."
             )
+    for entry in engine_config.get("limits", []):
+        _validate_outer_bound(entry)
     ob = engine_config.get("overboost")
     if ob and "time_limit_s" in ob:
         raise ValueError(
             "Engine profile's 'overboost' block declares 'time_limit_s' — renamed 'limit_s' "
             "in v0.12 (Spec 09 §6.4/§6.7)."
         )
+
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _validate_outer_bound(entry: dict) -> None:
+    """Spec 09 v0.22 §6.9.1: an outer bound lies beyond the normal bound on
+    the limit's own side, on a one-sided limit, and comes with the OM's
+    qualifier; the band allowance and the qualifier mean nothing without
+    it. A profile that breaks any of this fails to load."""
+    name = entry.get("id") or entry.get("label", "?")
+    outer = entry.get("outer_val")
+    if outer is None:
+        for k in ("band_allowance_s", "outer_note"):
+            if k in entry:
+                raise ValueError(f"Engine profile limit {name!r} declares {k!r} without 'outer_val' (Spec 09 §6.9.1).")
+        return
+    if not _num(outer):
+        raise ValueError(f"Engine profile limit {name!r}: 'outer_val' must be a number (Spec 09 §6.9.1).")
+    lo, hi = entry.get("min_val"), entry.get("max_val")
+    if (lo is None) == (hi is None):
+        raise ValueError(f"Engine profile limit {name!r}: 'outer_val' needs exactly one of min_val / max_val "
+                         f"(Spec 09 §6.9.1).")
+    if hi is not None and not outer > hi:
+        raise ValueError(f"Engine profile limit {name!r}: outer bound {outer} must lie above the normal maximum "
+                         f"{hi} (Spec 09 §6.9.1).")
+    if lo is not None and not outer < lo:
+        raise ValueError(f"Engine profile limit {name!r}: outer bound {outer} must lie below the normal minimum "
+                         f"{lo} (Spec 09 §6.9.1).")
+    allowance = entry.get("band_allowance_s")
+    if allowance is not None and (not _num(allowance) or allowance < 0):
+        raise ValueError(f"Engine profile limit {name!r}: 'band_allowance_s' must be a non-negative number of "
+                         f"seconds (Spec 09 §6.9.1).")
+    note = entry.get("outer_note")
+    if not isinstance(note, str) or not note.strip():
+        raise ValueError(f"Engine profile limit {name!r}: an outer bound needs its 'outer_note', what the OM "
+                         f"says about the outer figure (Spec 09 §6.9.1).")
 
 
 # Spec 09 §6.5: default stratification band for each limit's per-flight
@@ -376,6 +440,13 @@ def limit_catalog(engine_config: dict) -> list[dict]:
                 entry["requires_reached_since_start"] = True
             if lim.note:
                 entry["note"] = lim.note
+            if lim.outer_val is not None:
+                # Spec 09 v0.22 §11.1.
+                entry["outer_value"] = lim.outer_val
+                entry["outer_note"] = lim.outer_note
+                if lim.band_allowance_s is not None:
+                    entry["band_allowance_s"] = lim.band_allowance_s
+            entry["help"] = limit_help_text(lim, limit_type, value)
             out.append(entry)
     spread = egt_spread_config(engine_config)
     if spread is not None:
@@ -496,8 +567,18 @@ class ExceedanceEvent:
     # Spec 09 §4: how far past the limit, in engine units — observed − limit
     # for MAX, limit − observed for MIN.
     excess: Optional[float] = None
+    # Spec 09 v0.22 §6.9: "normal_range" between a limit's normal and outer
+    # bounds, "limit" beyond the outer bound and on every limit without one.
+    level: str = "limit"
+    outer_value: Optional[float] = None
+    outer_note: str = ""
+    # A band event that has seconds beyond the outer bound inside it (each
+    # reported on its own as a "limit"-level event).
+    outer_s: Optional[float] = None
 
     def __str__(self):
+        if self.level == "normal_range":
+            return f"[info] {normal_range_text(self.__dict__)}"
         direction = "below min" if self.limit_type == "MIN" else "above max"
         return (
             f"[{self.severity}] {self.label}: "
@@ -570,6 +651,9 @@ def check_exceedances(
             continue
 
         lim_gap_s = gap_s if lim.merge_gap_s is None else float(lim.merge_gap_s)
+        if lim.outer_val is not None:
+            _accumulate_two_levels(working_df, series, lim, events, lim_gap_s)
+            continue
         if lim.min_val is not None:
             mask = series < lim.min_val
             _accumulate_events(working_df, series, mask, lim, "MIN", lim.min_val, events, lim_gap_s)
@@ -732,7 +816,50 @@ def _accumulate_events(df, series, mask, lim, limit_type, limit_value, events, g
         _add_event(df, series, lim, limit_type, limit_value, start_idx, end_idx, events)
 
 
-def _add_event(df, series, lim, limit_type, limit_value, start_idx, end_idx, events):
+def _run_s(times: pd.Series, run: tuple[int, int]) -> float:
+    return (times.iloc[run[1]] - times.iloc[run[0]]).total_seconds() + 1
+
+
+def _accumulate_two_levels(df, series, lim, events, gap_s: float) -> None:
+    """
+    Spec 09 v0.22 §6.9.2: a limit with an outer bound forms two event series
+    under its one id. Band events (level "normal_range") come from rows past
+    the normal bound; a continuous excursion no longer than the band
+    allowance is dropped before merging and takes no part in it. Outer
+    events (level "limit") come from rows past the outer bound, merged as
+    usual, never subject to the allowance. The limit's own gates (phases,
+    min_rpm, requires_reached_since_start — already applied to `df` — and
+    min_duration_s / min_duration_by_phase in _add_event) apply to both.
+
+    A band event's peak is its highest reading inside the band, so its
+    sentence ("below 51 psi") stays true; seconds past the outer bound
+    within it are counted in `outer_s` and reported by the outer event. A
+    merged band event with no reading inside the band at all — the outer
+    event alone — is not raised twice.
+    """
+    lt, normal, outer = lim.limit_type, lim.normal_val, lim.outer_val
+    times = df["datetime"]
+    beyond_normal = (series < normal) if lt == "MIN" else (series > normal)
+    beyond_outer = (series < outer) if lt == "MIN" else (series > outer)
+    runs = split_runs_at_time_gaps(times, find_runs(beyond_normal))
+    if lim.band_allowance_s is not None:
+        runs = [r for r in runs if _run_s(times, r) > lim.band_allowance_s]
+    in_band = (beyond_normal & ~beyond_outer).fillna(False).to_numpy(dtype=bool)
+    outer_rows = beyond_outer.fillna(False).to_numpy(dtype=bool)
+    for start_idx, end_idx in merge_runs(times, runs, gap_s):
+        band = in_band[start_idx:end_idx + 1]
+        if not band.any():
+            continue
+        peak_series = series.where(pd.Series(in_band, index=series.index))
+        n_outer = int(outer_rows[start_idx:end_idx + 1].sum())
+        _add_event(df, peak_series, lim, lt, normal, start_idx, end_idx, events, level="normal_range",
+                   outer_s=float(n_outer) if n_outer else None)
+    for start_idx, end_idx in merge_runs(times, split_runs_at_time_gaps(times, find_runs(beyond_outer)), gap_s):
+        _add_event(df, series, lim, lt, normal, start_idx, end_idx, events, level="limit")
+
+
+def _add_event(df, series, lim, limit_type, limit_value, start_idx, end_idx, events,
+               level: str = "limit", outer_s: Optional[float] = None):
     t_start = df["datetime"].iloc[start_idx]
     t_end   = df["datetime"].iloc[end_idx]
     dur_s   = (t_end - t_start).total_seconds() + 1
@@ -760,7 +887,88 @@ def _add_event(df, series, lim, limit_type, limit_value, start_idx, end_idx, eve
         started_at=t_start, ended_at=t_end, duration_s=dur_s,
         note=lim.note,
         limit_id=lim.id, excess=round(excess, 4),
+        level=level,
+        outer_value=lim.outer_val, outer_note=lim.outer_note if lim.outer_val is not None else "",
+        outer_s=outer_s,
     ))
+
+
+# ── Words (Spec 09 v0.22 §6.9.5, §12.1) ──────────────────────────────────────
+# Built from profile values, never hard-coded (Spec 01 §8.8). No sentence
+# about the band uses "exceed" in any form, or "normal" as a verdict.
+
+def fmt_value(v: float) -> str:
+    """A profile or reading value as the OM prints it: 46, 46.41, 101.5."""
+    return f"{float(v):.2f}".rstrip("0").rstrip(".")
+
+
+def fmt_duration(seconds: float) -> str:
+    s = int(round(seconds))
+    if s < 60:
+        return f"{s} s"
+    if s < 3600:
+        return f"{s // 60} min {s % 60} s" if s % 60 else f"{s // 60} min"
+    return f"{s // 3600} h {(s % 3600) // 60} min"
+
+
+_SIDE_WORDS = re.compile(r"\s+(maximum|minimum|max|min)\b.*$", re.IGNORECASE)
+
+
+def param_words(label: str) -> str:
+    """'Fuel pressure maximum' → 'Fuel pressure'; 'Oil pressure max (>3500 rpm)' → 'Oil pressure'."""
+    return _SIDE_WORDS.sub("", label).strip() or label
+
+
+def band_words(limit_type: str, normal: float, outer: float, unit: str) -> str:
+    """'above the 46 psi normal maximum, below 51 psi'."""
+    if limit_type == "MIN":
+        return f"below the {fmt_value(normal)} {unit} normal minimum, above {fmt_value(outer)} {unit}"
+    return f"above the {fmt_value(normal)} {unit} normal maximum, below {fmt_value(outer)} {unit}"
+
+
+def normal_range_text(e: dict) -> str:
+    """One normal_range event in words (§6.9.5): "Fuel pressure 47.6 psi for
+    12 min — above the 46 psi normal maximum, below 51 psi. OM: acceptable for
+    max. 3 s after a power setting change." `e` is a serialized event or an
+    ExceedanceEvent's __dict__."""
+    unit = e.get("unit", "")
+    text = (f"{param_words(e['label'])} {e['observed_value']:.1f} {unit} for {fmt_duration(e['duration_s'])} — "
+            f"{band_words(e['limit_type'], e['limit_value'], e['outer_value'], unit)}.")
+    if e.get("outer_s"):
+        beyond = "below" if e["limit_type"] == "MIN" else "above"
+        text += (f" Includes {fmt_duration(e['outer_s'])} {beyond} {fmt_value(e['outer_value'])} {unit}, "
+                 f"reported on its own.")
+    note = sentence(e.get("outer_note") or "")
+    return f"{text} {note}" if note else text
+
+
+def sentence(text: str) -> str:
+    """A profile phrase as a sentence: stripped, with a full stop."""
+    t = (text or "").strip()
+    return t if not t or t[-1] in ".!?" else t + "."
+
+
+def limit_help_text(lim: "Limit", limit_type: str, value: float) -> str:
+    """The limit's help sentence (§12.1), from profile values: the figure,
+    and for a limit with an outer bound both figures, the OM's qualifier
+    and what EIS does with the band."""
+    unit = lim.unit
+    side = "minimum" if limit_type == "MIN" else "maximum"
+    if lim.outer_val is None:
+        text = f"OM {side}: {fmt_value(value)} {unit}. A reading past it is reported at {lim.severity}."
+    else:
+        beyond = "below" if limit_type == "MIN" else "above"
+        text = (f"OM normal {side}: {fmt_value(value)} {unit}; outer figure {fmt_value(lim.outer_val)} {unit}. "
+                f"{sentence(lim.outer_note)} A reading between the two is reported at info, with both figures")
+        if lim.band_allowance_s:
+            text += f"; a continuous excursion of {fmt_value(lim.band_allowance_s)} s or less raises nothing"
+        text += f". A reading {beyond} {fmt_value(lim.outer_val)} {unit} is reported at {lim.severity}"
+        if lim.min_duration_s:
+            text += f" when it lasts {fmt_value(lim.min_duration_s)} s or more"
+        text += "."
+    if lim.help_note:
+        text += f" {lim.help_note.strip()}"
+    return text
 
 
 # ── Quick report ─────────────────────────────────────────────────────────────
@@ -777,11 +985,17 @@ def limits_report(
 
     events = check_exceedances(df, engine_config=cfg)
     lines = [f"── Operating Limits ({engine_name}){placeholder_warn} ─────────────────"]
-    if not events:
+    band = [e for e in events if e.level == "normal_range"]
+    beyond = [e for e in events if e.level != "normal_range"]
+    if not beyond:
         lines.append("✓ No operating limit exceedances detected.")
     else:
-        lines.append(f"⚠  {len(events)} exceedance event(s) detected:")
-        for e in events:
+        lines.append(f"⚠  {len(beyond)} exceedance event(s) detected:")
+        for e in beyond:
+            lines.append(f"   {e}")
+    if band:
+        lines.append(f"ℹ  {len(band)} reading(s) between a limit's normal and outer figures:")
+        for e in band:
             lines.append(f"   {e}")
     return "\n".join(lines)
 
@@ -801,10 +1015,14 @@ def limit_metric_ids(entry: dict) -> list[tuple[str, str, str]]:
         return [(f"lim_{lid}_block_s", f"limit_{lid}_block_s", "s")]
     if not entry.get("report_in_exceedances", True):
         return []
-    return [
+    ids = [
         (f"lim_{lid}_peak_excess", f"limit_{lid}_peak_excess", entry.get("unit", "")),
         (f"lim_{lid}_time_above_pct", f"limit_{lid}_time_above_pct", "%"),
     ]
+    if entry.get("outer_value") is not None:
+        # Spec 09 v0.22 §5: the limit-level share, for a limit with an outer bound.
+        ids.append((f"lim_{lid}_time_beyond_outer_pct", f"limit_{lid}_time_beyond_outer_pct", "%"))
+    return ids
 
 
 def per_limit_metrics(
@@ -841,11 +1059,12 @@ def per_limit_metrics(
                 mv["missing"] = "CHANNEL_MISSING" if "rpm" not in channels_present else "INSUFFICIENT_DATA"
             out[mid] = mv
             continue
-        (peak_id, _, peak_unit), (pct_id, _, pct_unit) = ids
+        (peak_id, _, peak_unit), (pct_id, _, pct_unit) = ids[:2]
+        outer_id = ids[2][0] if len(ids) > 2 else None
         events = by_limit.get(entry["id"], [])
         if entry["param"] not in channels_present:
-            out[peak_id] = {"id": peak_id, "value": None, "unit": peak_unit, "missing": "CHANNEL_MISSING"}
-            out[pct_id] = {"id": pct_id, "value": None, "unit": pct_unit, "missing": "CHANNEL_MISSING"}
+            for mid, unit in ((peak_id, peak_unit), (pct_id, pct_unit)) + (((outer_id, "%"),) if outer_id else ()):
+                out[mid] = {"id": mid, "value": None, "unit": unit, "missing": "CHANNEL_MISSING"}
             continue
         excesses = [e["excess"] for e in events if e.get("excess") is not None]
         peak = {"id": peak_id, "value": round(max(excesses), 4) if excesses else None, "unit": peak_unit}
@@ -853,11 +1072,34 @@ def per_limit_metrics(
             peak["missing"] = "NOT_APPLICABLE"  # no event this flight
         out[peak_id] = peak
         if running_s:
-            pct = 100.0 * sum(e["duration_s"] for e in events) / running_s
+            # A band event and the outer event inside it cover the same
+            # seconds (§6.9.2): time past the normal bound is their union.
+            pct = 100.0 * _covered_s(events) / running_s
             out[pct_id] = {"id": pct_id, "value": round(min(pct, 100.0), 4), "unit": pct_unit}
+            if outer_id:
+                beyond = sum(e["duration_s"] for e in events if e.get("level", "limit") == "limit")
+                out[outer_id] = {"id": outer_id, "value": round(min(100.0 * beyond / running_s, 100.0), 4), "unit": "%"}
         else:
             out[pct_id] = {"id": pct_id, "value": None, "unit": pct_unit, "missing": "INSUFFICIENT_DATA"}
+            if outer_id:
+                out[outer_id] = {"id": outer_id, "value": None, "unit": "%", "missing": "INSUFFICIENT_DATA"}
     return out
+
+
+def _covered_s(events: list[dict]) -> float:
+    """Seconds covered by the union of the events' [elapsed, elapsed + duration) spans."""
+    spans = sorted((e.get("elapsed_s") or 0.0, (e.get("elapsed_s") or 0.0) + e["duration_s"]) for e in events)
+    total, cur_s, cur_e = 0.0, None, None
+    for s_, e_ in spans:
+        if cur_e is None or s_ > cur_e:
+            if cur_e is not None:
+                total += cur_e - cur_s
+            cur_s, cur_e = s_, e_
+        else:
+            cur_e = max(cur_e, e_)
+    if cur_e is not None:
+        total += cur_e - cur_s
+    return total
 
 
 _NOT_RUNNING_PHASES = {"PRE_START", "SHUTDOWN"}

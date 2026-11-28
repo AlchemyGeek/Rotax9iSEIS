@@ -24,7 +24,7 @@ from . import __version__
 from .cas import CAS_EVENT_CLASSES, CLASSIFIED_CAS_IDS, ECU_CLASSES, extract_engine_ecu_runs, parse_cas, takeoff_not_detected
 from .contract import CONTRACT_VERSION, Diagnostic, Provenance, content_hash, engine_profile_ref
 from .fleet import MIN_FLIGHTS_FOR_CONFIDENCE, compute_flight_metrics
-from .limits import check_exceedances, engine_running_s, limit_catalog, per_limit_metrics
+from .limits import check_exceedances, engine_running_s, limit_catalog, normal_range_text, per_limit_metrics
 from .loader import (
     AXIS_FORMATS, assignment_target, flight_fingerprint, flight_id as _flight_id, load_log_bytes,
     source_key as _source_key,
@@ -72,7 +72,7 @@ def _elapsed_s(t, t0) -> Optional[float]:
 
 def _serialize_exceedance(e, t0) -> dict:
     start_utc = e.started_at.isoformat()
-    return {
+    out = {
         # Spec 01 §8.6 (v0.21): one event list, `source` says which kind.
         "source": "limit",
         # Spec 09 §11.1: limit_id identifies the limit (stable across
@@ -88,7 +88,17 @@ def _serialize_exceedance(e, t0) -> dict:
         "elapsed_s": _elapsed_s(e.started_at, t0),
         "duration_s": e.duration_s,
         "note": e.note,
+        # Spec 09 v0.22 §6.9 / §11.1.
+        "level": e.level,
     }
+    if e.outer_value is not None:
+        out["outer_value"] = e.outer_value
+        out["outer_note"] = e.outer_note
+    if e.outer_s:
+        out["outer_s"] = e.outer_s
+    if e.level == "normal_range":
+        out["text"] = normal_range_text(out)
+    return out
 
 
 def cas_metric_id(cas_id: str) -> str:
@@ -961,6 +971,14 @@ def update_fleet(
         limit_unit = _metric_unit(key, limits_by_id)
         if limit_unit is not None:
             entry["unit"] = limit_unit
+        # Spec 12 v0.11 §8.4: a limit with an outer bound carries it on each
+        # of its metrics, for the strip header and the peak_excess strip's
+        # second line (outer_excess: the outer bound on the excess scale).
+        lid = _any_limit_id(key)
+        lim_def = limits_by_id.get(lid) if lid else None
+        if lim_def and lim_def.get("outer_value") is not None:
+            entry["outer_value"] = lim_def["outer_value"]
+            entry["outer_excess"] = abs(lim_def["outer_value"] - lim_def["limit_value"])
 
         metrics_out[key] = entry
 
@@ -1048,8 +1066,8 @@ def update_fleet(
         ob = _filters.is_overboost(limit)
         full_key = f"limit_{lid}_block_s" if ob else f"limit_{lid}_time_above_pct"
         sibling_keys = [k for k in (
-            f"limit_{lid}_peak_excess", f"limit_{lid}_time_above_pct", f"limit_{lid}_block_s",
-            "overboost_time" if ob else None,
+            f"limit_{lid}_peak_excess", f"limit_{lid}_time_above_pct", f"limit_{lid}_time_beyond_outer_pct",
+            f"limit_{lid}_block_s", "overboost_time" if ob else None,
         ) if k and k in metrics_out]
         freq_targets.append((lid, limit, ob, full_key, sibling_keys))
     for cas_id in CLASSIFIED_CAS_IDS:
@@ -1076,14 +1094,44 @@ def update_fleet(
         window_ids = set(window["flight_ids"])
         all_ids = {p["flight_id"] for p in points if p.get("value") is not None}
         reference_ids = list(all_ids - window_ids)
-        freq = _trends.event_frequency(points, window, reference_ids, has_event, frequency_delta, n_min)
+        # Spec 12 v0.11 §5.8 / Spec 09 v0.22 §5: a limit with an outer bound
+        # has its frequency per level. A flight has a limit-level event when
+        # time_beyond_outer_pct > 0, and a normal_range one when it spent
+        # time past the normal bound beyond its limit-level events (the union
+        # in time_above_pct is larger than the outer share exactly then).
+        outer_key = f"limit_{lid}_time_beyond_outer_pct"
+        level_of: dict = {}
+        freq_outer = None
+        if outer_key in metrics_out:
+            outer_by_fid = {p["flight_id"]: p.get("value") for p in metrics_out[outer_key]["points"]}
+            for p in points:
+                v, o = p.get("value"), outer_by_fid.get(p["flight_id"])
+                if v is None:
+                    continue
+                level_of[p["flight_id"]] = ("limit" if (o or 0) > 0 else
+                                            "normal_range" if v > (o or 0) + 1e-9 else None)
+            band_points = [{**p, "value": (None if p.get("value") is None else
+                                           1.0 if v_band else 0.0)}
+                           for p in points for v_band in [(p.get("value") or 0) > (outer_by_fid.get(p["flight_id"]) or 0) + 1e-9]]
+            freq = _trends.event_frequency(band_points, window, reference_ids, has_event, frequency_delta, n_min)
+            freq["level"] = "normal_range"
+            freq_outer = _trends.event_frequency(metrics_out[outer_key]["points"], window, reference_ids,
+                                                 lambda v: v is not None and v > 0, frequency_delta, n_min)
+            freq_outer["level"] = "limit"
+            freq["outer"] = freq_outer
+        else:
+            freq = _trends.event_frequency(points, window, reference_ids, has_event, frequency_delta, n_min)
+        any_qualifies = bool(freq["qualifies"] or (freq_outer and freq_outer["qualifies"]))
         total_events = freq["recent"]["events"] + freq["reference"]["events"]
+        if freq_outer is not None:
+            total_events = sum(1 for lv in level_of.values() if lv)
         # Spec 12 §8.4/§11.7: one tick per eligible flight for the event
         # strip — the web is given the boolean directly rather than the
         # has_event threshold (overboost's is the OM limit_value, not a
         # bare >0), so it never has to reconstruct that logic itself.
         events = [
-            {"flight_id": p["flight_id"], "date": p["date"], "x": p["x"], "has_event": has_event(p.get("value"))}
+            {"flight_id": p["flight_id"], "date": p["date"], "x": p["x"], "has_event": has_event(p.get("value")),
+             **({"level": level_of.get(p["flight_id"])} if level_of else {})}
             for p in _chronological([p for p in points if p.get("value") is not None])
         ]
         if _filters.is_cas(limit):
@@ -1108,7 +1156,7 @@ def update_fleet(
                 metrics_out[k]["unit"] = "s"
             shift = metrics_out[k].get("shift")
             if shift is not None:
-                shift["qualifies"] = bool(shift.get("qualifies") or freq["qualifies"])
+                shift["qualifies"] = bool(shift.get("qualifies") or any_qualifies)
             # total_events (the limit's lifetime count, from the
             # full-coverage metric) is the right denominator for
             # no_events/rare — peak_excess's *own* reference is sparse by
@@ -1350,7 +1398,7 @@ def _metric_unit(metric_id: str, limits_by_id: dict) -> Optional[str]:
     """Spec 12 §11.7: a per-limit metric's unit — `time_above_pct` is
     always `%`, `block_s` (overboost) is always `s`, and `peak_excess`
     takes the limit's own unit from the engine profile."""
-    if metric_id.endswith("_time_above_pct"):
+    if metric_id.endswith("_time_above_pct") or metric_id.endswith("_time_beyond_outer_pct"):
         return "%"
     if metric_id.endswith("_block_s"):
         return "s"
@@ -1533,7 +1581,7 @@ def _build_change_summary(metrics_out: dict[str, dict], register: Optional[dict]
         shift = entry.get("shift")
         freq = entry.get("frequency")
         shift_qualifies = bool(shift and shift.get("qualifies"))
-        freq_qualifies = bool(freq and freq.get("qualifies"))
+        freq_qualifies = bool(freq and (freq.get("qualifies") or (freq.get("outer") or {}).get("qualifies")))
         if not (shift_qualifies or freq_qualifies):
             continue
         magnitude = -1.0
@@ -1595,7 +1643,7 @@ def _any_limit_id(metric_id: str) -> Optional[str]:
     matches the limit's."""
     if not metric_id.startswith("limit_"):
         return None
-    for suffix in ("_peak_excess", "_time_above_pct", "_block_s"):
+    for suffix in ("_peak_excess", "_time_above_pct", "_time_beyond_outer_pct", "_block_s"):
         if metric_id.endswith(suffix):
             return metric_id[len("limit_"):-len(suffix)]
     return None
@@ -1650,7 +1698,8 @@ def build_trends_panels(
         filtered = lid in filtered_limit_ids
         if not (has_exceedance or filtered):
             continue
-        metrics = [m for m in (f"limit_{lid}_peak_excess", f"limit_{lid}_time_above_pct", f"limit_{lid}_block_s")
+        metrics = [m for m in (f"limit_{lid}_peak_excess", f"limit_{lid}_time_above_pct",
+                               f"limit_{lid}_time_beyond_outer_pct", f"limit_{lid}_block_s")
                    if m in fleet.metrics]
         # Most recent exceedance's engine hours — peak_excess/block_s points
         # only exist for a flight that actually had one (unlike
@@ -1853,6 +1902,9 @@ def _event_summary(exc: dict, suppressed_by: Optional[str] = None) -> dict:
             else exc["limit_value"] - exc["observed_value"]),
         "suppressed_by": suppressed_by,
         "phases": exc.get("phases") or ["UNKNOWN"],
+        # Spec 09 v0.22 §11.3.
+        "level": exc.get("level", "limit"),
+        **({"text": exc["text"]} if exc.get("text") else {}),
     }
 
 
@@ -2411,14 +2463,28 @@ def evaluate_insights(
                 "limit_value": first["limit_value"], "severity": first["severity"],
             }
             flt = valid_filters.get(lid)
+            # Spec 09 v0.22 §10.1: a limit with an outer bound gets one
+            # insight per level — `normal_range` (always info) for its band
+            # events, the usual kind for its limit-level ones.
+            band = [e for e in evs if e.get("level") == "normal_range"]
+            beyond = [e for e in evs if e.get("level") != "normal_range"]
             if flt is None:
-                groups.append({"limit_id": lid, "limit": lim, "events": evs, "kind": "exceedance"})
+                if beyond:
+                    groups.append({"limit_id": lid, "limit": lim, "events": beyond, "kind": "exceedance"})
+                if band:
+                    groups.append({"limit_id": lid, "limit": lim, "events": band, "kind": "normal_range"})
                 continue
             text = _filters.band_text(flt, lim, frozen_by_limit.get(lid))
-            breaches = [e for e in evs if suppressed_by.get(_event_id(e)) is None]
+            breaches = [e for e in beyond if suppressed_by.get(_event_id(e)) is None]
+            band_breaches = [e for e in band if suppressed_by.get(_event_id(e)) is None]
             tolerated = [e for e in evs if suppressed_by.get(_event_id(e)) is not None]
             if breaches:
                 groups.append({"limit_id": lid, "limit": lim, "events": breaches, "kind": "breach",
+                               "filter": flt, "filter_text": text})
+            if band_breaches:
+                # A band event no condition tolerates: reported at its own
+                # level, info (§10.1), marked as beyond the filter.
+                groups.append({"limit_id": lid, "limit": lim, "events": band_breaches, "kind": "normal_range",
                                "filter": flt, "filter_text": text})
             if tolerated:
                 groups.append({"limit_id": lid, "limit": lim, "events": tolerated, "kind": "filtered",
@@ -2430,7 +2496,11 @@ def evaluate_insights(
             g = groups[ins.pop("group")]
             kind = g["kind"]
             iid = _limit_insight_id(flight_id, g["limit_id"], kind)
-            if kind == "filtered":
+            if kind == "normal_range" or (kind == "filtered" and all(
+                    e.get("level") == "normal_range" for e in g["events"])):
+                # Spec 09 v0.22 §10.1: band events are info whatever the rule says.
+                severity = "info"
+            elif kind == "filtered":
                 # Quiet: info for a CAUTION limit, watch for a WARNING one (§10.1).
                 severity = "watch" if g["limit"].get("severity") == "WARNING" else "info"
             else:
@@ -2473,9 +2543,11 @@ def evaluate_insights(
                     "filterable": (_filters.resolve_filter_policy(g["limit"])["filterable"]
                                    if g["limit_id"] in limits_by_id else False),
                 }
-            if kind != "exceedance":
+            if kind == "normal_range":
+                limit_insight["level"] = "normal_range"
+            if g.get("filter") is not None:
                 limit_insight["filter"] = {"filter_id": g["filter"]["id"],
-                                           "outcome": "breach" if kind == "breach" else "suppressed"}
+                                           "outcome": "suppressed" if kind == "filtered" else "breach"}
             # A note saved on this limit before it was filtered (or while it had
             # no breach) is keyed to another kind's id; show it on the limit's
             # first insight rather than lose it from view.
@@ -2483,7 +2555,7 @@ def evaluate_insights(
             if note is None and g["limit_id"] not in noted_limits:
                 note = next((notes_by_insight_id[k] for k in (
                     _limit_insight_id(flight_id, g["limit_id"], other)
-                    for other in ("exceedance", "breach", "filtered") if other != kind)
+                    for other in ("exceedance", "breach", "filtered", "normal_range") if other != kind)
                     if k in notes_by_insight_id), None)
             if note is not None:
                 limit_insight["note"] = note
@@ -2518,7 +2590,8 @@ def evaluate_insights(
             candidates = [li for li in limit_insights if li.get("limit_id") == lid]
             best = max(
                 candidates,
-                key=lambda li: 0 if (li.get("filter") or {}).get("outcome") == "suppressed" else 1,
+                key=lambda li: 0 if (li.get("filter") or {}).get("outcome") == "suppressed"
+                else 1 if li.get("level") == "normal_range" else 2,
             ) if candidates else None
             resolved.append({"limit_id": lid, "insight_id": best["id"] if best else None})
         t["limit_refs"] = resolved

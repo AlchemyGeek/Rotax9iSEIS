@@ -74,7 +74,12 @@
               "note": { "type": "string" },
               "limit_id": { "type": ["string", "null"], "description": "Spec 09 §6.1: the limit's stable id." },
               "event_id": { "type": "string", "description": "Spec 09 §11.1: limit_id@start_utc." },
-              "excess": { "type": ["number", "null"], "description": "Spec 09 §4: how far past the limit, in engine units." }
+              "excess": { "type": ["number", "null"], "description": "Spec 09 §4: how far past the limit, in engine units." },
+              "level": { "type": "string", "enum": ["normal_range", "limit"], "description": "Spec 09 v0.22 §6.9: normal_range between a limit's normal and outer bounds; limit beyond the outer bound and on every limit without one." },
+              "outer_value": { "type": "number", "description": "Spec 09 v0.22 §6.9: the limit's outer bound, when it has one." },
+              "outer_note": { "type": "string", "description": "Spec 09 v0.22 §6.9.1: what the OM says about the outer figure." },
+              "outer_s": { "type": "number", "description": "Spec 09 v0.22 §6.9.2: seconds past the outer bound inside a normal_range event (each reported on its own)." },
+              "text": { "type": "string", "description": "Spec 09 v0.22 §6.9.5: a normal_range event's sentence, from profile values." }
             }
           },
           {
@@ -181,7 +186,11 @@
           "report_in_exceedances": { "type": "boolean" },
           "stratify_by": { "type": ["string", "null"] },
           "filter_policy": { "type": "object" },
-          "close_call_margin_s": { "type": "number" }
+          "close_call_margin_s": { "type": "number" },
+          "outer_value": { "type": "number", "description": "Spec 09 v0.22 §11.1: the outer bound." },
+          "band_allowance_s": { "type": "number", "description": "Spec 09 v0.22 §6.9.1." },
+          "outer_note": { "type": "string", "description": "Spec 09 v0.22 §6.9.1." },
+          "help": { "type": "string", "description": "Spec 09 v0.22 §12.1: the limit's help sentence, from profile values." }
         }
       }
     },

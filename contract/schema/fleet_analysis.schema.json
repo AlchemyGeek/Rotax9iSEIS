@@ -103,6 +103,8 @@
       "type": "object",
       "required": ["metric_id", "baseline", "trend", "points", "outliers"],
       "properties": {
+        "outer_value": { "type": "number", "description": "Spec 12 v0.11 §8.4: on a limit metric whose limit has an outer bound (Spec 09 §6.9), that bound." },
+        "outer_excess": { "type": "number", "description": "Spec 12 v0.11 §8.4: the outer bound on the peak_excess scale (|outer − normal|)." },
         "metric_id": { "type": "string" },
         "baseline": { "$ref": "#/$defs/baseline" },
         "trend": { "$ref": "#/$defs/trend" },
@@ -153,6 +155,7 @@
               "date": { "type": "string" },
               "x": { "type": ["number", "null"] },
               "has_event": { "type": "boolean" },
+              "level": { "enum": ["normal_range", "limit", null], "description": "Spec 12 v0.11 §8.4: for a limit with an outer bound, the level of the flight's events (limit when any is beyond the outer bound)." },
               "cas_events": {
                 "type": "array",
                 "description": "Spec 12 v0.10 §8.4: on a classified CAS alert's metric, the flight's events for the tick tooltip — class and, when set, why it isn't a lane check.",
@@ -188,7 +191,9 @@
         },
         "delta": { "type": ["number", "null"] },
         "z": { "type": ["number", "null"] },
-        "qualifies": { "type": "boolean" }
+        "qualifies": { "type": "boolean" },
+        "level": { "type": "string", "enum": ["normal_range", "limit"], "description": "Spec 12 v0.11 §5.8: for a limit with an outer bound, which level this frequency counts." },
+        "outer": { "$ref": "#/$defs/frequency", "description": "Spec 12 v0.11 §5.8: the limit-level frequency, beside the normal_range one." }
       }
     },
     "readiness": {

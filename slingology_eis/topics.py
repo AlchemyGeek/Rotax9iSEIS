@@ -399,6 +399,9 @@ def climb_thermal_rate(oil_rise, b: dict, rule_triggers: list) -> dict:
     return {"analysis": analysis, "insights": insights}
 
 
+from .limits import band_words, sentence  # noqa: E402
+
+
 def _fmt_duration(seconds: float) -> str:
     s = int(round(seconds))
     if s < 60:
@@ -468,6 +471,7 @@ def limit_exceedance_groups(groups: list[dict]) -> dict:
     insights = []
     total = suppressed = 0
     limits_seen = set()
+    band_limits, band_events, band_suppressed = set(), 0, 0
     cas_events = 0
     for i, g in enumerate(groups):
         lim, events = g["limit"], g["events"]
@@ -479,8 +483,20 @@ def limit_exceedance_groups(groups: list[dict]) -> dict:
                 suppressed += len(events)
             insights.append({"trigger": "threshold", "text": _cas_group_text(g), "group": i})
             continue
-        limits_seen.add(lim.get("id", lim["label"]))
-        total += len(events)
+        if kind == "normal_range":
+            # Spec 09 v0.22 §10.1, §6.9.5: count, highest reading, time in
+            # the band, both figures and the OM's qualifier; never "exceed".
+            band_limits.add(lim.get("id", lim["label"]))
+            band_events += len(events)
+            insights.append({"trigger": "threshold", "text": _normal_range_group_text(g), "group": i})
+            continue
+        band_only = kind == "filtered" and all(e.get("level") == "normal_range" for e in events)
+        if band_only:
+            band_limits.add(lim.get("id", lim["label"]))
+            band_events += len(events)
+        else:
+            limits_seen.add(lim.get("id", lim["label"]))
+            total += len(events)
         worst = max(events, key=lambda e: e.get("excess") if e.get("excess") is not None else
                     (e["observed_value"] if lim["limit_type"] == "MAX" else -e["observed_value"]))
         unit = lim.get("unit", "")
@@ -496,7 +512,14 @@ def limit_exceedance_groups(groups: list[dict]) -> dict:
         side = "min" if lim["limit_type"] == "MIN" else "max"
         count = f"{len(events)} event{'s' if len(events) != 1 else ''}"
         worst_text = f"worst {worst['observed_value']:.1f} {unit} ({side} {lim['limit_value']:.1f} {unit})"
-        if kind == "filtered":
+        if band_only:
+            band_suppressed += len(events)
+            text = (f"{lim['label']}: {count} within your filter ({g.get('filter_text', '')}), "
+                    f"{'lowest' if lim['limit_type'] == 'MIN' else 'highest'} {worst['observed_value']:.1f} {unit}, "
+                    f"{_fmt_duration(time_above)} "
+                    f"{band_words(lim['limit_type'], lim['limit_value'], _outer_of(lim, events), unit)}. "
+                    f"{sentence(_outer_note_of(lim, events))}").strip()
+        elif kind == "filtered":
             suppressed += len(events)
             text = (f"{lim['label']}: {count} within your filter ({g.get('filter_text', '')}), "
                     f"{worst_text}, {_fmt_duration(time_above)} past the limit.")
@@ -508,17 +531,50 @@ def limit_exceedance_groups(groups: list[dict]) -> dict:
                     f"{_fmt_duration(time_above)} past the limit.")
         insights.append({"trigger": "threshold", "text": text, "group": i})
     n_limits = len(limits_seen)
+    band_clause = (f"; {len(band_limits)} limit{'s' if len(band_limits) != 1 else ''} between the OM's normal "
+                   f"and outer figures ({band_events} event{'s' if band_events != 1 else ''}"
+                   + (f", {band_suppressed} within your filters" if band_suppressed else "") + ")") if band_limits else ""
     if n_limits:
         analysis = (f"{n_limits} OM limit{'s' if n_limits != 1 else ''} exceeded this flight "
                     f"({total} event{'s' if total != 1 else ''}"
-                    + (f", {suppressed} within your filters" if suppressed else "") + "):")
+                    + (f", {suppressed} within your filters" if suppressed else "") + ")" + band_clause + ":")
         if cas_events:
             analysis = analysis[:-1] + f"; {cas_events} alert event{'s' if cas_events != 1 else ''}:"
     else:
-        analysis = (f"No OM hard-limit exceedances this flight; {cas_events} alert "
-                    f"event{'s' if cas_events != 1 else ''}"
+        analysis = ("No OM hard-limit exceedances this flight" + band_clause
+                    + (f"; {cas_events} alert event{'s' if cas_events != 1 else ''}" if cas_events else "")
                     + (f", {suppressed} within your filters" if suppressed else "") + ":")
     return {"analysis": analysis, "insights": insights}
+
+
+def _outer_of(lim: dict, events: list) -> float:
+    """The outer bound for band text: the catalogue's, else the events' own
+    (an analysis written by the same engine always has both)."""
+    if lim.get("outer_value") is not None:
+        return lim["outer_value"]
+    return next(e["outer_value"] for e in events if e.get("outer_value") is not None)
+
+
+def _outer_note_of(lim: dict, events: list) -> str:
+    return lim.get("outer_note") or next((e["outer_note"] for e in events if e.get("outer_note")), "")
+
+
+def _normal_range_group_text(g: dict) -> str:
+    """Spec 09 v0.22 §10.1: one limit's normal_range events in one sentence —
+    "Fuel pressure maximum: 3 events above the 46 psi normal maximum, below
+    51 psi, highest 47.6 psi, 12 min in all. OM: acceptable for max. 3 s
+    after a power setting change." Never uses "exceed"."""
+    lim, events = g["limit"], g["events"]
+    unit = lim.get("unit", "")
+    pick = min if lim["limit_type"] == "MIN" else max
+    worst = pick(e["observed_value"] for e in events)
+    count = f"{len(events)} event{'s' if len(events) != 1 else ''}"
+    flt = f" beyond your filter ({g['filter_text']})" if g.get("filter") is not None else ""
+    text = (f"{lim['label']}: {count}{flt} {band_words(lim['limit_type'], lim['limit_value'], _outer_of(lim, events), unit)}, "
+            f"{'lowest' if lim['limit_type'] == 'MIN' else 'highest'} {worst:.1f} {unit}, "
+            f"{_fmt_duration(sum(e['duration_s'] for e in events))} in all.")
+    note = sentence(_outer_note_of(lim, events))
+    return f"{text} {note}" if note else text
 
 
 def limit_exceedances(exceedances: list) -> dict:

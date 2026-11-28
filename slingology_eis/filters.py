@@ -684,6 +684,9 @@ def preview_limit_filter(flight_analyses: list, fleet, rules: dict, filters: lis
     by_phase: dict[str, dict] = {}
     visible_by_phase: dict[str, int] = {}
     visible_total = 0
+    # Spec 09 v0.22 §12.1: for a limit with an outer bound, what the draft
+    # hides and leaves visible at each level.
+    by_level = {"suppressed": {"normal_range": 0, "limit": 0}, "visible": {"normal_range": 0, "limit": 0}}
 
     def _topic_ids(iset) -> dict:
         return {i["id"]: i for t in iset.topics if t["topic_id"] != "limit_exceedances" for i in t["insights"]}
@@ -695,6 +698,8 @@ def preview_limit_filter(flight_analyses: list, fleet, rules: dict, filters: lis
         n, sup_before, _ = _limit_counts(before)
         _, sup_after, breaches = _limit_counts(after)
         for e in _target_events(after):
+            lvl = e.get("level") if e.get("level") in ("normal_range", "limit") else "limit"
+            by_level["suppressed" if e["suppressed_by"] else "visible"][lvl] += 1
             if e["suppressed_by"] == "phase":
                 for ph in dict.fromkeys(e.get("phases") or []):
                     slot = by_phase.setdefault(ph, {"events": 0, "flights": set()})
@@ -735,6 +740,7 @@ def preview_limit_filter(flight_analyses: list, fleet, rules: dict, filters: lis
             # Q11 (leaning: allow, and say so plainly).
             "excludes_every_phase": set(draft.get("phases") or ()) >= set(FILTER_PHASES),
         } if draft.get("phases") else None,
+        "levels": by_level if (limits.get(key) or {}).get("outer_value") is not None else None,
     }
 
 
