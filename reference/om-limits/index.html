@@ -2161,17 +2161,17 @@
 <td>WARNING</td>
 </tr>
 <tr>
-<td>Oil pressure max (&gt;3500 rpm)</td>
-<td>≤ 72.5 psi</td>
-<td>≤ 72.5 psi</td>
-<td>≤ 73 psi</td>
-<td>CAUTION</td>
+<td>Oil pressure min (&lt;3500 rpm)</td>
+<td>≥ 11.6 psi</td>
+<td>≥ 11.6 psi</td>
+<td>≥ 12 psi</td>
+<td>WARNING</td>
 </tr>
 <tr>
-<td>Oil pressure max (cold start)</td>
-<td>≤ 101.5 psi</td>
-<td>≤ 101.5 psi</td>
-<td>≤ 102 psi</td>
+<td>Oil pressure max (&gt;3500 rpm)</td>
+<td>≤ 72.5 psi (outer 101.5 psi)</td>
+<td>≤ 72.5 psi (outer 101.5 psi)</td>
+<td>≤ 73 psi (outer 102 psi)</td>
 <td>CAUTION</td>
 </tr>
 <tr>
@@ -2239,16 +2239,16 @@
 </tr>
 <tr>
 <td>Fuel pressure minimum</td>
-<td>≥ 42 psi</td>
-<td>≥ 42 psi</td>
-<td>≥ 40.61 psi</td>
+<td>≥ 42 psi (outer 36 psi)</td>
+<td>≥ 42 psi (outer 36 psi)</td>
+<td>≥ 40.61 psi (outer 36 psi)</td>
 <td>WARNING</td>
 </tr>
 <tr>
 <td>Fuel pressure maximum</td>
-<td>≤ 46 psi</td>
-<td>≤ 46 psi</td>
-<td>≤ 46.41 psi</td>
+<td>≤ 46 psi (outer 51 psi)</td>
+<td>≤ 46 psi (outer 51 psi)</td>
+<td>≤ 46.41 psi (outer 51 psi)</td>
 <td>CAUTION</td>
 </tr>
 <tr>
@@ -2264,13 +2264,6 @@
 <td>≤ 14.5 V</td>
 <td>≤ 14.5 V</td>
 <td>CAUTION</td>
-</tr>
-<tr>
-<td>Oil pressure min (&lt;3500 rpm)</td>
-<td>—</td>
-<td>—</td>
-<td>≥ 12 psi</td>
-<td>WARNING</td>
 </tr>
 </tbody>
 </table>
@@ -2328,12 +2321,12 @@
 <td>checked only during climb, cruise, descent; never filterable</td>
 </tr>
 <tr>
-<td>Oil pressure max (&gt;3500 rpm)</td>
-<td>—</td>
+<td>Oil pressure min (&lt;3500 rpm)</td>
+<td>must persist 10 s; engine at or above 1,000 rpm; never filterable</td>
 </tr>
 <tr>
-<td>Oil pressure max (cold start)</td>
-<td>—</td>
+<td>Oil pressure max (&gt;3500 rpm)</td>
+<td>between the two figures: info; past the outer figure: caution</td>
 </tr>
 <tr>
 <td>Oil temp minimum (takeoff)</td>
@@ -2373,11 +2366,11 @@
 </tr>
 <tr>
 <td>Fuel pressure minimum</td>
-<td>must persist 10 s; engine at or above 1,000 rpm</td>
+<td>must persist 10 s; engine at or above 1,000 rpm; between the two figures: info, only past 3 s; past the outer figure: warning</td>
 </tr>
 <tr>
 <td>Fuel pressure maximum</td>
-<td>must persist climb 10 s, cruise 30 s, descent 10 s; not checked during taxi, takeoff, landing</td>
+<td>engine at or above 1,000 rpm; between the two figures: info, only past 3 s; past the outer figure: caution</td>
 </tr>
 <tr>
 <td>Bus voltage minimum</td>
@@ -2386,10 +2379,6 @@
 <tr>
 <td>Bus voltage maximum</td>
 <td>—</td>
-</tr>
-<tr>
-<td>Oil pressure min (&lt;3500 rpm)</td>
-<td>must persist 5 s; engine at or above 1,000 rpm; never filterable</td>
 </tr>
 </tbody>
 </table>

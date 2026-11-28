@@ -2159,49 +2159,63 @@
 
 
 <h1 id="from-an-insight-to-a-decision">From an insight to a decision<a class="headerlink" href="#from-an-insight-to-a-decision" title="Permanent link">&para;</a></h1>
-<p><em>Ten minutes. This follows one real case: a fuel-pressure limit that is exceeded on most flights because of the installation, and what to do about it so it stops burying everything else.</em></p>
+<p><em>Ten minutes. This follows one real case: the idle RPM dipping under the manual's 1,800 rpm minimum while taxiing, on almost half the flights, because of how this aircraft's idle is set — and what to do about it so it stops burying everything else.</em></p>
 <h2 id="1-notice-the-pattern">1. Notice the pattern<a class="headerlink" href="#1-notice-the-pattern" title="Permanent link">&para;</a></h2>
-<p>On the Flights page, nearly every flight carries a <em>LIMIT</em> badge. Open one and the insight reads:</p>
+<p>On the Flights page, many flights carry a <em>LIMIT</em> badge. Open one — here the long flight of 23 July — and the first insight reads:</p>
 <blockquote>
-<p>⚠ [CAUTION] Fuel pressure maximum: 3 events, worst 49.3 psi (max 46.0 psi), 11 min 36 s past the limit.</p>
+<p>⚠ [CAUTION] Idle RPM minimum: 5 events, worst 1730.0 rpm (min 1800.0 rpm), 5 min 32 s past the limit.</p>
 </blockquote>
 <figure class="screenshot">
-<p><img alt="Two limit insights on a flight" class="screenshot" src="../../img/insight-cards.png" /></p>
-<figcaption>The insights column: a takeoff-RPM overshoot and a fuel-pressure excursion.</figcaption>
+<p><img alt="The insights column with the idle RPM limit insight on top" class="screenshot" src="../../img/decision-insights.png" /></p>
+<figcaption>The insights column: idle RPM below the minimum five times, all of them while taxiing.</figcaption>
 </figure>
-<p>A limit crossed once is worth a look. A limit crossed on 50 of 61 flights by about the same margin is a characteristic of this aircraft, and the question becomes: <em>do I understand it, and do I accept it?</em> In this case the fuel-pressure sender reads a few psi high, confirmed against a gauge at the annual. That is a reason — and the app wants the reason written down.</p>
+<p>The Events table says where: every one of the five is in <em>TAXI</em>. The manual's idle minimum only counts once the engine is running (above 1,000 rpm), has reached idle on this flight, and stays under 1,800 rpm for 30 s — so these are real, sustained dips, not the engine settling after start.</p>
+<p>A limit crossed once is worth a look. A limit crossed on 28 of 63 flights, always on the ground and by about the same margin, is a characteristic of this aircraft, and the question becomes: <em>do I understand it, and do I accept it?</em> In this case the idle is set a little low, the mechanic knows, and it will be adjusted at the next annual. That is a reason — and the app wants the reason written down.</p>
+<div class="admonition note">
+<p class="admonition-title">Why not fuel pressure?</p>
+<p>Earlier versions of this walkthrough used fuel pressure between 46 and 51 psi. Since 1.2.0 the app reads both figures the manual gives for fuel pressure, and a reading between them is already shown at <strong>info</strong>, with both figures and the manual's words, not as an exceedance (<a href="../../concepts/limits-and-events/">Operators Manual limits and events</a>). A filter is for an event past a limit that you understand — like this one.</p>
+</div>
 <h2 id="2-open-the-filter-editor">2. Open the filter editor<a class="headerlink" href="#2-open-the-filter-editor" title="Permanent link">&para;</a></h2>
-<p>Click <strong>Filter this limit…</strong> on the insight (or on the event's row in the Events table). The editor opens in place and starts by telling you what it knows:</p>
+<p>Click <strong>Filter this limit…</strong> on the insight (or on an event's row in the Events table). The editor opens in place and starts by telling you what it knows:</p>
 <blockquote>
-<p><em>On the 50 of your flights that went past this limit, it typically went 3.3 psi past, at most 4.6 psi.</em></p>
+<p><em>On the 28 of your flights that went past this limit, it typically went 51.4 rpm past, at most 110.0 rpm.</em></p>
 </blockquote>
 <figure class="screenshot">
-<p><img alt="The filter editor with its three conditions and the note field" class="screenshot" src="../../img/filter-editor.png" /></p>
-<figcaption>The filter editor: magnitude, duration, phases, and the reason.</figcaption>
+<p><img alt="The filter editor with its three conditions, the note and the preview" class="screenshot" src="../../img/filter-editor.png" /></p>
+<figcaption>The filter editor: magnitude, duration, phases, the reason, and the preview.</figcaption>
 </figure>
 <h2 id="3-choose-what-to-tolerate">3. Choose what to tolerate<a class="headerlink" href="#3-choose-what-to-tolerate" title="Permanent link">&para;</a></h2>
 <p>Three conditions, any one of which tolerates an event:</p>
 <ul>
-<li><strong>A little past the limit is fine, up to</strong> — the app suggests the worst you have seen, 4.6 psi, which with the 46 psi limit means readings up to 50.6 psi. Set it to what you actually accept.</li>
-<li><strong>Brief events are fine, lasting up to</strong> — leave unticked here; duration is not the issue.</li>
-<li><strong>Events in these phases are fine</strong> — leave unticked; this excursion happens in cruise, where it matters most.</li>
+<li><strong>A little past the limit is fine, up to</strong> — the app suggests the worst you have seen, 110 rpm, which with the 1,800 rpm minimum means readings down to 1,690 rpm. Set it to what you actually accept.</li>
+<li><strong>Brief events are fine, lasting up to</strong> — leave unticked; these dips last minutes, not seconds.</li>
+<li><strong>Events in these phases are fine</strong> — you could tick <em>TAXI</em>, since that is where every event is. The magnitude is the better choice here: with a phase, a dip to 1,400 rpm while taxiing would be tolerated too, and that is exactly the change you would want to see.</li>
 </ul>
-<p>Write the reason in <strong>Why is this fine on your aircraft?</strong> It appears in the Journal and in any export you share.</p>
+<p>Write the reason in <strong>Why is this fine on your aircraft?</strong> It appears in the Journal and in any export you share. (For a <em>WARNING</em> limit the reason is required; for a <em>CAUTION</em>, like this one, it is still worth writing.)</p>
 <h2 id="4-preview-then-apply">4. Preview, then apply<a class="headerlink" href="#4-preview-then-apply" title="Permanent link">&para;</a></h2>
 <p>Click <strong>Preview</strong>. The app counts the effect across the whole workspace before anything changes:</p>
 <blockquote>
-<p><em>This would hide 184 events on 50 of 61 flights; no flight would show a breach.</em></p>
+<p><em>This would hide 47 events on 28 of 63 flights; no flight would show a breach.</em></p>
 </blockquote>
-<p>That last part is the check that the band is wide enough for the pattern you know, and no wider. Then <strong>Apply to all flights</strong> — and note the caption above it: <em>All flights in this workspace — this limit</em>. A filter is a statement about your aircraft, not about one flight.</p>
+<p>That last part is the check that the band is wide enough for the pattern you know, and no wider. Then <strong>Apply to all flights</strong> — and note the caption at the top of the editor: <em>All flights in this workspace — this limit</em>. A filter is a statement about your aircraft, not about one flight.</p>
 <h2 id="5-what-changes">5. What changes<a class="headerlink" href="#5-what-changes" title="Permanent link">&para;</a></h2>
-<p>On every Flight view, those fuel-pressure events collapse into one line — <em>N events within your filter, up to +4.6 psi</em> — expandable if you want them. The <em>LIMIT</em> badges those flights carried only for this reason disappear from the Flights page, and the insights that remain are the ones that are new.</p>
+<p>On every Flight view, those idle events collapse into one line — <em>5 Idle RPM minimum events within your filter: up to −110 rpm</em> — expandable if you want them. The insight drops to <strong>INFO</strong> and says the events are within your filter; the <em>LIMIT</em> badges those flights carried only for this reason disappear from the Flights page, and the insights that remain are the ones that are new.</p>
 <figure class="screenshot">
 <p><img alt="The same insight after the filter: INFO, within your filter" class="screenshot" src="../../img/insight-after-filter.png" /></p>
-<figcaption>The same flight afterwards: the fuel-pressure events are within your filter, labelled INFO.</figcaption>
+<figcaption>The same flight afterwards: the idle events are within your filter, labelled INFO.</figcaption>
 </figure>
-<p>What does <strong>not</strong> change: the Operators Manual limit still reads 46 psi, the events are still detected and still appear on the Trends page's <em>Limit: fuel press max</em> panel, and the app has frozen a reference of your twenty most recent flights with this event.</p>
+<figure class="screenshot">
+<p><img alt="The Events table after the filter: the idle events collapsed into one line" class="screenshot" src="../../img/events-after-filter.png" /></p>
+<figcaption>The Events table: tolerated events collapse into one line; the fuel-pressure readings below it are info in their own right.</figcaption>
+</figure>
+<p>What does <strong>not</strong> change: the Operators Manual limit still reads 1,800 rpm, the events are still detected and still appear on the Trends page's <em>Limit: rpm idle min</em> panel (now marked <em>filtered</em>), and the app has frozen a reference of your twenty most recent flights with this event.</p>
 <h2 id="6-what-the-app-keeps-watching">6. What the app keeps watching<a class="headerlink" href="#6-what-the-app-keeps-watching" title="Permanent link">&para;</a></h2>
-<p>Open the <strong>Journal</strong>. The filter is listed on one line under <em>Limit filters</em>, with what it hides now; <strong>Manage limit filters →</strong> opens its card with its status — <em>Stable</em> to begin with. From now on every new flight is compared with the frozen reference. If the sender starts reading five psi high instead of three, or events become more frequent, the status changes to <strong>Drifting</strong>; an event the band does not cover shows as a <strong>Breach</strong>; after 50 engine hours it asks for a <strong>Review</strong>. Each of these is counted on the Journal badge in the top bar and announced in a banner on the Flights page, so a filter never becomes a blind spot.</p>
+<p>Open the <strong>Journal</strong>. The filter is listed on one line under <em>Limit filters</em>, with what it hides now — <em>47 events · 28 flights</em> — and opens to the band, the scope and your reason.</p>
+<figure class="screenshot">
+<p><img alt="The Journal with the idle RPM filter expanded" class="screenshot" src="../../img/decision-journal.png" /></p>
+<figcaption>The Journal: the filter, what it is hiding, and why.</figcaption>
+</figure>
+<p><strong>Manage limit filters →</strong> (or <em>Open in limit filters</em>) shows its card with its status — <em>Stable</em> to begin with. From now on every new flight is compared with the frozen reference. If the idle starts dipping 200 rpm low instead of 50, or the dips become more frequent, the status changes to <strong>Drifting</strong>; an event the band does not cover shows as a <strong>Breach</strong>; after 50 engine hours it asks for a <strong>Review</strong>. Each of these is counted on the Journal badge in the top bar and announced in a banner on the Flights page, so a filter never becomes a blind spot. When the idle is adjusted at the annual, the card is also where you will see the events stop — and where you remove the filter.</p>
 <figure class="screenshot">
 <p><img alt="The filter's card under Manage limit filters: its status, its two charts and its reference" class="screenshot" src="../../img/journal-filter-card.png" /></p>
 <figcaption>Journal → Manage limit filters: status, how far past the limit each flight went, time past the limit, and the frozen reference.</figcaption>

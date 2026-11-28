@@ -1974,7 +1974,7 @@
 <p><strong>ECU</strong> — The engine control unit, the engine computer. Two lanes, A and B.</p>
 <p><strong>Effect size</strong> — How completely two groups of slices separate on a measurement, from 0 (interleaved) to 1 (no overlap). The headline of <em>Are these two groups different?</em>; shown instead of a probability.</p>
 <p><strong>Engine hours</strong> — The engine meter reading, carried in every log. The x-axis of every trend.</p>
-<p><strong>Event</strong> — A reading past an Operators Manual limit for long enough to matter, or an unexpected CAS alert: when, which phase, how long, how far.</p>
+<p><strong>Event</strong> — A reading past an Operators Manual limit for long enough to matter, or an unexpected CAS alert: when, which phase, how long, how far. On a two-figure limit an event is either <em>between the figures</em> (at info) or <em>beyond the outer figure</em> (at the limit's severity).</p>
 <p><strong>Evidence</strong> — In a notebook, the table, figure or log view a finding rests on: numbered (<em>Table 1</em>), with a caption saying what it shows, the calculation folded beside it.</p>
 <p><strong>Evidence package</strong> — One file from a study: each question's finding, magnitude and reference, caveats, and the per-slice table. Written for someone who has never seen the app.</p>
 <p><strong>Exclude (from reference)</strong> — Keep a flight's own analysis but stop it shaping what other flights are compared with. Needs a reason.</p>
@@ -1990,11 +1990,12 @@
 <p><strong>Journal</strong> — The register of every decision currently in force in the workspace.</p>
 <p><strong>Lag</strong> — The number of seconds one channel trails another at their best match. Zero means they move together.</p>
 <p><strong>Lane check</strong> — The pre-takeoff single-lane engine test. The app recognises it by RPM and pattern and reports whether both lanes were covered.</p>
-<p><strong>Limit</strong> — An Operators Manual operating limit for your engine model.</p>
+<p><strong>Limit</strong> — An Operators Manual operating limit for your engine model. Some have two figures — see <em>Normal range</em>.</p>
 <p><strong>Log</strong> — A file your Garmin avionics wrote during one power-up: a G3X log, its Garmin Pilot export, an AXIS card log or an aircraft log.</p>
 <p><strong>Mark</strong> — A window of one flight, the channels shown and a sentence of what you saw, saved for Claude with <em>Mark for Claude</em> under one of your questions (or <em>Unassigned</em>). It holds no measurement.</p>
 <p><strong>Merge gap</strong> — In a slice rule, the longest dip in the conditions that does not split a slice in two.</p>
 <p><strong>n_min</strong> — How many other flights the reference needs before a comparison is made. Default 10.</p>
+<p><strong>Normal range</strong> — Between the two figures the Operators Manual gives for one reading: the normal one (fuel pressure 46 psi) and the outer one it allows briefly or in stated conditions (51 psi for at most 3 s after a power change). A reading there is shown at info with both figures and the manual's words, never called an exceedance; a reading past the outer figure is an event at the limit's severity.</p>
 <p><strong>Notebook</strong> — An investigation as a Jupyter <code>.ipynb</code>, in seven sections: the question, the Answer, proposed actions, findings with their evidence, how it was done, follow-ups, and the working, folded. Listed on the Research page; re-runs on your flights with EIS on your computer.</p>
 <p><strong>OAT band</strong> — One of four outside-air-temperature conditions (cold, mild, warm, hot) within which thermal metrics are compared.</p>
 <p><strong>Outlier</strong> — A flight more than the z-threshold (default 2 standard deviations) from your usual for a metric.</p>

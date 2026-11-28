@@ -2237,7 +2237,7 @@
 <h2 id="the-change-summary">The change summary<a class="headerlink" href="#the-change-summary" title="Permanent link">&para;</a></h2>
 <p>The top of the page is a plain-language list, one row per metric that has moved, ranked by how far it moved:</p>
 <blockquote>
-<p><strong>Cylinder balance · cylinder 4</strong> — cylinder 4 is about 6.1 °F running hotter than it used to (relative to the other cylinders) — last 11 flights (10.6 h) vs. 50 earlier flights — <em>and the rate of change has shifted</em></p>
+<p><strong>Cylinder balance · EGT spread</strong> — EGT spread is about 4.6 °F running wider than it used to — last 8 flights (10.2 h) vs. 55 earlier flights</p>
 </blockquote>
 <p>Each row names the area and metric, states the change in the metric's own units and direction, says which flights were compared, and adds qualifiers where they apply: the rate of change has shifted (a <em>bend</em> — the metric was drifting slowly and now drifts faster, or has started to); the recent average is <em>within 25 % of the OM limit</em>; it has reached <em>the edge of your filter band</em>; or, for a pinned reference, <em>since <your label></em>. There are no severity colours here; the ranking is the message.</p>
 <p>Under the list: <em>N other metrics checked, no change.</em> A collapsed <em>Past changes</em> section lists shifts that have since cleared.</p>
@@ -2258,13 +2258,17 @@
 <li><strong>Thermal</strong> — oil and coolant peaks, with climb thermal rate as context.</li>
 <li><strong>Boost / power</strong> — time at takeoff power against the 300 s limit; boost at takeoff as the difference from your own model (the model's fit is in the caption).</li>
 <li><strong>Fuel · planning</strong> — cruise efficiency and cruise fuel flow. Marked <em>planning</em> because they reflect wind, weight and power setting; listed last.</li>
-<li><strong>Limit: …</strong> — one panel per Operators Manual limit that is filtered or has ever been exceeded in this workspace. The first strip is an <strong>event strip</strong>: a tick per flight that had an event, headed <em>exceeded on 2 of 12 recent flights · 1 of 46 earlier</em> — how often is the primary signal. Below it, the size of the excess on the flights that had one, with the limit as the zero line and any filter band drawn.</li>
+<li><strong>Limit: …</strong> — one panel per Operators Manual limit that is filtered or has ever been exceeded in this workspace. The first strip is an <strong>event strip</strong>: a tick per flight that had an event, headed <em>exceeded on 2 of 12 recent flights · 1 of 46 earlier</em> — how often is the primary signal. Below it, the size of the excess on the flights that had one, with the limit as the zero line and any filter band drawn. For a limit with two figures, ticks for readings between them sit at half height in the info colour and the header gives both frequencies (<em>in the normal range on 8 of 8 recent flights · 55 of 55 earlier; beyond 51 psi on 0 of 8 · 0 of 55</em>); the excess strip draws the outer figure as a dotted line, and a <em>time beyond the outer figure</em> strip shows how much of each flight was spent past it.</li>
 <li><strong>Alert: ENGINE ECU</strong> — the same event strip for engine-computer alerts that were not expected.</li>
 <li><strong>Never exceeded (N)</strong> — a collapsed group of limits with nothing to show.</li>
 </ul>
 <figure class="screenshot">
 <p><img alt="A Trends panel: a metric over engine hours with reference band, recent window and OM line" class="screenshot" src="../../img/trends-panel.png" /></p>
 <figcaption>One strip: reference band, recent window, outliers ringed, the OM limit drawn.</figcaption>
+</figure>
+<figure class="screenshot">
+<p><img alt="The fuel-pressure limit panel: the normal-range ticks on every flight, the excess strip with the 51 psi outer figure dotted, and the time-beyond strip at zero" class="screenshot" src="../../img/trends-limit-two-figures.png" /></p>
+<figcaption>A two-figure limit on Trends: fuel pressure sits in the normal range on every flight, and has never gone past the 51 psi outer figure.</figcaption>
 </figure>
 <h2 id="readiness-notes">Readiness notes<a class="headerlink" href="#readiness-notes" title="Permanent link">&para;</a></h2>
 <p>A strip that cannot yet say anything says why: <em>building reference · N more flights</em>, <em>too few flights</em>, <em>conditions not comparable yet</em>, <em>never exceeded</em>, <em>filtered</em>, <em>baseline pinned</em>. These are the same situations as on the Flight view cards; the Trends page simply shows them per metric.</p>
