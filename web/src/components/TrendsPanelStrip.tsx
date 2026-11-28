@@ -254,7 +254,8 @@ export function TrendsPanelStrip({
         silent: true, symbol: "none",
         lineStyle: { color: colors.severityLimit, type: "dotted", width: 1.5 },
         label: {
-          formatter: `OM outer figure (${withUnit(metric.outer_value, unit)})`, position: "insideEndTop",
+          // Below the line: the outer bound is often the axis top, where a label above it is clipped.
+          formatter: `OM outer figure (${withUnit(metric.outer_value, unit)})`, position: "insideEndBottom",
           color: colors.severityLimit, fontFamily: fontSans, fontSize: 10,
         },
         data: [{ yAxis: metric.outer_excess }],

@@ -107,12 +107,12 @@ describe("Events table", () => {
   it("reads a normal_range event's own sentence and ends a limit row with the limit's help (Spec 09 v0.22 §12.1)", () => {
     const fa = structuredClone(efa);
     const fuel = fa.exceedances.filter((e) => (e as { limit_id?: string }).limit_id === "fuel_press_max");
-    const band = fuel[fuel.length - 1] as Record<string, unknown>;
+    const band = fuel[fuel.length - 1] as unknown as Record<string, unknown>;
     Object.assign(band, {
       level: "normal_range", outer_value: 51, outer_note: "OM: acceptable for max. 3 s after a power setting change",
       text: "Fuel pressure 49.5 psi for 40 s — above the 46 psi normal maximum, below 51 psi. OM: acceptable for max. 3 s after a power setting change.",
     });
-    fa.limits = fa.limits.map((l) => (l.id === "fuel_press_max"
+    fa.limits = (fa.limits ?? []).map((l) => (l.id === "fuel_press_max"
       ? { ...l, outer_value: 51, help: "OM normal maximum: 46 psi; outer figure 51 psi." } : l));
     table(fa, eis);
     const row = screen.getAllByTestId("event-row").find((r) => r.textContent?.includes("Fuel pressure maximum"))!;

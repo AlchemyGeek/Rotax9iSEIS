@@ -166,8 +166,15 @@ def main() -> int:
             if not edited:
                 raise SystemExit("no rule with an editable severity on the first 10 flights' cards")
             page.get_by_role("button", name="Apply to all flights").click()
-            page.get_by_text("Rule changed").first.wait_for(timeout=60000)
-            step("a rule edited on a card", True, flights_tried=tried)
+            # The apply is done when the editor closes. The "Rule changed" marker
+            # shows only if the edit changed this flight's insights — not, e.g.,
+            # a severity edit on limit_exceedances when the flight has only
+            # normal_range (info) events (Spec 09 v0.22) — so it is recorded,
+            # not required; the Journal step below checks the edit persisted.
+            page.get_by_role("button", name="Apply to all flights").wait_for(state="detached", timeout=60000)
+            time.sleep(1)
+            step("a rule edited on a card", True, flights_tried=tried,
+                 rule_changed_marker=page.get_by_text("Rule changed").count() > 0)
 
             page.goto(url + "#/journal")
             # Spec 14 v0.20: one line per decision; a rule edit sits under "Changed settings and rule edits".
