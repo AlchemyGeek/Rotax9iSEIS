@@ -19,7 +19,7 @@ Anything that needs you comes first, in a **Needs a look** block — and only wh
 
 The lines are grouped by kind, each group under a header with its count and its total effect — *1 filter · hiding 4 events on 4 flights*. Filters, exclusions, changed settings and research findings are open; annotations and acknowledgements start folded; a kind with nothing in it is not shown at all. Above the list, a **search** box finds a word in any title, reason, note or flight, and **Group** switches between *by kind*, *by date* and *by flight*.
 
-Click a line and it opens in place: the value (your band, the new setting beside the shipped one), what it applies to, your reason and note in quotes, and when it was made and changed. The **⋯** menu at the end of the line holds the actions: *Edit*, the decision's reversal — *Remove filter*, *Include again*, *Enable*, *Unpin*, *Reset to shipped*, *Remove from Journal* — which first says what it would change, and *Open the notebook* for a research finding.
+Click a line and it opens in place: the value (your band, the new setting beside the shipped one), what it applies to, your reason and note in quotes, and when it was made and changed. The **⋯** menu at the end of the line holds the actions: *Edit*, the decision's reversal — *Delete filter*, *Include again*, *Enable*, *Unpin*, *Reset to shipped*, *Remove from Journal* — which first says what it would change and is confirmed with a button of the same name, and *Open the notebook* for a research finding.
 
 **Manage limit filters →** in the filters header opens each filter's full card — its status, how far past the limit and how long each flight went, and the reference it watches against — with *Edit*, *Reset reference*, *Mark reviewed* and *Copy filters from…* another workspace with the same engine.
 
@@ -32,7 +32,7 @@ Click a line and it opens in place: the value (your band, the new setting beside
 
 | Kind | The line shows | Opened, it adds |
 |---|---|---|
-| **Limit filter** | The limit, and the events and flights it hides now. | Your band and duration, the phases it leaves out, your note; *Remove filter*. |
+| **Limit filter** | The limit, and the events and flights it hides now. | Your band and duration, the phases it leaves out, your note; *Delete filter*. |
 | **Excluded flight** | The flight, and whether excluding it changes a verdict. | Your reason; *Include again*. |
 | **Changed setting** | The setting, and the insights it changes. | The value beside the shipped default; *Reset to shipped*. |
 | **Rule edit** | The topic, and the insights the edit adds or removes. | The trigger's value beside the shipped one; *Reset to shipped*. |

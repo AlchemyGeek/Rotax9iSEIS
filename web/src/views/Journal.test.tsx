@@ -189,11 +189,13 @@ describe("Journal — register of decisions in force (Spec 14 §6.4 v0.20)", () 
   it("removing a filter from the ⋯ menu previews, removes it and leaves no entry", async () => {
     renderJournal();
     await screen.findByTestId("journal-entry-jnl_f");
-    choose("jnl_f", "Remove filter");
-    const dialog = within(row("jnl_f")).getByRole("dialog", { name: "Remove filter" });
+    choose("jnl_f", "Delete filter");
+    const dialog = within(row("jnl_f")).getByRole("dialog", { name: "Delete filter" });
     expect(dialog.textContent).toContain("Its events show again — it is suppressing 9 events on 6 flights.");
     expect(dialog.textContent).toContain("All flights in this workspace — this limit");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Apply to all flights" }));
+    // Spec 14 v0.23: the confirm button names the action, not the scope.
+    expect(within(dialog).queryByRole("button", { name: "Apply to all flights" })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete filter" }));
     await waitFor(() => expect(calls.deleteFilter).toHaveBeenCalledWith("flt_1"));
     await waitFor(() => expect(screen.queryByTestId("journal-entry-jnl_f")).toBeNull());
   });
@@ -202,12 +204,12 @@ describe("Journal — register of decisions in force (Spec 14 §6.4 v0.20)", () 
     renderJournal();
     await screen.findByTestId("journal-entry-jnl_d");
     choose("jnl_d", "Enable");
-    fireEvent.click(within(row("jnl_d")).getByRole("button", { name: "Apply to all flights" }));
+    fireEvent.click(within(within(row("jnl_d")).getByRole("dialog")).getByRole("button", { name: "Enable" }));
     await waitFor(() => expect(screen.queryByTestId("journal-entry-jnl_d")).toBeNull());
     expect(calls.revertRuleEdit).toHaveBeenCalledWith("jnl_d");
 
     choose("jnl_r", "Reset to shipped");
-    fireEvent.click(within(row("jnl_r")).getByRole("button", { name: "Apply to all flights" }));
+    fireEvent.click(within(within(row("jnl_r")).getByRole("dialog")).getByRole("button", { name: "Reset to shipped" }));
     await waitFor(() => expect(screen.queryByTestId("journal-entry-jnl_r")).toBeNull());
   });
 
@@ -401,7 +403,7 @@ describe("Journal — changed settings (Spec 14 v0.13)", () => {
     choose("jnl_z", "Reset to shipped");
     const dialog = await screen.findByRole("dialog", { name: "Reset to shipped" });
     expect(within(dialog).getByText(/goes back to its shipped value/)).toBeTruthy();
-    fireEvent.click(within(dialog).getByText("Apply to all flights"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reset to shipped" }));
     await waitFor(() => expect(calls.resetSetting).toHaveBeenCalledWith("outlier_z_threshold"));
     await waitFor(() => expect(screen.queryByTestId("journal-entry-jnl_z")).toBeNull());
   });

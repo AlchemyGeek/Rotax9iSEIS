@@ -419,7 +419,7 @@ export function FilterEditor({
         <button style={buttonStyle(false)} onClick={onCancel}>Cancel</button>
         {proposal.existing && (
           <button style={{ ...buttonStyle(false, !busy), marginLeft: "auto" }} disabled={busy} onClick={remove}>
-            Remove filter
+            Delete filter
           </button>
         )}
       </div>

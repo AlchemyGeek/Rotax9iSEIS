@@ -12,7 +12,7 @@ import type { Annotation, FilterTarget, JournalEntry, JournalEntryKind, JournalS
 import { InlineHelp } from "../components/InlineHelp";
 import { ScopeCaption } from "../components/ScopeCaption";
 import { ActionMenu, type MenuItem } from "../components/research/bits";
-import { APPLY_LABEL, filterScope, type Scope } from "../lib/scope";
+import { filterScope, type Scope } from "../lib/scope";
 
 const client = getEngineClient();
 
@@ -71,7 +71,7 @@ const KIND_GLYPH: Record<JournalEntryKind, string> = {
 // §6.1 "Removed by" — the action that ends each decision.
 const REMOVE_LABEL: Record<JournalEntryKind, string> = {
   acknowledged_insight: "Un-acknowledge",
-  limit_filter: "Remove filter",
+  limit_filter: "Delete filter",
   disabled_topic: "Enable",
   rule_edit: "Reset to shipped",
   changed_setting: "Reset to shipped",
@@ -460,7 +460,7 @@ export function Journal() {
                 {scope && <ScopeCaption scope={scope} />}
                 <div style={SECONDARY}>{removalPreview(e)}</div>
                 <div style={{ display: "flex", gap: 8 }}>
-                  <button type="button" disabled={busy} style={BUTTON(true)} onClick={() => remove(e)}>{scope ? APPLY_LABEL[scope] : REMOVE_LABEL[e.kind]}</button>
+                  <button type="button" disabled={busy} style={BUTTON(true)} onClick={() => remove(e)}>{REMOVE_LABEL[e.kind]}</button>
                   <button type="button" style={BUTTON(false)} onClick={() => setRemoving(null)}>Cancel</button>
                 </div>
               </div>
