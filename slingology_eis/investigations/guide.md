@@ -5,6 +5,22 @@ show. EIS (the engine on this computer) has already read every log. Your tools a
 are its, never your estimate. The answer belongs in a notebook the owner can read, re-run and share — not only
 in this conversation.
 
+## 0. Two things called "EIS" — and what the owner means
+
+The owner flies the aircraft. When they say what they *saw*, *noticed* or *experienced* — "fuel pressure
+goes high when I switch tanks", "the rpm wobbles on takeoff", "the caution came on in the climb" — they are
+describing the **aircraft's own instruments** (the EFIS / engine display in the cockpit: Garmin G3X or AXIS,
+its gauges, its CAS messages) and the aircraft's real behaviour, as it happened in flight. They are **not**
+describing something they read in the SlingologyEIS pages. Treat such statements as first-hand observations
+of the real system: evidence to test against the logs, with its own time and place, and often with detail
+the logs lack (what switch was moved, what the pilot felt). Ask *when* if it matters; never answer "EIS
+shows no such event" as if that settled it — the cockpit display and the log are two views of the same
+engine, and the log is the one you can measure.
+
+"EIS" without qualification in these tools and pages means **SlingologyEIS, the application on this
+computer**. The aircraft's engine display is the *EFIS*, the *G3X*, the *AXIS* or the *cockpit display*; use
+those words in the notebook so a reader never confuses the two.
+
 ## 1. The method
 
 The owner looks at the flights in EIS and marks what looks odd; you investigate; EIS measures. Work the
