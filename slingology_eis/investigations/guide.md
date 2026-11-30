@@ -187,6 +187,8 @@ caveats and the per-slice rows. In a notebook each returns a `Result`: `print(r)
   "Bulletins/APL-SB-23.pdf", "find": "hunting"}` (case and accents ignored) or `{"name": "om.pdf", "page": 45,
   "pages": 2}` (at most 3 pages). Notebook: `eis.document("om.pdf").find("boost")`, `.page(45)`.
 - `trends_summary`, `fleet_metrics` — what Trends shows; `journal_list` — what the owner noted.
+- `events_list` — every occurrence of one rule (a limit at one level, or a CAS alert) across the flights, as
+  the Events page shows it: `{"rule": "fuel_press_max/normal_range"}`; without `rule`, the rules that occur.
 - `inbox_list` — what the detectors raised since the last look; `inbox_resolve` sets a candidate's status.
 - `pins_list` — the owner's questions and marks: on the Flight view the owner selects a window and marks it
   *for Claude* with a note, under a question (§6 of this guide lists the open ones). A mark is where to look

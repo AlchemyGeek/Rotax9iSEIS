@@ -27,7 +27,7 @@ from tests.unit.test_server import InProcess, isolated_packaged_home, rpc  # noq
 
 WRITING = {"code_run", "study_create", "cell_append", "study_rerun", "study_accept", "study_discard", "study_finish",
            "inbox_resolve", "question_resolve", "workspace_use", "study_followup", "cell_edit"}
-TOOL_COUNT = 35
+TOOL_COUNT = 36
 
 
 @pytest.fixture
@@ -98,6 +98,9 @@ def _read_cases(ids, sid):
         ("documents_list", {}, None),
         ("document_read", {"name": "om.md", "page": 2}, None),
         ("journal_list", {}, T.shape_journal),
+        # Spec 16 v1.12: the Events page's rules, then one rule's occurrences, paged.
+        ("events_list", {}, T.shape_events),
+        ("events_list", {"rule": "rpm_takeoff_max", "limit": 2, "offset": 1}, T.shape_events),
         ("studies_list", {}, T.shape_studies),
         ("study_read", {"study_id": sid}, T.shape_study),
         ("inbox_list", {}, None),
@@ -393,3 +396,32 @@ def test_profile_get_returns_both_figures(ws):
     fp = next(l for l in res["limits"] if l["id"] == "fuel_press_max")
     assert (fp["limit_value"], fp["outer_value"], fp["band_allowance_s"]) == (46.0, 51.0, 3)
     assert fp["outer_note"].startswith("OM:") and "51 psi" in fp["help"]
+
+
+def test_events_list_is_the_events_page_trimmed(isolated_packaged_home):
+    """Spec 16 v1.12 / Spec 09 v0.24 §11.2 (acceptance 46): events_list on flights that have events is
+    list_rule_occurrences — the same JSON the Events page reads — under its trim: the rules without
+    their occurrences, then one rule's occurrences paged with the flights they are on."""
+    from tests.unit.test_rule_occurrences import _import as _import_events
+    from tests.unit.test_server import _FLYING_PREAMBLE_LEN as start
+    h = InProcess()
+    _ok(rpc(h, "create_workspace", {"name": "Events", "engine_model": "916iS"}))
+    for day in (1, 2, 3):
+        _import_events(h, day, lambda i, d=day: ",47.5" if start + 100 + 50 * d <= i < start + 160 + 50 * d
+                       or start + 400 <= i < start + 450 else ",44.0", ",Fuel Press (PSI)")
+    server = M.Server()
+    raw = _ok(rpc(h, "list_rule_occurrences", {}))
+    assert raw["rules"] and raw["rules"][0]["rule_id"] == "fuel_press_max/normal_range"
+    got, seen = _tool(server, "events_list", {})
+    assert seen == [("list_rule_occurrences", {})]
+    assert got == _norm(T.local_only(T.shape_events({}, raw)))
+    assert got["rules"][0]["occurrence_count"] == 6 and "occurrences" not in got["rules"][0]
+    args = {"rule": "fuel_press_max/normal_range", "limit": 4, "offset": 1}
+    got, seen = _tool(server, "events_list", args)
+    one = _ok(rpc(h, "list_rule_occurrences", {"rule": args["rule"]}))
+    assert seen == [("list_rule_occurrences", {"rule": args["rule"]})]
+    assert got == _norm(T.local_only(T.shape_events(args, one)))
+    pg = got["rules"][0]["occurrences_page"]
+    assert (pg["total"], pg["offset"], len(pg["occurrences"]), pg["next_offset"]) == (6, 1, 4, 5)
+    assert set(got["flights"]) == {o["flight_id"] for o in pg["occurrences"]}
+    assert all("local_start" in o and o["tach_h"] is not None for o in pg["occurrences"])

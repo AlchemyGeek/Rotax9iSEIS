@@ -10,7 +10,8 @@ missing operation, not façade code.
 
 The trims, which the parity test re-applies to the operations' JSON:
 
-  PAGE_ROWS            50 rows per page (flights, fleet rows, slices, rows, table rows)
+  PAGE_ROWS            50 rows per page (flights, fleet rows, slices, rows, table rows, rules and
+                       a rule's occurrences)
   SERIES_MAX_POINTS    600 points per channel; ≤ that many seconds come back every row,
                        a longer window as the min/max envelope (Spec 07 §11.2)
   SERIES_MAX_CHANNELS  6
@@ -588,6 +589,29 @@ def shape_journal(args: dict, j: dict) -> dict:
     return out
 
 
+def shape_events(args: dict, doc: dict) -> dict:
+    """events_list (Spec 16 v1.12 §4.2, Spec 09 §12.5): without `rule`, every
+    rule with an occurrence — identity, bounds, filter, counts — in the
+    Events page's order, without the occurrences; with `rule`, the matching
+    rule(s) with their occurrences, PAGE_ROWS per page (offset/limit), and
+    the flights those occurrences are on."""
+    rules = doc.get("rules") or []
+    if not args.get("rule"):
+        return {"flights_total": doc.get("flights_total"),
+                **page([{k: v for k, v in r.items() if k != "occurrences"} for r in rules], args, key="rules")}
+    out, flights = [], set()
+    for r in rules:
+        pg = page(r.get("occurrences") or [], args, key="occurrences")
+        flights |= {o["flight_id"] for o in pg["occurrences"]}
+        out.append({**{k: v for k, v in r.items() if k != "occurrences"}, "occurrences_page": pg})
+    return {"flights_total": doc.get("flights_total"), "rules": out,
+            "flights": {k: v for k, v in (doc.get("flights") or {}).items() if k in flights}}
+
+
+def run_events_list(args: dict, call: Call) -> dict:
+    return shape_events(args, call("list_rule_occurrences", {"rule": args["rule"]} if args.get("rule") else {}))
+
+
 def run_journal_list(args: dict, call: Call) -> dict:
     return shape_journal(args, call("get_journal", {}))
 
@@ -897,6 +921,16 @@ TOOLS: list[Tool] = [
          "\"find\": \"hunting\"}, {\"name\": \"om.md\", \"page\": 5, \"pages\": 2}.",
          {"name": _S, "page": {"type": "integer", "minimum": 1}, "pages": {"type": "integer", "minimum": 1, "maximum": 3},
           "find": _S}, run_document_read, required=("name",), ops=("document_read",)),
+    Tool("events_list", "Events across flights",
+         "Every occurrence of one rule across the workspace's flights — the Events page: a rule is a limit at one "
+         "level (\"fuel_press_max/normal_range\", \"rpm_idle_min/limit\") or a classified CAS alert "
+         "(\"cas:ENGINE ECU\"). Without `rule`: each rule with an occurrence, in the page's order (WARNING, "
+         "CAUTION, info; by frequency), with its OM figure(s), filter band edge and counts. With `rule` (a rule id, "
+         "a limit id for both its levels, or an alert name): its occurrences — flight, local start, Tach time, "
+         f"phases, duration, peak and excess, whether your filter hides it and why; {PAGE_ROWS} per page. "
+         "Example: {\"rule\": \"fuel_press_max/normal_range\", \"limit\": 20}.",
+         {"rule": {**_S, "description": "A rule id, a limit id or a CAS alert name"}, **_PAGE}, run_events_list,
+         ops=("list_rule_occurrences",)),
     Tool("journal_list", "Journal",
          f"The Journal entries as the UI shows them; {PAGE_ROWS} per page.", {**_PAGE}, run_journal_list,
          ops=("get_journal",)),

@@ -6,7 +6,7 @@ The tools the EIS extension gives Claude (Spec 16 §4.2). Claude calls them; you
 
 Every result is `{engine_version, workspace_id, result}`. Tools marked **writes** change something in the workspace (a notebook, the inbox, the workspace used for the conversation); the others only read. None reaches the internet. A refusal is an error whose text says why and what to ask instead.
 
-35 tools, in the order Claude sees them.
+36 tools, in the order Claude sees them.
 
 | Tool | | What it does |
 |---|---|---|
@@ -30,6 +30,7 @@ Every result is `{engine_version, workspace_id, result}`. Tools marked **writes*
 | [`aircraft_get`](#aircraft_get) |  | The aircraft record: name, airframe, engine serial, propeller, controller, firmware, avionics, the documents folders; the owner's notes (notes.md) whole; its workspaces; the engine model and the Settings → Log channels assignments. |
 | [`documents_list`](#documents_list) |  | The aircraft's documents — the Operators Manual, service bulletins, manuals, notes — read in place from the folders the owner named (Settings → Aircraft → Documents folders; subfolders included): name, folder, kind, pages, first line |
 | [`document_read`](#document_read) |  | Pages of one document (at most 3 at a time), or the pages where a phrase occurs (find: case-insensitive, accents ignored, with snippets) |
+| [`events_list`](#events_list) |  | Every occurrence of one rule across the workspace's flights — the Events page: a rule is a limit at one level ("fuel_press_max/normal_range", "rpm_idle_min/limit") or a classified CAS alert ("cas:ENGINE ECU") |
 | [`journal_list`](#journal_list) |  | The Journal entries as the UI shows them; 50 per page. |
 | [`studies_list`](#studies_list) |  | The notebooks in the workspace, newest first: kind, author, question, status, finding, and each one's card — origin, channels, flights and dates, evidence, tests, outputs, resolution, tags. |
 | [`study_read`](#study_read) |  | One study: a notebook's metadata (question, status, summary) and its cells with their outputs (figures named, not drawn; pending re-run outputs flagged). |
@@ -255,6 +256,16 @@ Pages of one document (at most 3 at a time), or the pages where a phrase occurs 
 | `page` | integer (minimum 1) |  |
 | `pages` | integer (minimum 1, maximum 3) |  |
 | `find` | string |  |
+
+## `events_list`
+
+Every occurrence of one rule across the workspace's flights — the Events page: a rule is a limit at one level ("fuel_press_max/normal_range", "rpm_idle_min/limit") or a classified CAS alert ("cas:ENGINE ECU"). Without `rule`: each rule with an occurrence, in the page's order (WARNING, CAUTION, info; by frequency), with its OM figure(s), filter band edge and counts. With `rule` (a rule id, a limit id for both its levels, or an alert name): its occurrences — flight, local start, Tach time, phases, duration, peak and excess, whether your filter hides it and why; 50 per page. Example: {"rule": "fuel_press_max/normal_range", "limit": 20}.
+
+| Parameter | Type | |
+|---|---|---|
+| `rule` | string | A rule id, a limit id or a CAS alert name |
+| `offset` | integer (minimum 0) | First row (default 0) |
+| `limit` | integer (minimum 1, maximum 50) | Rows (≤ 50) |
 
 ## `journal_list`
 
