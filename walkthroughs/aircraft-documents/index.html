@@ -1412,6 +1412,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="3. Documents folders">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#maintenance-records-and-equipment-lists" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Maintenance records and equipment lists
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2101,6 +2118,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="3. Documents folders">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#maintenance-records-and-equipment-lists" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Maintenance records and equipment lists
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2143,7 +2177,7 @@
 
 
 <h1 id="set-up-your-aircraft-and-documents">Set up your aircraft and documents<a class="headerlink" href="#set-up-your-aircraft-and-documents" title="Permanent link">&para;</a></h1>
-<p><em>Ten minutes, once. What Claude should know about your aircraft before it investigates: how it is configured, what has been changed and when, and where your manuals are. All of it lives in </em><em>Settings → Aircraft</em><em> in the EIS pages, and Claude reads it at the start of every investigation.</em></p>
+<p><em>Ten minutes, once. What Claude should know about your aircraft before it investigates: how it is configured, what has been changed and when, and where your manuals and maintenance records are. All of it lives in </em><em>Settings → Aircraft</em><em> in the EIS pages, and Claude reads it at the start of every investigation.</em></p>
 <h2 id="1-the-aircraft-record">1. The aircraft record<a class="headerlink" href="#1-the-aircraft-record" title="Permanent link">&para;</a></h2>
 <p>Open <strong>Settings → Aircraft</strong>. The aircraft was created with your first workspace and carries its engine model.</p>
 <p><img alt="Settings → Aircraft: the record's fields and the notes" class="screenshot" src="../../img/settings-aircraft.png" /></p>
@@ -2156,9 +2190,20 @@
 2026-09-05 — Fuel pump replaced under SB-xx
 </code></pre></div>
 <p><strong>Save notes</strong>. A pattern that starts on the day of a change is a different finding from one that has always been there; with these notes Claude can tell them apart and the <strong>Before / after</strong> prompt has something to compare.</p>
+<p>If you already keep a maintenance log as a spreadsheet, you don't need to copy it here: put it in your documents folder (next step) and Claude reads it there. The notes are for what the log doesn't say, or for an aircraft without one.</p>
 <h2 id="3-documents-folders">3. Documents folders<a class="headerlink" href="#3-documents-folders" title="Permanent link">&para;</a></h2>
 <p>On your computer, keep your copies of the Operators Manual, the service bulletins and the propeller and controller manuals in a folder (PDF, Markdown or text; subfolders are fine). Under <strong>Documents folders</strong>, type the folder's full path — e.g. <code>/Users/you/Aircraft/Manuals</code> — <strong>Add</strong>, then <strong>Save folders</strong>.</p>
 <p>EIS reads them in place: nothing is copied into EIS, and nothing leaves your computer. Claude lists them, searches them for a phrase and reads the pages it needs, citing the page in the notebook. A changed file is re-read the next time it is used.</p>
+<h3 id="maintenance-records-and-equipment-lists">Maintenance records and equipment lists<a class="headerlink" href="#maintenance-records-and-equipment-lists" title="Permanent link">&para;</a></h3>
+<p>The same folders can hold your records as spreadsheets — a maintenance log, an equipment or parts list, a squawk list, an export from a maintenance-tracking app — saved as <strong>CSV</strong> or <strong>Excel (.xlsx)</strong>. Every sheet of a workbook is read.</p>
+<p>For each sheet Claude first sees its column headings, how many rows it has and its first three rows, which is usually enough to tell a dated log from a reference table. It then reads the rows it needs, a page at a time, and cites them by row in the notebook — <em>mx.xlsx, sheet Log, row 37</em>. That is how a pattern that began in June can be set beside <em>fuel pump replaced, 2026-06-14</em>.</p>
+<p>What to know:</p>
+<ul>
+<li><strong>The first row should be the headings.</strong> EIS takes the sheet as it is: it doesn't rename a column or decide which one is the date — Claude reads that from the headings and the values, and asks you if it can't tell.</li>
+<li><strong>Values, not formatting.</strong> Claude sees what is stored in each cell: a date as <code>2026-06-14</code> whatever format the sheet displays it in, a formula's last calculated result. Save the workbook after editing so those results are current.</li>
+<li><strong>Files on your computer only.</strong> A Google Sheet or an online workbook is not read through its link — download it as .xlsx or .csv into the folder (and again when it changes). Older <code>.xls</code> and LibreOffice <code>.ods</code> files are not read; save them as .xlsx.</li>
+<li><strong>Claude can't search inside a sheet</strong> as it searches a manual for a phrase; it reads the headings and rows instead.</li>
+</ul>
 <p>On the website this section is greyed and marked <strong>EXTENSION ONLY</strong>: a browser can't read a folder by its path. It works with the <a href="../install-extension/">extension</a>, or EIS installed with <code>pip</code>.</p>
 <h2 id="4-more-than-one-workspace">4. More than one workspace<a class="headerlink" href="#4-more-than-one-workspace" title="Permanent link">&para;</a></h2>
 <p><strong>This aircraft's workspaces</strong> lists every workspace of the aircraft. If a workspace is really another aircraft's — a test cell, a friend's logs, a different engine — the list says so when its engine differs from the record's:</p>
