@@ -217,7 +217,8 @@ export function limitChartOption(rule: EventRule, data: RuleOccurrences, showFil
         itemStyle: { color } },
       // Hollow: a ring in the point colour, nothing inside (§12.5.5).
       { type: "scatter", name: "filtered", data: hollow, symbol: "circle", symbolSize: 7, silent: true,
-        itemStyle: { color: "rgba(0,0,0,0)", borderColor: color, borderWidth: 1.4 } },
+        // Filled with the card's own colour so the ring reads as hollow (a transparent fill drew solid).
+        itemStyle: { color: colors.panel, borderColor: color, borderWidth: 1.5, opacity: 1 }, z: 3 },
       // The tap targets: invisible, larger, over every shown mark.
       { type: "scatter", name: "targets", data: shown.map(({ o, i }) => [o.tach_h, o.peak, i]), symbolSize: TAP_TARGET_PX,
         itemStyle: { color: "rgba(0,0,0,0)" }, emphasis: { disabled: true }, z: 5 },
@@ -258,7 +259,7 @@ export function casStripOption(rule: EventRule, data: RuleOccurrences, showFilte
       { type: "scatter", name: "occurrences", data: tick(false), symbol: "rect", symbolSize: [4, 18], silent: true,
         itemStyle: { color: colors.textSecondary } },
       { type: "scatter", name: "filtered", data: tick(true), symbol: "rect", symbolSize: [4, 18], silent: true,
-        itemStyle: { color: "rgba(0,0,0,0)", borderColor: colors.textSecondary, borderWidth: 1.2 } },
+        itemStyle: { color: colors.panel, borderColor: colors.textSecondary, borderWidth: 1.2, opacity: 1 }, z: 3 },
       { type: "scatter", name: "targets", data: shown.map(({ o, i }) => [o.tach_h, 1, i]), symbol: "rect",
         symbolSize: [TAP_TARGET_PX, 30], itemStyle: { color: "rgba(0,0,0,0)" }, emphasis: { disabled: true }, z: 5 },
     ],

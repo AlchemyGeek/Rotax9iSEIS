@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EChartsOption } from "echarts";
 import type { EventRule, RuleOccurrence, RuleOccurrences, WorkspaceSettings } from "../types/contract";
 import { occurrenceTooltip, phasesText } from "../lib/eventsPage";
+import { colors } from "../theme/colors";
 
 // Spec 09 v0.24 §12.5 (Phase 10) — the Events page on synthetic data: groups
 // in the engine's order with their counts, both OM figures drawn, suppressed
@@ -153,7 +154,8 @@ describe("Events page (Spec 09 v0.24 §12.5)", () => {
     const idle = seriesOf(lastChartFor(2).option);
     expect(idle[0].data).toEqual([]);                     // nothing solid
     expect(idle[1].data.length).toBe(2);                  // two hollow
-    expect(idle[1].itemStyle.color).toBe("rgba(0,0,0,0)");
+    expect(idle[1].itemStyle.color).toBe(colors.panel);   // a ring: filled with the card, bordered in the point colour
+    expect(idle[1].itemStyle.borderColor).toBe(idle[0].itemStyle.color);
     expect(idle.filter((s) => s.markLine).map((s) => s.markLine.data[0].yAxis)).toEqual([1800, 1700]);
 
     const order = screen.getAllByTestId("rule-card").map((c) => c.getAttribute("data-rule"));
