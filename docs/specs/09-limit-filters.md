@@ -1,7 +1,7 @@
 # Spec 09 — Limit Filters and Change Monitoring
 
 **Project:** SlingologyEIS
-**Status:** v0.25 — the filter charts give the reading and the time beside the excess and the share (owner, Nov 29 2026); v0.24 — Events page (§12.5) proposed, Phase 10 (§16); v0.23 — Phase 9 (normal range and outer bound, §6.9) implemented, engine 1.2.0 (§16, Phase 9 notes); v0.21: Phase 8 (phase-of-flight exclusion, §7.5) implemented (commit f92c55c), with v0.21's reason-order amendment pending, to ship as engine 0.30.0; Phases 1–6 implemented (engine 0.22.0); Phase 7 topic limit references implemented (Spec 10 Phase B, engine 0.25.0); Phase 7's D6 limit fixes (§6.8) proposed, not implemented (§16); Q5 resolved by Spec 12 §8.2 (Session B); §5/§8.2 cross-references to Spec 12 Phase 6's event frequency (Session C)
+**Status:** v0.26 — Phase 10 (Events page, §12.5) implemented, engine unchanged at 1.2.0 (§16, Phase 10 notes); v0.25 — the filter charts give the reading and the time beside the excess and the share (owner, Nov 29 2026); v0.24 — Events page (§12.5) proposed, Phase 10 (§16); v0.23 — Phase 9 (normal range and outer bound, §6.9) implemented, engine 1.2.0 (§16, Phase 9 notes); v0.21: Phase 8 (phase-of-flight exclusion, §7.5) implemented (commit f92c55c), with v0.21's reason-order amendment pending, to ship as engine 0.30.0; Phases 1–6 implemented (engine 0.22.0); Phase 7 topic limit references implemented (Spec 10 Phase B, engine 0.25.0); Phase 7's D6 limit fixes (§6.8) proposed, not implemented (§16); Q5 resolved by Spec 12 §8.2 (Session B); §5/§8.2 cross-references to Spec 12 Phase 6's event frequency (Session C)
 **Suggested repo path:** `docs/specs/09-limit-filters.md`
 **Builds on:** Spec 01 (engine contract, baselines §8.4, insight rules, annotations R3), Spec 02 (workspace files, `FleetSelection`), Spec 03 (Flight view, Baselines & models, Notes page), Spec 08 (persistence pattern for consecutive-flight insights)
 **Baseline reviewed:** branch `webui` at commit `3f71549` (2026-09-29), engine 0.14.0
@@ -35,6 +35,7 @@
 | 0.23 | **Phase 9 implemented** (engine 1.2.0, 2026-11-28). Two owner decisions taken with the data change §6.9.6: `fuel_press_max` gains `min_rpm: 1000` (with the engine stopped, the sender reads 46–51 psi for minutes in PRE_START), and `oil_press_min_low_rpm` has `min_duration_s: 10`, not 5 (at start, with rpm ≥ 1,000, oil pressure reads below 11.6 psi for 1–5 s on 65 of the 126 logs while it builds; two of those readings last 5 s and would raise a WARNING at 5) — both this project's choices, not OM figures. As built (§16 Phase 9 notes): a band event's peak is its highest in-band reading and `outer_s` counts its seconds beyond the outer bound; `time_above_pct` is the union of event time, so the two levels are not double-counted; profiles may carry a `help_note`. Acceptance 29–37 pass; the reports of 31–33 are recorded in §16. Q13 confirmed by the data; Q14 unchanged (Spec 12 Q6); Q16 opened from report 31 and resolved by the owner: the allowance stays unconditional (§6.9.3). Acceptance 12's replay expectation changes: no Drifting (§16). |
 | 0.24 | **Events page (§12.5, Phase 10 proposed; owner's decisions of 2026-11-29 and 2026-11-30).** A top-level page lists every rule (a limit at one level, or a classified CAS alert) that has at least one occurrence in the workspace, grouped by severity and ordered by frequency within it. Each limit rule is a chart of one point per occurrence, peak value against Tach time, with the normal bound and, where the limit has one, the outer bound drawn as lines. Suppressed occurrences are hollow and can be hidden. A point opens its flight at the occurrence's window. CAS alerts are tick strips, grouped by their CAS class. Trends keeps its event panels (Spec 12 §8.4). One new read-only operation (§11.2); no change to event formation, filters, the change monitor or insights. Concepts in §4; acceptance 38–46; Q17–Q20. |
 | 0.25 | **The reading beside the excess** (owner, 2026-11-29). §12.2: a filter's charts showed only how far past the limit a flight went and the share of engine time, so a pilot had to work out that 20 rpm under the 1800 rpm idle minimum is 1780 rpm. The peak chart gains a right-hand axis in the reading itself and its tooltip gives both; the time chart's tooltip gives the seconds beside the %. §11.3's `FilterHealth.series` gains `peak_value` (limit ± `peak_excess`) and `time_above_s` (the union of the flight's event spans for the limit, the seconds `time_above_pct` divides). Derived when health is evaluated; no engine version change. |
+| 0.26 | **Phase 10 implemented** (2026-11-30; engine 1.2.0 unchanged, nothing stored changes). `list_rule_occurrences` on both hosts and as the MCP tool `events_list`; the Events page (§12.5) with its two ways in. As built and the decisions the build took: §16, Phase 10 notes. No spec text disagreed with the repo; Q17–Q20 carry the as-built answers. |
 
 **Note on numbering:** Number 06 stays reserved for the tabled research mode.
 
@@ -841,10 +842,10 @@ All tests run in Claude Code against the full log set (100+ logs), plus KACV as 
 | Q14 | **Trends level crossing (Spec 12 §5.5)** for a limit with an outer bound: is the OM line the normal bound or the outer bound? | Leaning: the outer bound, with the normal bound drawn as a second, lighter line. Decided in Spec 12 (its Q6). **As built (v0.23):** the line stays the normal bound until Q6 is decided; the `peak_excess` strip draws the outer bound as a second, dotted line. On the log set the choice matters: per-flight `fuel_press_max` peaks run from 46.3 to 50.6 psi (88 flights), past the normal bound and never at the outer, so a level-crossing line at the outer bound would never be crossed. |
 | Q15 | The 916iS `volts_min` / `volts_max` notes did not say "Not an OM limit", as the 915iS and 912iS notes do. | **Resolved (owner, 2026-11-28):** wording aligned in Phase 9 (§6.9.6). Whether a non-OM bus-voltage rule belongs in a profile at all is a separate decision under the Oct 4 principles, not taken here. |
 | Q16 | **Short excursions that don't follow a power change (v0.23, report 31).** 274 of 469 short `fuel_press_max` band excursions and 68 of 148 `fuel_press_min` ones have no rpm or power change in the 10 s before them. §6.9.3 applies the 3 s allowance to all of them. Keep it, or apply it only after a power change? | **Resolved (owner, 2026-11-28): keep as built.** The allowance applies to every band excursion of 3 s or less, with or without a power change. Applying it only after a power change would add only `info` events, would need a power-change heuristic of its own, and concerns excursions under 3 s, below what the 1 Hz log measures reliably. |
-| Q17 | **Tach time (v0.24).** Is the Events page's x-axis the figure Trends plots against? | **Settled by Spec 01 and Spec 12:** yes. Trends' x-axis is `engine_hours` from the log (Spec 12 §5.1), and on AXIS logs that figure is read from the tach-time channel (Spec 01 §6.5). An occurrence's x is its position between the flight's `engine_hours_start` and `engine_hours_end`. A flight with no such figure is not plotted and is counted in one line under the card. Left for the owner: whether the axis label reads *Tach time* on Events while Trends says *engine hours*. |
-| Q18 | **Where a CAS alert sits (v0.24).** Limits carry WARNING or CAUTION. A CAS event's badge is the rule set's display label, not a severity (Spec 03 §5.4). | **Resolved (owner, 2026-11-30):** by the alert's CAS class from the engine's alert table, as the cockpit annunciates it (§12.5.3). EIS holds three values for `ENGINE ECU` today: WARNING in the alert table, `watch` as the event's display label, CAUTION as a filter target. Phase 10 reports the table and this mismatch; the owner checks the table against the AXIS annunciations. The Flight view's badge is not changed in this phase. |
-| Q19 | **Dense rules (v0.24).** Phase 9's report 32 counted 439 `normal_range` events of `fuel_press_max` on the 126 logs, 110 of `rpm_takeoff_max` and 57 of `rpm_idle_min`. | Leaning: plot every occurrence as decided, with the Trends panels' zoom. Phase 10 reports the per-rule counts on the reference workspace; if a card is unreadable, the owner decides between a per-flight grouping of points and a density rendering. No aggregation is built before that report. |
-| Q20 | **Excluded flights (v0.24).** Do occurrences on flights excluded from baselines appear on the Events page? | Leaning: yes (§12.5.2), drawn as any other point. |
+| Q17 | **Tach time (v0.24).** Is the Events page's x-axis the figure Trends plots against? | **Settled by Spec 01 and Spec 12:** yes. Trends' x-axis is `engine_hours` from the log (Spec 12 §5.1), and on AXIS logs that figure is read from the tach-time channel (Spec 01 §6.5). An occurrence's x is its position between the flight's `engine_hours_start` and `engine_hours_end`. A flight with no such figure is not plotted and is counted in one line under the card. Left for the owner: whether the axis label reads *Tach time* on Events while Trends says *engine hours*. **As built (v0.26):** the axis is named *Tach time*, its ticks read *40h* as Trends' do, and a point's tooltip ends *Tach 40.09 h*; Trends' axis carries no name and its tooltip says *engine hrs*. No flight on the reference workspace or the G3X contract set lacks the figure, so none is unplaced. |
+| Q18 | **Where a CAS alert sits (v0.24).** Limits carry WARNING or CAUTION. A CAS event's badge is the rule set's display label, not a severity (Spec 03 §5.4). | **Resolved (owner, 2026-11-30):** by the alert's CAS class from the engine's alert table, as the cockpit annunciates it (§12.5.3). EIS holds three values for `ENGINE ECU` today: WARNING in the alert table, `watch` as the event's display label, CAUTION as a filter target. Phase 10 reports the table and this mismatch; the owner checks the table against the AXIS annunciations. The Flight view's badge is not changed in this phase. **Reported (v0.26):** see Phase 10 notes, *Report Q18*. |
+| Q19 | **Dense rules (v0.24).** Phase 9's report 32 counted 439 `normal_range` events of `fuel_press_max` on the 126 logs, 110 of `rpm_takeoff_max` and 57 of `rpm_idle_min`. | Leaning: plot every occurrence as decided, with the Trends panels' zoom. Phase 10 reports the per-rule counts on the reference workspace; if a card is unreadable, the owner decides between a per-flight grouping of points and a density rendering. No aggregation is built before that report. **Reported (v0.26):** see Phase 10 notes, *Report Q19*. |
+| Q20 | **Excluded flights (v0.24).** Do occurrences on flights excluded from baselines appear on the Events page? | Leaning: yes (§12.5.2), drawn as any other point. **As built (v0.26):** yes, drawn and counted as any other; the reference workspace has no excluded flight, so this is checked synthetically (an excluded flight's occurrences and the counts are unchanged). |
 
 ## 16. Implementation plan and status
 
@@ -861,7 +862,99 @@ Built in phases, each shippable on its own.
 | 7 | Topic limit references (v0.13) — **done** in Spec 10 Phase B (commit 2358bf5). Remaining: the Spec 10 D6 limit fixes (§6.8) — D14 `volts_min` gate, D15/D16/D17 allowlist entries, D16 idle-established condition and profile note; acceptance 22–23 — delivered with Spec 10 Phase D | Partly done |
 | 8 | Phase-of-flight exclusion (v0.20): `phases_allowed` in `filter_policy`, false on `rpm_takeoff_max` and `overboost` in all four profiles (§6.3); `phases` on `LimitFilter` with validation (§7.3, §9); whole-event tolerance and `suppressed_by: "phase"` with event phases (§7.5, §11.3); excluded-phase events kept in the monitor's metrics (§8.1); editor chips, fleet-wide preview by phase, filter card and event-row display (§12); acceptance 24–28 | Done (f92c55c); v0.21 reason order pending; engine 0.30.0 |
 | 9 | Normal range and outer bound (v0.22, §6.9): profile fields and loader checks; two event series per limit with `level`; band allowance before merging; `time_beyond_outer_pct` (§5); one insight per level (§10.1); profile changes of §6.9.6 in all three engines; event and help text (§12.1); MCP surfaces (§11.1); Spec 10 D21 and the saturation change; acceptance 29–37, with the reports of 31–33 recorded here | Done, engine 1.2.0 |
-| 10 | Events page (v0.24, §12.5): `list_rule_occurrences` on both hosts and through the MCP server (§11.2); the page with severity groups, frequency order, limit charts with both bounds, CAS strips, *Show filtered*, click-through; the two ways in (§12.5.9); acceptance 38–46, with the per-rule counts of 38, the Q19 report and the Q18 alert-table report recorded in this spec | Proposed |
+| 10 | Events page (v0.24, §12.5): `list_rule_occurrences` on both hosts and through the MCP server (§11.2); the page with severity groups, frequency order, limit charts with both bounds, CAS strips, *Show filtered*, click-through; the two ways in (§12.5.9); acceptance 38–46, with the per-rule counts of 38, the Q19 report and the Q18 alert-table report recorded in this spec | Done, engine 1.2.0 unchanged |
+
+**Phase 10 notes (v0.26).** Engine 1.2.0 unchanged: `list_rule_occurrences` reads the stored
+analyses and the workspace's filters, re-analyses nothing and changes no `analysis_key`; the only stored
+addition is the page setting `events_show_filtered` in the workspace's `settings.json`.
+
+*Acceptance.*
+
+| # | Status | Where |
+|---|---|---|
+| 38 | Pass | Reference workspace (a copy, 63 flights) and the G3X contract set (53 flights): every rule's occurrence, flight and suppressed counts equal the Flight view's rows (`tests/contract/test_rule_occurrences_real.py`, synthetic three ways in `tests/unit/test_rule_occurrences.py`). Counts below. |
+| 39 | Pass | KACV: 10 `normal_range` occurrences of `fuel_press_max` between 38.23 h and 40.09 h, each at its own peak; the 50.4 psi one between the 46 and 51 psi lines; none on a `limit`-level card (there is none for `fuel_press_max`). Contract test and on the page. |
+| 40 | Pass | `fuel_press_max` draws *OM normal max 46 psi* and *OM outer figure 51 psi*; every other card one figure (vitest, page). |
+| 41 | Pass | Reference workspace: WARNING (`rpm_takeoff_max` 106, ENGINE ECU 1, overboost 1), CAUTION (`rpm_idle_min` 47, `volts_min` 2), `info` (`fuel_press_max` 385). ENGINE ECU (last 2026-05-20) stands before overboost (last 2026-04-23) on the tie; synthetic tie test both ways. |
+| 42 | Pass | Synthetic: a limit with no occurrence has no card; an empty workspace shows the §12.5.8 sentence. |
+| 43 | Pass | Reference workspace: 97 of `rpm_takeoff_max`'s and 46 of `rpm_idle_min`'s occurrences are hollow, with the band edges at 5830 and 1700 rpm; with *Show filtered* off they and the edges are gone, the order is unchanged, and the setting survives a reload. No rule there is wholly suppressed (`rpm_idle_min` keeps one breach), so the §12.5.5 line is checked synthetically. |
+| 44 | Pass | Three rules on the page in headless Chrome — ENGINE ECU (a tick), `volts_min` and `fuel_press_max` (points): each opens its flight with the event's row marked and the chart zoomed to the row's own evidence window (see *As built*), the limit's channel shown. |
+| 45 | Pass | One classified alert, ENGINE ECU: 1 tick on the reference workspace and on the contract set, equal to 38's count. |
+| 46 | Pass | No "exceed" on a `normal_range` card, its tooltips or its lines (vitest); `list_rule_occurrences` identical in process, over HTTP and under Pyodide (operations tests), through the MCP server (`events_list` parity, `tests/unit/test_mcp.py`), and from both hosts on the real logs (`spike/browser-host/run_parity.py` now compares it: 126 logs, 63 of 63 analyses and the 6 rules identical). |
+
+*Report 38 — occurrences per rule* (occurrences, flights, suppressed). Reference workspace, 63 flights,
+with its two filters (`rpm_takeoff_max` +30 rpm, `rpm_idle_min` −100 rpm): `rpm_takeoff_max` 106, 58, 97;
+ENGINE ECU 1, 1, 0; overboost 1, 1, 0; `rpm_idle_min` 47, 28, 46; `volts_min` 2, 2, 0;
+`fuel_press_max` `normal_range` 385, 63, 0. G3X contract set, 53 flights, filters of the same shape:
+91, 50, 85; 1, 1, 0; 1, 1, 0; 43, 24, 42; 1, 1, 0; 320, 53, 0. Every Flight view count is equal.
+
+*Report Q18 — the CAS alert table.* `cas.ALERT_SEVERITY`, as it stands: WARNING — ENGINE ECU, OIL PRESS,
+ALT FAIL, EARTH X FAIL; CAUTION — FUEL PRESS, CHECK FUEL, FPCM FAULT, EFIS ON BKUP, NAV ON BKUP, ARM BKUP,
+RAGL FAIL, CO PPM; ADVISORY — TRAFFIC FAIL, SET BARO; an alert not in the table is ADVISORY. Only
+ENGINE ECU is classified (`CLASSIFIED_CAS_IDS`). Where EIS holds a different class or severity for
+ENGINE ECU: (1) the table, WARNING — also copied onto each raw `cas_events` record's `severity`; (2) the
+event's display label, `watch` (`insight_rules.json` `limit_exceedances.cas.severity`), and `info` when a
+filter suppresses it; (3) the filter target's pseudo catalogue entry, CAUTION (`filters.cas_pseudo_limit`),
+whose policy is duration-only with no note required. No other place holds one. The Events page groups by
+(1); nothing was changed.
+
+*Report Q19 — points per card on the reference workspace.* `fuel_press_max` `normal_range` 385 points on
+63 flights (up to 18 on one flight); `rpm_takeoff_max` 106 on 58 (up to 8); `rpm_idle_min` 47 on 28 (up
+to 5); `volts_min` 2; overboost 1; ENGINE ECU 1 tick. At the default zoom (the whole history, ~100 h across
+a 1,000 px card) a point is about 7 px: counting points of the same reading within 0.8 h of another,
+75 of the 385 `fuel_press_max` points and 36 of the 106 `rpm_takeoff_max` points lie on top of another
+(rpm is logged in 10 rpm steps, so `rpm_takeoff_max` sits on seven rows, 5810–5900); `rpm_idle_min` has 1.
+The fuel card reads as a band of readings between the two lines, every point visible but not countable
+by eye where a flight has many; the takeoff card's rows hide how many occurrences one flight had. Zoom
+(wheel or pinch, as on Trends) separates both. No aggregation built; the owner decides.
+
+*As built.*
+
+- *Rules and order.* A rule's id is `<limit_id>/<level>` or `cas:<cas_id>`. The engine returns the rules
+  in page order: group (WARNING, CAUTION, ADVISORY, `info`), occurrence count, most recent occurrence, id.
+- *Tach time.* An occurrence's x is `engine_hours_start + (engine_hours_end − engine_hours_start) ×
+  elapsed_s / duration`, the duration being the flight's `duration_min` (its phases' end without it),
+  clamped to the flight. Every card shares one Tach-time extent, so the cards line up.
+- *The engine's suppression.* `classify_flight_events`, factored out of `evaluate_insights` unchanged, gives
+  both the Flight view and this page each event's filter state. The fleet is read only when a z filter
+  needs its frozen baseline for the band edge.
+- *Operation.* `list_rule_occurrences(flight_analyses, filters, engine_config, rule?, fleet?, idents?,
+  names?)`; the host supplies the flights' identification and names, for a point's local time and label
+  (a flight without an identification shows its UTC start, marked UTC). `rule` takes a rule id, a limit id
+  (both levels) or an alert name. Result: `{flights_total, rules, flights}`.
+- *MCP.* `events_list` (§11.2, Spec 16 §4.2): without `rule`, the rules without their occurrences, paged;
+  with `rule`, each matching rule with an `occurrences_page` (50 per page) and the flights on that page.
+
+*Decisions the build took, for the owner.*
+
+1. **Header token.** A limit card shows the Flight view's unfiltered token for its level — LIMIT, or INFO
+   with *normal range*. A CAS card shows *CAS alert · WARNING* (its class), not the Flight view's `watch`
+   label (Q18).
+2. **Filter in the header.** A card with a filter adds *· your filter: up to +30 rpm (97 within it)*.
+3. **Lines.** Normal bound solid, outer bound dotted, both in the limit colour; the band edge dashed in the
+   watch colour. Labels: *OM max 300 s* / *OM min 1800 rpm* for a limit with one figure, *OM normal max 46
+   psi* and *OM outer figure 51 psi* for one with two, *your filter 5830 rpm*.
+4. **Points.** Limit-level points in the chart data colour, `normal_range` points in the `info` colour;
+   hollow points are rings of the same colour. Every point and tick has an invisible 24 px tap target
+   that carries its tooltip and its click.
+5. **Tooltip.** Local date and time · the flight's name, else its route, else its airport; phases (up to
+   three in order, else each once), duration, peak; *within your filter (magnitude)* when hidden; the Tach
+   time. CAS: class and phase, duration, and the lane-check reason, worded as the Trends CAS panel words them.
+6. **Click-through.** `/flights/<id>?event=<event_id>`; the Flight view opens that row as its own *Chart*
+   action does: the row's evidence window (the occurrence with 15 s or half its duration either side), its
+   channel, the worst-moment marker, the row marked. Not the bare start–end, so a 2 s occurrence is not
+   zoomed to 2 s.
+7. **Help.** The limit's help sentence under the chart. For every limit with an outer bound the sentence
+   already carries the `outer_note`, so the qualifier line is shown only where it doesn't.
+8. ***Show filtered*.** A checkbox at the page's top right, shown whenever there is a card, with *(no filter
+   hides any)* when none does; stored as `events_show_filtered` in the workspace's settings.
+9. **Ways in.** *All occurrences →* sits after the row's other actions and opens the page at that row's
+   rule; *Every occurrence →* sits in a Trends event panel's header and opens at the limit (both its cards)
+   or the alert. The page scrolls to the first matching card and outlines the matching cards.
+10. **Other states.** No workspace: one line, as Journal's; host unreachable: one line, no sample data.
+11. **Page sentence.** Under the title: *Every occurrence of each limit and alert across your flights, at
+    the reading against the OM figure. Trends shows what is changing; this page only shows where each one
+    happened.*
 
 **Phase 9 notes (v0.23).** Engine 1.2.0: every stored flight's analysis differs, so Sync re-analyses.
 
