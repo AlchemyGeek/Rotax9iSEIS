@@ -15,7 +15,7 @@ flights whose stored result predates the running engine. Web-only changes don't 
 
 ---
 
-## 1.2.2 — unreleased
+## 1.2.2 — November 30, 2026
 
 **Maintenance and equipment records are documents too** (Spec 16 v1.15–v1.17, D20). Claude can now
 read the aircraft's records in an investigation — a maintenance log, an equipment list, anything the
