@@ -15,7 +15,7 @@ flights whose stored result predates the running engine. Web-only changes don't 
 
 ---
 
-## 1.2.1 — unreleased
+## 1.2.1 — November 30, 2026
 
 **The Events page: every occurrence of a limit or alert, across your flights** (Spec 09 v0.24–v0.26
 §12.5, Phase 10; Spec 03 v0.42–v0.44 §5.11), and four fixes to things pilots found confusing in
