@@ -315,8 +315,15 @@ def test_jsonrpc_methods(ws):
     bare = server.handle({"jsonrpc": "2.0", "id": 13, "method": "prompts/get", "params": {"name": "investigate"}})
     text = bare["result"]["messages"][0]["content"]["text"]                 # no question: guide, then ask
     assert "If the question above is empty" in text and "ask me what to investigate" in text and "{{" not in text
-    missing = server.handle({"jsonrpc": "2.0", "id": 14, "method": "prompts/get", "params": {"name": "inbox-item"}})
-    assert missing["error"]["code"] == -32602
+    # Spec 16 v1.13: the inbox prompt takes the item's title, or nothing — never an id the page doesn't show.
+    inbox_p = next(p for p in prompts if p["name"] == "inbox-item")
+    assert inbox_p["arguments"] == [{"name": "item", "description": inbox_p["arguments"][0]["description"], "required": False}]
+    bare_inbox = server.handle({"jsonrpc": "2.0", "id": 14, "method": "prompts/get", "params": {"name": "inbox-item"}})
+    text = bare_inbox["result"]["messages"][0]["content"]["text"]
+    assert "If the item above is empty" in text and "Never ask me for an id" in text and "{{" not in text
+    named = server.handle({"jsonrpc": "2.0", "id": 15, "method": "prompts/get",
+                           "params": {"name": "inbox-item", "arguments": {"item": "Takeoff RPM hunting"}}})
+    assert "inbox for me: Takeoff RPM hunting" in named["result"]["messages"][0]["content"]["text"]
     newer = server.handle({"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {"protocolVersion": "2099-01-01"}})
     assert newer["result"]["protocolVersion"] == M.LATEST
     assert server.handle({"jsonrpc": "2.0", "id": 3, "method": "server/discover"})["error"]["code"] == -32601

@@ -61,15 +61,21 @@ Investigate one candidate the EIS detectors raised and resolve it.
 
 | Asks for | |
 |---|---|
-| `candidate_id` | required — The inbox candidate's id (inbox_list shows them) |
+| `item` | The item's title as the Research inbox shows it (or a few words from it); leave empty to choose from the inbox |
 
 ??? note "The prompt"
 
-    Look at inbox candidate {{candidate_id}} for me.
+    Look at this item in my EIS inbox for me: {{item}}
+
+    If the item above is empty, call `guide`, then list the open inbox candidates with `inbox_list` — one line each:
+    its `preset_name` (the title the Research page shows), its kind and how many flights it fired on, never the ids —
+    and ask me which to look at. Otherwise find it in `inbox_list` by its `preset_name` or the words I gave (each
+    candidate's `id` is in the result); if more than one fits, show me those lines and ask. Never ask me for an id:
+    the Research page doesn't show one.
 
     1. Call `guide` first and follow its method.
-    2. Read the candidate with `inbox_list`: its preset, measurement, the slices involved and the evidence.
-    3. Start a notebook with `study_create`, passing `inbox_candidate: "{{candidate_id}}"`, and write the plan
+    2. Read the candidate in `inbox_list`: its preset, measurement, the slices involved and the evidence.
+    3. Start a notebook with `study_create`, passing the candidate's `id` as `inbox_candidate`, and write the plan
        under *How this was done*.
     4. Look at one of its slices in one flight (a log view), then measure across the flights what the candidate
        raised (the same preset, the same measurement — the guide's table names its instrument) and check the

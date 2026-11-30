@@ -18,7 +18,7 @@ Or start from the inbox, below the notebooks on the Research page: a pattern EIS
 
 In Claude Desktop, open a new chat. Either type the question, or pick **Investigate** from the chat's **+** menu and give it the question — the prompt puts the EIS method in front of Claude: one flight first, then all of them; the manuals; a hypothesis with the alternatives ruled out; what it means and what to do.
 
-For an inbox candidate, pick **Look at this inbox item** and give it the candidate's id (Claude can list them: *what's in my EIS inbox?*).
+For an inbox candidate, pick **Look at this inbox item** and give it the item's title as the Research inbox shows it — or leave it empty, and Claude lists the open items and asks which.
 
 ## 3. Watch it work — and steer
 
