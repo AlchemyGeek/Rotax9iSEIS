@@ -1839,6 +1839,40 @@ def _events_by_limit(exceedances: list[dict]) -> dict[str, list[dict]]:
     return out
 
 
+def classify_flight_events(flight_analysis: "FlightAnalysis", fleet_analysis, filters: Optional[list] = None) -> dict:
+    """Spec 09 §7: one flight's events grouped by target, and which filter
+    condition (if any) suppresses each. Shared by evaluate_insights and
+    list_rule_occurrences (Spec 09 v0.24 §11.2), so the Events page and the
+    Flight view agree on every event's state.
+
+    Returns limits_by_id (the flight's catalogue plus CAS targets — empty
+    of limits for a pre-Spec-09 analysis), events_by_limit (each limit
+    event carrying the phases its rows lie in, §11.3 v0.20; CAS events keep
+    their classifier phase), valid_filters, suppressed_by (event_id ->
+    "phase" | "magnitude" | "duration" | None), frozen_by_limit (z filters'
+    frozen baselines) and the filters' diagnostics."""
+    limits_by_id = _filters.with_cas_targets({lim["id"]: lim for lim in flight_analysis.limits})
+    events_by_limit = _events_by_limit([
+        e if e.get("source") == "cas" else {**e, "phases": _filters.event_phases(e, flight_analysis.phases)}
+        for e in flight_analysis.exceedances
+    ])
+    valid_filters, diagnostics = _filters.active_filters(filters or [], limits_by_id, fleet_analysis)
+    suppressed_by: dict[str, Optional[str]] = {}
+    frozen_by_limit: dict[str, dict] = {}
+    for lid, flt in valid_filters.items():
+        lim = limits_by_id[lid]
+        z_ref = None
+        if (flt.get("magnitude") or {}).get("mode") == "z":
+            frozen = _filters.frozen_baseline(fleet_analysis, _filters._magnitude_metric(lim),
+                                              (flt.get("reference") or {}).get("flight_ids", []))
+            frozen_by_limit[lid] = frozen
+            z_ref, _ = _filters.comparison_set(frozen, _filters.flight_band(flight_analysis, lim))
+        for e in events_by_limit.get(lid, []):
+            suppressed_by[_event_id(e)] = _filters.classify_event(e, flt, lim, z_ref)
+    return {"limits_by_id": limits_by_id, "events_by_limit": events_by_limit, "valid_filters": valid_filters,
+            "suppressed_by": suppressed_by, "frozen_by_limit": frozen_by_limit, "diagnostics": diagnostics}
+
+
 def _cas_event_window(e: dict) -> dict:
     """series_window evidence for a CAS event — rpm and oil pressure, the
     pair a CAN dropout or an engine cut shows up in."""
@@ -2136,32 +2170,10 @@ def evaluate_insights(
     # Spec 09: limits resolve through the catalogue the flight was checked
     # against. Empty for a pre-Spec-09 analysis — topics then fall back to
     # the legacy numeric thresholds until the flight is re-analysed.
-    limits_by_id = _filters.with_cas_targets({lim["id"]: lim for lim in flight_analysis.limits})
-    # Spec 09 §11.3 (v0.20): each limit event carries the phases its rows
-    # lie in — from the flight's own phase segments, so it applies to
-    # analyses stored before v0.20 too. CAS events keep their classifier phase.
-    events_by_limit = _events_by_limit([
-        e if e.get("source") == "cas" else {**e, "phases": _filters.event_phases(e, flight_analysis.phases)}
-        for e in flight_analysis.exceedances
-    ])
-
-    # Spec 09 §7: classify each filtered limit's events. `unsuppressed`
-    # (breaches, or every event on an unfiltered limit) is what topic
-    # thresholds react to (§10.2).
-    valid_filters, filter_diagnostics = _filters.active_filters(filters or [], limits_by_id, fleet_analysis)
-    limit_diagnostics.extend(filter_diagnostics)
-    suppressed_by: dict[str, Optional[str]] = {}   # event_id -> "phase" | "duration" | "magnitude" | None
-    frozen_by_limit: dict[str, dict] = {}
-    for lid, flt in valid_filters.items():
-        lim = limits_by_id[lid]
-        z_ref = None
-        if (flt.get("magnitude") or {}).get("mode") == "z":
-            frozen = _filters.frozen_baseline(fleet_analysis, _filters._magnitude_metric(lim),
-                                              (flt.get("reference") or {}).get("flight_ids", []))
-            frozen_by_limit[lid] = frozen
-            z_ref, _ = _filters.comparison_set(frozen, _filters.flight_band(flight_analysis, lim))
-        for e in events_by_limit.get(lid, []):
-            suppressed_by[_event_id(e)] = _filters.classify_event(e, flt, lim, z_ref)
+    cls = classify_flight_events(flight_analysis, fleet_analysis, filters)
+    limits_by_id, events_by_limit = cls["limits_by_id"], cls["events_by_limit"]
+    valid_filters, suppressed_by, frozen_by_limit = cls["valid_filters"], cls["suppressed_by"], cls["frozen_by_limit"]
+    limit_diagnostics.extend(cls["diagnostics"])
     unsuppressed_by_limit = {
         lid: [e for e in evs if suppressed_by.get(_event_id(e)) is None]
         for lid, evs in events_by_limit.items()

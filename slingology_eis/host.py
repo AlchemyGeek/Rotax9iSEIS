@@ -1713,6 +1713,32 @@ def op_filter_health(params: dict, ctx: dict) -> Any:
             "attention_count": sum(1 for h in health if h["status"] in ("breached", "drifting"))}
 
 
+def op_list_rule_occurrences(params: dict, ctx: dict) -> Any:
+    """Spec 09 v0.24 §11.2 / §12.5: every occurrence of each rule (a limit
+    at one level, or a classified CAS alert) across the workspace's
+    flights, excluded ones included — read from the stored analyses and
+    the workspace's filters; nothing is re-analysed. `rule` narrows it to
+    one rule id, a limit id (both levels) or a CAS alert name."""
+    from . import flight_ident as fi
+    from .occurrences import list_rule_occurrences
+    _require_active(ctx)
+    wd = ctx["workspace_dir"]
+    engine_cfg, _ = _current_engine(ctx)
+    fas = _load_workspace_flights(wd)
+    filters = _workspace_filters(ctx)
+    # A z filter's band edge needs its frozen baseline; the fleet is read
+    # (or built) only then.
+    needs_fleet = any((f.get("magnitude") or {}).get("mode") == "z" for f in filters)
+    fleet = _get_or_build_fleet(wd) if needs_fleet else None
+    idents = {}
+    for fa in fas:
+        i = fi.current(wd, fa)
+        if i is not None:
+            idents[fa.flight_id] = i
+    return list_rule_occurrences(fas, filters, engine_cfg, rule=params.get("rule"), fleet=fleet,
+                                 idents=idents, names=fi.load_names(wd))
+
+
 def op_review_filter(params: dict, ctx: dict) -> Any:
     hours = _latest_engine_hours(_load_workspace_flights(ctx["workspace_dir"]))
     flt = ws.review_filter(ctx["workspace_dir"], params["id"], hours)
@@ -3277,6 +3303,7 @@ _OPS: dict[str, Callable[[dict, dict], Any]] = {
     "save_filter": op_save_filter,
     "delete_filter": op_delete_filter,
     "filter_health": op_filter_health,
+    "list_rule_occurrences": op_list_rule_occurrences,
     "review_filter": op_review_filter,
     "rebaseline_filter": op_rebaseline_filter,
     "copy_filters": op_copy_filters,
