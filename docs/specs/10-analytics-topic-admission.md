@@ -1,7 +1,7 @@
 # Spec 10 — Analytics Topic Admission & Register
 
 **Project:** SlingologyEIS
-**Status:** Draft v0.15 — for review. Decisions D1–D21 in §6.3, all closed (D7 revised in v0.7; D18 added in v0.10; D19 in v0.12; D15 revised by D21 in v0.15). Implemented: Phases A–D; Phase E (topic help) in progress.
+**Status:** Draft v0.16 — for review. Decisions D1–D21 in §6.3, all closed (D7 revised in v0.7; D18 added in v0.10; D19 in v0.12; D15 revised by D21 in v0.15). Implemented: Phases A–D; Phase E (topic help) in progress.
 **Suggested repo path:** `docs/specs/10-analytics-topic-admission.md`
 **Builds on:** Spec 01 (§8.5 TopicResult/Insight, §9 extension model), Spec 03 (principle 6: the Explore → operational path), Spec 08 (cylinder balance — the first topic spec, §9), Spec 09 (filters on topic threshold insights), research paper Edition 0.3
 **Baseline reviewed:** branch `webui` at commit `fee6577` (2026-10-01), engine 0.21.0; `insight_rules.json` v1.3; `engines/916iS.json`
@@ -26,6 +26,7 @@
 | 0.13 | D18/D19 evidence from the first run with CAS events on the full set (430c1a8): three `GROUND` events, all `rpm_below_band` — the KBVS 2026-10-05 pair (7 s, 8 s, ~2,550 rpm) and 2026-05-20 18:09:49 (11 s, 3,402 rpm), the last one on a real flight and previously inside the old 3,000–5,000 band; one `watch` insight on that flight; Trends ENGINE ECU panel reads *rare*. 0 `IN_FLIGHT`. |
 | 0.14 | **D20 — Flight facts** (Flight view review, 2026-10-13; Spec 03 v0.16). New §4.3: the Flight view header carries a *Flight facts* row for per-flight figures a pilot records rather than judges. Admission rule: (a) a fact about this flight a pilot would write in a logbook or fuel log, and (b) this spec has said it is not a topic. Never a limit, baseline, severity or insight; anything that could want a threshold or a trend fails and must come through §8 instead. Current list: fuel burned, cruise nm/gal, cruise fuel flow (§4.2), lane-check result (D19). The Flight view's other four decisions (editor panel, Events section, card roster, Log preview) do not touch the topic set and are recorded in Spec 03/14. |
 | 0.15 | **D21 — normal range and outer bound** (Spec 09 v0.22 §6.9, Phase 9; 2026-11-28). Revises D15: `fuel_press_max`'s steady offset lies inside the OM's 46–51 psi band and is now reported as a `normal_range` event at `info`, never as an exceedance, so the cause-3a allowlist entry is retired; its mechanic note moves to the limit's help text. Acceptance 9 counts only `limit`-level events (beyond the outer bound) for a limit with an outer bound; acceptance 10 lets a `normal_range` event lie within WARMUP (the OM's outer oil-pressure figure is for cold start and warming up) but not wholly within engine start or shutdown. §4.1 unchanged: `limit_exceedances` owns both levels, one insight per limit per level (Spec 09 §10.1). |
+| 0.16 | **Events page** (Spec 09 v0.24 §12.5; 2026-11-30; proposed). §4.1 notes that the Events page is a cross-flight view of the events this section assigns to their owner: it creates no event and no insight. Checked against D19: ownership is untouched and the Engine ECU view is not restored. |
 
 ---
 
@@ -96,6 +97,8 @@ A number that informs flight planning but says nothing about the engine (range, 
 ### 4.1 Ownership of events (Q1(a), decided v0.2; generalised to CAS events in v0.12, D19)
 
 Every **event** — an OM-limit exceedance (`source: limit`) or a classified CAS alert occurrence (`source: cas`, Spec 01 §8.6; today the `GROUND`/`IN_FLIGHT` classes of ENGINE ECU) — is reported **once**, by `limit_exceedances` — one insight per target per flight, carrying its events (Spec 09 §10.1). It owns the event's severity label, evidence, filter (Spec 09) and annotations. The card's display name may say "Limits & alerts"; the topic id does not change.
+
+The Events page (v0.16, Spec 09 §12.5) is a cross-flight view of these same events — one card per target and level, every occurrence plotted. It creates no event and no insight, so the reported-once rule is unaffected.
 
 A topic that references a limit (through a threshold trigger's `limit_ref` — today `oil_temp_peak` and `coolant_temp_peak`) **does not emit an insight for it**. Instead:
 
