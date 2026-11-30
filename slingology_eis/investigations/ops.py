@@ -767,7 +767,8 @@ def _documents_dirs(ctx: dict) -> list[str]:
 def op_documents_list(params: dict, ctx: dict) -> Any:
     """D11: the documents in the aircraft's documents_dirs, read in place
     (PDF, Markdown, text; subfolders), with page counts from the index
-    cache. No folder set: an empty list and the setting to use."""
+    cache; a CSV or XLSX file one entry per sheet with its columns, row
+    count and first rows (D20). No folder set: an empty list and the setting to use."""
     H._require_active(ctx)
     try:
         out = DOC.list_documents(_documents_dirs(ctx), _root(ctx))
@@ -783,11 +784,13 @@ def op_documents_list(params: dict, ctx: dict) -> Any:
 def op_document_read(params: dict, ctx: dict) -> Any:
     """A document a page at a time (≤ 3 pages, 12 000 characters), or the
     pages where a phrase occurs (`find`: case-insensitive, diacritics
-    folded): never whole."""
+    folded): never whole. A spreadsheet (D20): one sheet (`sheet`, for a
+    workbook), up to 50 rows and 12 000 characters a page below its
+    columns, as found; no `find`."""
     H._require_active(ctx)
     try:
         return DOC.read_document(_documents_dirs(ctx), _root(ctx), params.get("name"), page=params.get("page", 1),
-                                 pages=params.get("pages", 1), find=params.get("find"))
+                                 pages=params.get("pages", 1), find=params.get("find"), sheet=params.get("sheet"))
     except DOC.DocumentError as e:
         raise _err(e)
 

@@ -189,7 +189,7 @@ def build(wheel: Path, out: Path, arch: str, cache: Path) -> Path:
             shutil.rmtree(d, ignore_errors=True)
         _resolve_symlinks(stage / "python")
         # The bundled engine must import and carry the UI.
-        subprocess.run([str(py), "-I", "-c", "import slingology_eis.investigations.extension, scipy, matplotlib, pypdf;"
+        subprocess.run([str(py), "-I", "-c", "import slingology_eis.investigations.extension, scipy, matplotlib, pypdf, openpyxl;"
                         "from slingology_eis.resources import web_dist; assert web_dist(), 'no UI in the wheel'"],
                        check=True)
         shutil.copy2(ROOT / "web" / "public" / "favicon-512.png", stage / "icon.png")

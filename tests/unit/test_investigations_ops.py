@@ -772,3 +772,114 @@ def test_spec14_6_1_the_summarys_first_sentence():
     assert f("RPM swings 180 rpm.\n\nWhat it means.") == "RPM swings 180 rpm."
     assert f("Peaks e.g. at 5,820 rpm stay brief. More.") == "Peaks e.g. at 5,820 rpm stay brief."
     assert f("## Found: yes. Then") == "Found: yes." and f("No full stop") == "No full stop" and f(None) == ""
+
+
+def _records_folder(folder):
+    """Made-up records (D20): a CSV log and a three-sheet workbook — a dated
+    log with a blank and a repeated header, a sheet with no header row,
+    an empty sheet. Nothing real."""
+    import datetime as dt
+    import openpyxl
+    folder.mkdir(parents=True, exist_ok=True)
+    lines = ["Date;Hobbs;Work done"] + [f"2026-0{1 + i % 9}-1{i % 10};{100 + i}.5;Oil change {i}" for i in range(60)]
+    (folder / "oil-log.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    wb = openpyxl.Workbook()
+    log = wb.active
+    log.title = "Log"
+    log.append(["Date", "Tach", "", "Tach", "Signed"])
+    for i in range(120):
+        log.append([dt.datetime(2026, 1, 1) + dt.timedelta(days=i), 10.0 + i, None, 12 if i % 2 else 12.25, i % 3 == 0])
+    eq = wb.create_sheet("Equipment")
+    eq.append(["Prop governor", "P-875-12", 2])
+    eq.append(["Fuel pump", "FP-1", 1])
+    wb.create_sheet("Empty")
+    wb.save(folder / "mx.xlsx")
+
+
+def test_records_are_documents_too(registry_server, tmp_path):
+    """Spec 16 D20: a CSV or XLSX file in documents_dirs lists one entry per
+    sheet — columns as found, row count, first rows — and reads 50 rows a
+    page below its columns, cells as found; no find; nothing interpreted."""
+    h = registry_server
+    _ok(rpc(h, "create_workspace", {"name": "R", "engine_model": "916iS"}))
+    folder = tmp_path / "Records"
+    _records_folder(folder)
+    (folder / "om.md").write_text("# Engine\n\nFive minutes.\n")
+    _ok(rpc(h, "aircraft_set", {"aircraft": {"documents_dirs": [str(folder)]}}))
+    listing = _ok(rpc(h, "documents_list", {}))["documents"]
+    csv = next(d for d in listing if d["name"] == "oil-log.csv")
+    assert (csv["kind"], csv["columns"], csv["row_count"], csv["pages"]) == ("csv", ["Date", "Hobbs", "Work done"], 60, 2)
+    assert csv["sample_rows"] == [["2026-01-10", "100.5", "Oil change 0"], ["2026-02-11", "101.5", "Oil change 1"],
+                                  ["2026-03-12", "102.5", "Oil change 2"]]
+    assert "sheet" not in csv and "first_line" not in csv
+    book = [d for d in listing if d["name"] == "mx.xlsx"]
+    if book and "sheet" not in book[0]:                    # no openpyxl in this host (Pyodide): listed, not read
+        assert book[0]["pages"] is None and "openpyxl" in book[0]["note"]
+    else:
+        assert [d["sheet"] for d in book] == ["Log", "Equipment", "Empty"]
+        log, eq, empty = book
+        # Blank and repeated headers kept as found; no column named or typed.
+        assert log["columns"] == ["Date", "Tach", "", "Tach", "Signed"] and log["row_count"] == 120 and log["pages"] == 3
+        assert log["sample_rows"][0] == ["2026-01-01", "10", "", "12.25", "TRUE"]
+        assert log["sample_rows"][1] == ["2026-01-02", "11", "", "12", "FALSE"]
+        # No header row: the first row is still reported as the columns, as found.
+        assert eq["columns"] == ["Prop governor", "P-875-12", "2"] and eq["row_count"] == 1
+        assert (empty["columns"], empty["row_count"], empty["sample_rows"], empty["pages"]) == ([], 0, [], 1)
+        # A page of rows, the sheet rows it holds, the next page.
+        p = _ok(rpc(h, "document_read", {"name": "mx.xlsx", "sheet": "Log", "page": 2}))
+        assert (p["sheet"], p["columns"], p["row_count"], p["page_count"]) == ("Log", log["columns"], 120, 3)
+        pg = p["pages"][0]
+        assert (pg["page"], pg["first_row"], pg["last_row"], len(pg["rows"])) == (2, 52, 101, 50)
+        assert pg["rows"][0][:2] == ["2026-02-20", "60"] and p["next_page"] == 3
+        two = _ok(rpc(h, "document_read", {"name": "mx.xlsx", "sheet": "log", "page": 2, "pages": 3}))
+        assert [x["page"] for x in two["pages"]] == [2, 3] and two["pages"][1]["last_row"] == 121
+        assert two["next_page"] is None and not two["truncated"]
+        # A workbook of several sheets needs one named; a wrong one lists them.
+        need = rpc(h, "document_read", {"name": "mx.xlsx"})
+        assert not need["ok"] and "'Log', 'Equipment', 'Empty'" in need["error"]["message"]
+        assert rpc(h, "document_read", {"name": "mx.xlsx", "sheet": "Fuel"})["error"]["code"] == "NOT_FOUND"
+    whole = _ok(rpc(h, "document_read", {"name": "oil-log.csv", "page": 2}))
+    assert whole["pages"][0]["first_row"] == 52 and whole["pages"][0]["rows"][-1] == ["2026-06-19", "159.5", "Oil change 59"]
+    assert not rpc(h, "document_read", {"name": "oil-log.csv", "find": "oil"})["ok"]
+    assert not rpc(h, "document_read", {"name": "oil-log.csv", "sheet": "x"})["ok"]
+    assert not rpc(h, "document_read", {"name": "om.md", "sheet": "x"})["ok"]
+    assert _ok(rpc(h, "document_read", {"name": "om.md"}))["pages"][0]["text"].startswith("# Engine")
+
+
+def test_a_wide_sheet_pages_by_characters(tmp_path):
+    """Spec 16 RC7 (owner, v1.17): a page with its columns never passes the
+    12,000-character budget — a wide sheet gets fewer than 50 rows a page;
+    a row wider than a page on its own is alone, its cells cut and marked;
+    every row is on exactly one page."""
+    import openpyxl
+    from slingology_eis.investigations import documents as D
+    wb = openpyxl.Workbook()
+    wide = wb.active
+    wide.title = "Wide"
+    wide.append(["Note", "N"])
+    for i in range(160):
+        wide.append(["x" * 900, i])
+    huge = wb.create_sheet("Huge")
+    huge.append(["c"] * 10)
+    huge.append(["y" * 1990] * 10)        # 10 cells under the 2,000-character cell cap, ~20,000 in all
+    huge.append(["z"] * 10)
+    wb.save(tmp_path / "wide.xlsx")
+    dirs, root = [str(tmp_path)], tmp_path / "root"
+
+    def size(x):
+        return D._row_chars(x["columns"]) + sum(D._row_chars(r) for p in x["pages"] for r in p["rows"])
+
+    seen = []
+    first = D.read_document(dirs, root, "wide.xlsx", sheet="Wide")
+    for n in range(1, first["page_count"] + 1):
+        x = D.read_document(dirs, root, "wide.xlsx", sheet="Wide", page=n, pages=3)
+        assert size(x) <= D.MAX_CHARS_PER_READ
+        pg = x["pages"][0]
+        assert len(pg["rows"]) == pg["last_row"] - pg["first_row"] + 1 < 50
+        seen.extend(range(pg["first_row"], pg["last_row"] + 1))
+    assert seen == list(range(2, 162))                      # every row once, in order
+    x = D.read_document(dirs, root, "wide.xlsx", sheet="Huge", page=1, pages=3)
+    assert size(x) <= D.MAX_CHARS_PER_READ and x["pages"][0]["cells_cut"]
+    assert [p["page"] for p in x["pages"]] == [1] and x["truncated"] and x["next_page"] == 2
+    assert all(c.endswith("…[cut]") for c in x["pages"][0]["rows"][0])
+    assert D.read_document(dirs, root, "wide.xlsx", sheet="Huge", page=2)["pages"][0]["rows"] == [["z"] * 10]

@@ -575,7 +575,7 @@ def run_documents_list(args: dict, call: Call) -> dict:
 
 def run_document_read(args: dict, call: Call) -> dict:
     p = {"name": args["name"]}
-    for k in ("page", "pages", "find"):
+    for k in ("page", "pages", "find", "sheet"):
         if args.get(k) is not None:
             p[k] = args[k]
     return call("document_read", p)
@@ -913,14 +913,20 @@ TOOLS: list[Tool] = [
     Tool("documents_list", "Documents",
          "The aircraft's documents — the Operators Manual, service bulletins, manuals, notes — read in place from "
          "the folders the owner named (Settings → Aircraft → Documents folders; subfolders included): name, folder, "
-         "kind, pages, first line. With no folder set it says so.",
+         "kind, pages, first line. Records — a CSV or XLSX file, such as a maintenance log or an equipment list — are "
+         "listed one entry per sheet: its columns (the first row, as found), row count and first 3 rows. With no "
+         "folder set it says so.",
          {}, run_documents_list, ops=("documents_list",)),
     Tool("document_read", "Read a document",
          "Pages of one document (at most 3 at a time), or the pages where a phrase occurs (find: case-insensitive, "
          "accents ignored, with snippets). Never a whole manual. Examples: {\"name\": \"Bulletins/APL-SB-23.pdf\", "
-         "\"find\": \"hunting\"}, {\"name\": \"om.md\", \"page\": 5, \"pages\": 2}.",
+         "\"find\": \"hunting\"}, {\"name\": \"om.md\", \"page\": 5, \"pages\": 2}. A sheet: up to 50 rows a page below its "
+         "columns (fewer on a wide sheet: a page stays under 12,000 characters), each row's cells as found, with the "
+         "sheet rows it holds; name a workbook's sheet: "
+         "{\"name\": \"Records/mx.xlsx\", \"sheet\": \"Log\", \"page\": 2}. No find on a sheet. EIS doesn't say which "
+         "column is a date or what a row means — that is yours to read.",
          {"name": _S, "page": {"type": "integer", "minimum": 1}, "pages": {"type": "integer", "minimum": 1, "maximum": 3},
-          "find": _S}, run_document_read, required=("name",), ops=("document_read",)),
+          "find": _S, "sheet": _S}, run_document_read, required=("name",), ops=("document_read",)),
     Tool("events_list", "Events across flights",
          "Every occurrence of one rule across the workspace's flights — the Events page: a rule is a limit at one "
          "level (\"fuel_press_max/normal_range\", \"rpm_idle_min/limit\") or a classified CAS alert "

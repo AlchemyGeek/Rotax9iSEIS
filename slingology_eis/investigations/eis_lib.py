@@ -348,9 +348,9 @@ class EIS:
         return LogView(ref, fig)
 
     # ── documents (D11) ──
-    def document(self, name: str):
+    def document(self, name: str, sheet: str | None = None):
         from pathlib import Path
         from . import documents as D
         D.READ_ONLY = True
-        return D.Document(list(self._req.get("documents_dirs") or []), Path(self._req.get("data_root") or "."), name)
+        return D.Document(list(self._req.get("documents_dirs") or []), Path(self._req.get("data_root") or "."), name, sheet)
 

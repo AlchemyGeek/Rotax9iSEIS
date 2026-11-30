@@ -23,12 +23,14 @@ dev = [
     "jsonschema>=4.0",
     "slingology-eis[investigations]",
 ]
-# Spec 16: the bench's scientific stack (code_run) and the PDF pager
-# (document_read). The engine and the browser runtime need none of it.
+# Spec 16: the bench's scientific stack (code_run), the PDF pager and the
+# XLSX reader (document_read; D20). The engine and the browser runtime need
+# none of it.
 investigations = [
     "scipy>=1.10",
     "matplotlib>=3.7",
     "pypdf>=4",
+    "openpyxl>=3.1",
 ]
 notebooks = [
     "jupytext>=1.14",

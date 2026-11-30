@@ -38,6 +38,8 @@ def ws(isolated_packaged_home):
     docs = isolated_packaged_home.parent / "mcp-docs"
     docs.mkdir(exist_ok=True)
     (docs / "om.md").write_text("# Engine\n\n## Boost\n\nFive minutes.\n")
+    from tests.unit.test_investigations_ops import _records_folder
+    _records_folder(docs)          # D20: a CSV and a three-sheet workbook beside the manual
     _ok(rpc(h, "aircraft_set", {"aircraft": {"documents_dirs": [str(docs)]}}))
     sid = _ok(rpc(h, "study_create", {"name": "S", "question": "Does rpm cycle at full power?"}))["study_id"]
     _ok(rpc(h, "study_cells_append", {"study_id": sid, "cell": {"kind": "markdown", "source": "One flight first."}}))
@@ -97,6 +99,8 @@ def _read_cases(ids, sid):
         ("aircraft_get", {}, None),
         ("documents_list", {}, None),
         ("document_read", {"name": "om.md", "page": 2}, None),
+        ("document_read", {"name": "mx.xlsx", "sheet": "Log", "page": 2, "pages": 2}, None),
+        ("document_read", {"name": "oil-log.csv"}, None),
         ("journal_list", {}, T.shape_journal),
         # Spec 16 v1.12: the Events page's rules, then one rule's occurrences, paged.
         ("events_list", {}, T.shape_events),
@@ -425,3 +429,19 @@ def test_events_list_is_the_events_page_trimmed(isolated_packaged_home):
     assert (pg["total"], pg["offset"], len(pg["occurrences"]), pg["next_offset"]) == (6, 1, 4, 5)
     assert set(got["flights"]) == {o["flight_id"] for o in pg["occurrences"]}
     assert all("local_start" in o and o["tach_h"] is not None for o in pg["occurrences"])
+
+
+def test_bench_reads_a_sheet_as_the_tool_does(ws):
+    """D20: eis.document(name, sheet=…) on the bench gives the rows
+    document_read gives — the same page, the same cells, as found."""
+    pytest.importorskip("openpyxl")
+    server = M.Server()
+    st = _tool(server, "study_create", {"name": "Records", "question": "When was the oil changed?"})[0]["study_id"]
+    src = ("import json\nd = eis.document('mx.xlsx', sheet='Log')\n"
+           "print(json.dumps({'columns': d.columns, 'page2': d.page(2), 'n': len(d.rows())}))")
+    out, _ = _tool(server, "code_run", {"study_id": st, "role": "scratch", "source": src})
+    assert out["status"] == "ok", out
+    bench = json.loads(out["outputs"][0]["text"])
+    tool, _ = _tool(server, "document_read", {"name": "mx.xlsx", "sheet": "Log", "page": 2})
+    assert bench["columns"] == tool["columns"] and bench["page2"] == tool["pages"][0]["rows"]
+    assert bench["n"] == tool["row_count"] == 120

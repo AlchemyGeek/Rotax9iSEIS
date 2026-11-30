@@ -185,7 +185,10 @@ caveats and the per-slice rows. In a notebook each returns a `Result`: `print(r)
   figures (`limit_value`, `outer_value`) and the OM's qualifier (`outer_note`).
 - `documents_list`, `document_read` — the owner's manuals and bulletins, read in place: `{"name":
   "Bulletins/APL-SB-23.pdf", "find": "hunting"}` (case and accents ignored) or `{"name": "om.pdf", "page": 45,
-  "pages": 2}` (at most 3 pages). Notebook: `eis.document("om.pdf").find("boost")`, `.page(45)`.
+  "pages": 2}` (at most 3 pages). Notebook: `eis.document("om.pdf").find("boost")`, `.page(45)`. Records (a CSV or
+  XLSX maintenance log, an equipment list) list one entry per sheet with its columns and first rows; read one with
+  `{"name": "Records/mx.xlsx", "sheet": "Log", "page": 2}` (up to 50 rows a page, fewer on a wide sheet; cells as found) or
+  `eis.document("Records/mx.xlsx", sheet="Log").rows()`. Which column is a date, and what a row means, is yours to read.
 - `trends_summary`, `fleet_metrics` — what Trends shows; `journal_list` — what the owner noted.
 - `events_list` — every occurrence of one rule (a limit at one level, or a CAS alert) across the flights, as
   the Events page shows it: `{"rule": "fuel_press_max/normal_range"}`; without `rule`, the rules that occur.
