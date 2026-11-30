@@ -81,7 +81,8 @@ describe("Log preview", () => {
     expect(ecu.textContent).toContain("in flight (1)");
     expect(ecu.textContent).toMatch(/\d+ brief blips? not counted/);
     expect(screen.queryByText(/Insights/)).toBeNull();
-    expect(screen.queryByText("Events")).toBeNull();
+    // No Events section (the nav's Events link is the page, not a section).
+    expect(screen.queryAllByText("Events").filter((el) => !el.closest("nav"))).toEqual([]);
     expect(screen.queryByText(/Edit rules/)).toBeNull();
   });
 

@@ -79,6 +79,8 @@ def server_side(folder: Path, out: Path) -> tuple[dict, str, float]:
     rows = host.dispatch("list_flights_with_status", {}, ctx)["rows"]
     docs["(analyses)"] = {r["flight_id"]: json.loads(json.dumps(host.dispatch("get_flight", {"flight_id": r["flight_id"]}, ctx)["flight_analysis"], default=str))
                           for r in rows if r["flight_id"]}
+    # Spec 09 v0.24 §11.2: the Events page's operation, same result on both hosts.
+    docs["(occurrences)"] = json.loads(json.dumps(host.dispatch("list_rule_occurrences", {}, ctx), default=str))
     return docs, ws_id, scan_s
 
 
@@ -139,6 +141,7 @@ RUN = """async ({ samplesEveryMs }) => {
   out.export_b64 = btoa(s);
   out.heap_end = await client.engineMemory();
   out.heap_trace = client.heapTrace;
+  out.occurrences = await client.listRuleOccurrences();
   out.analyses = {};
   for (const row of (await client.listFlightsWithStatus()).rows) {
     if (row.flight_id) out.analyses[row.flight_id] = (await client.getFlight(row.flight_id)).flight_analysis;
@@ -197,6 +200,7 @@ def main() -> int:
         b = browser_side(folder, work)
         browser_docs = export_documents(work / "browser-export.zip")
         browser_docs["(analyses)"] = b.pop("analyses")
+        browser_docs["(occurrences)"] = b.pop("occurrences")
         names_s = {server_ws: "WS", str(folder): "FOLDER"}
         names_b = {b["workspace_id"]: "WS", b["folder"]["path"]: "FOLDER"}
         ns, nb = normalise(server_docs, names_s), normalise(browser_docs, names_b)
@@ -209,6 +213,8 @@ def main() -> int:
             "documents_compared": len(ns) - 1, "flight_analyses_compared": len(ns.get("(analyses)", {})),
             "flight_analyses_identical": sum(1 for k, v in ns.get("(analyses)", {}).items() if nb.get("(analyses)", {}).get(k) == v),
             "documents_identical": len(ns) - len(differing), "differing": differing,
+            "occurrence_rules": len(ns.get("(occurrences)", {}).get("rules", [])),
+            "occurrences_identical": ns.get("(occurrences)") == nb.get("(occurrences)"),
             "new_flights": b["new_flights"], "auto_excluded": b["auto_excluded"], "unreadable": b["unreadable"],
             "cold_ready_s": round(b["cold_ready_s"], 2), "warm_ready_s": round(b["warm_ready_s"], 2),
             "browser_scan_s": round(b["scan_ms"] / 1000, 1), "server_scan_s": round(server_scan_s, 1),

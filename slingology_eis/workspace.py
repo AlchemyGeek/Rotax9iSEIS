@@ -443,6 +443,9 @@ class WorkspaceSettings:
     # "quiet" | "normal" | "curious" (Settings → Research). Only the user
     # changes it; the investigator may propose a change in a notebook.
     research_sensitivity: str = "normal"
+    # Spec 09 v0.24 §12.5.5: the Events page's *Show filtered* control,
+    # remembered per workspace; on by default.
+    events_show_filtered: bool = True
 
     def to_dict(self) -> dict:
         d = {
@@ -458,6 +461,8 @@ class WorkspaceSettings:
             d["channel_assignments"] = self.channel_assignments
         if self.research_sensitivity != "normal":
             d["research_sensitivity"] = self.research_sensitivity
+        if not self.events_show_filtered:
+            d["events_show_filtered"] = False
         return d
 
     @classmethod
@@ -470,6 +475,7 @@ class WorkspaceSettings:
             channel_assignments=d.get("channel_assignments") or {},
             research_sensitivity=d.get("research_sensitivity") if d.get("research_sensitivity") in
             ("quiet", "normal", "curious") else "normal",
+            events_show_filtered=d.get("events_show_filtered") is not False,
         )
 
 

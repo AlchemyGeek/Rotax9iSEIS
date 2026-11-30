@@ -8,6 +8,7 @@ import { Flights } from "./views/Flights";
 import { FlightView } from "./views/FlightView";
 import { LogPreview } from "./views/LogPreview";
 import { Trends } from "./views/Trends";
+import { Events } from "./views/Events";
 import { Journal } from "./views/Journal";
 import { Settings } from "./views/Settings";
 import { Research } from "./views/Research";
@@ -60,6 +61,7 @@ function App() {
               read-only Log preview; the old /skipped/ links redirect. */}
           <Route path="/logs/:logKey" element={<LogPreview />} />
           <Route path="/skipped/:logKey" element={<SkippedRedirect />} />
+          <Route path="/events" element={<Events />} />
           <Route path="/trends" element={<Trends />} />
           {/* Spec 14 §4/§9 acceptance 10: Baselines is no longer a
               destination and Baselines.tsx's rule playground is retired

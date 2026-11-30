@@ -227,5 +227,11 @@ def test_list_rule_occurrences_matches_the_flight_view(registry_server):
     band = next(r for r in after["rules"] if r["rule_id"] == "fuel_press_max/normal_range")
     assert band["filter"]["band_edge"] == 48.0 and band["suppressed_count"] == band["occurrence_count"]
 
+    # Q20 / §12.5.2: a flight excluded from baselines keeps its occurrences.
+    _ok(rpc(h, "exclude_flight", {"flight_id": ids[2], "reason": "test"}))
+    excluded = _ok(rpc(h, "list_rule_occurrences", {}))
+    assert [(r["rule_id"], r["occurrence_count"]) for r in excluded["rules"]] == [
+        (r["rule_id"], r["occurrence_count"]) for r in after["rules"]]
+
     one = _ok(rpc(h, "list_rule_occurrences", {"rule": "ENGINE ECU"}))
     assert [r["rule_id"] for r in one["rules"]] == ["cas:ENGINE ECU"]

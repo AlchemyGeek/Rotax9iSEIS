@@ -27,6 +27,7 @@ import type {
   WorkspaceExportSummary,
   FleetAnalysis,
   FilterHealth,
+  RuleOccurrences,
   FilterListEntry,
   FilterPreview,
   FilterProposal,
@@ -161,6 +162,8 @@ export interface EngineClient {
   saveFilter(filter: LimitFilterDraft): Promise<LimitFilter>;
   deleteFilter(id: string): Promise<{ deleted: boolean }>;
   filterHealth(): Promise<{ health: FilterHealth[]; attention_count: number }>;
+  // Spec 09 v0.24 §11.2: every occurrence of each rule across the workspace's flights.
+  listRuleOccurrences(rule?: string): Promise<RuleOccurrences>;
   reviewFilter(id: string): Promise<LimitFilter>;
   rebaselineFilter(id: string): Promise<LimitFilter>;
   copyFilters(sourceWorkspaceId: string): Promise<CopyFiltersResult>;
@@ -530,6 +533,10 @@ export class LocalServerClient implements EngineClient {
 
   deleteFilter(id: string) {
     return this.rpc<{ deleted: boolean }>("delete_filter", { id });
+  }
+
+  listRuleOccurrences(rule?: string) {
+    return this.rpc<RuleOccurrences>("list_rule_occurrences", rule ? { rule } : {});
   }
 
   async filterHealth() {

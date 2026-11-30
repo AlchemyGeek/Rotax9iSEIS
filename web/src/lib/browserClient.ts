@@ -57,7 +57,7 @@ export interface FolderPicking {
 // answers both callers.
 const SHAREABLE_READS = new Set([
   "get_active_workspace", "list_workspaces", "filter_health", "get_fleet", "list_flights_with_status",
-  "list_exclusions", "get_import_info", "get_aircraft_summary", "get_capabilities", "get_app_settings",
+  "list_exclusions", "get_import_info", "get_aircraft_summary", "get_capabilities", "get_app_settings", "list_rule_occurrences",
 ]);
 
 export class BrowserWorkerClient extends LocalServerClient implements FolderPicking {

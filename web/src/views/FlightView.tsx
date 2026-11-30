@@ -474,6 +474,24 @@ export function FlightView() {
     else if (row.elapsed_s !== null) tl.focusMoment(row.elapsed_s, row.duration_s);
   }
 
+  // Spec 09 v0.24 §12.5.4: a point on the Events page lands here with
+  // ?event=<event_id> — the occurrence opened as its row's click opens it
+  // (zoomed to its window, the limit's channel shown, the row marked).
+  const eventParam = searchParams.get("event");
+  const openedEventParam = useRef<string | null>(null);
+  useEffect(() => {
+    if (!eventParam || openedEventParam.current === eventParam) return;
+    if (flightAnalysis.flight_id !== flightId || !tl.hasTimeline || !tl.fullEnd) return;
+    const row = eventRows.find((r) => r.key === eventParam);
+    if (!row) return;
+    openedEventParam.current = eventParam;
+    openEventOnChart(row);
+    const next = new URLSearchParams(searchParams);
+    next.delete("event");
+    setSearchParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventParam, eventRows, tl.hasTimeline, tl.fullEnd, flightAnalysis.flight_id, flightId]);
+
   // ── Header, help, topic cards ────────────────────────────────────────────
   const h = flightAnalysis.header;
   const durationMin = flightAnalysis.metrics.duration_min?.value;
@@ -681,6 +699,7 @@ export function FlightView() {
                 ecuRuns={flightAnalysis.ecu_runs ?? []}
                 casEvents={casEvents}
                 onOpen={openEventOnChart}
+                onAllOccurrences={(ruleId) => navigate(`/events?rule=${encodeURIComponent(ruleId)}`)}
                 onSaveNote={handleSaveNote}
                 onDeleteNote={handleDeleteNote}
                 onFilterSaved={afterFilterSaved}

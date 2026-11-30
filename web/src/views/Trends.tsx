@@ -327,6 +327,22 @@ export function Trends() {
             )}
           </span>
           <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            {/* Spec 12 v0.12 §8.4 / Spec 09 v0.24 §12.5.9: an event panel
+                links to the Events page at its target's cards — a link only. */}
+            {(panel.limit_id || panel.cas_id) && (
+              <button
+                type="button"
+                data-testid="every-occurrence"
+                title="Every occurrence of this limit or alert across your flights, on the Events page"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigate(`/events?rule=${encodeURIComponent(panel.limit_id ?? `cas:${panel.cas_id}`)}`);
+                }}
+                style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontSize: 11, color: "var(--link)", textDecoration: "underline", textDecorationColor: "var(--link-underline)", textUnderlineOffset: 2 }}
+              >
+                Every occurrence →
+              </button>
+            )}
             {/* §8.3/§8.4 (Session F): per-panel detail-strips affordance,
                 replacing the page-level researcher toggle — only where
                 there's a fit or time_above_pct to actually show. */}

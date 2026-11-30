@@ -1,5 +1,5 @@
 import { render, screen, fireEvent } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { describe, it, expect, vi } from "vitest";
 import type { EChartsOption } from "echarts";
 import casTrends from "../fixtures/cas-trends.json";
@@ -88,5 +88,24 @@ describe("Trends CAS panel", () => {
     const { tier2, tier3 } = computeTiers([casPanel], fleet);
     expect(tier2.map((p) => p.panel)).toEqual(["cas:ENGINE ECU"]);
     expect(tier3).toEqual([]);
+  });
+
+  it("an event panel links to the Events page at its target's cards (Spec 12 v0.12 §8.4)", async () => {
+    function Where() {
+      const loc = useLocation();
+      return <div data-testid="where">{loc.pathname}{loc.search}</div>;
+    }
+    render(
+      <MemoryRouter initialEntries={["/trends"]}>
+        <Routes>
+          <Route path="/trends" element={<Trends />} />
+          <Route path="/events" element={<Where />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const title = (await screen.findAllByText(/Alert: ENGINE ECU/))[0];
+    const header = title.closest("div[style*='border-radius: 14px']") as HTMLElement;
+    fireEvent.click(header.querySelector("[data-testid='every-occurrence']") as HTMLElement);
+    expect(screen.getByTestId("where").textContent).toBe(`/events?rule=${encodeURIComponent("cas:ENGINE ECU")}`);
   });
 });

@@ -9,7 +9,7 @@ import type { CasEvent, FlightAnalysis, InsightSet } from "../types/contract";
 
 vi.mock("../lib/engineClient", () => ({ getEngineClient: () => ({}) }));
 
-import { EventsTable, type EventsTableProps } from "./EventsTable";
+import { EventsTable, eventRuleId, type EventsTableProps } from "./EventsTable";
 
 // Spec 03 v0.16 §5.2 / Spec 09 v0.19 §12.1 — the Events section. The
 // "real-shaped" fixture (web/scripts/gen_cas_fixture.py, synthetic): four
@@ -122,5 +122,20 @@ describe("Events table", () => {
     expect(text).toContain("above the 46 psi normal maximum, below 51 psi");
     expect(text).not.toMatch(/exceed|against the OM/i);
     expect(screen.getAllByTestId("event-limit-help")[0].textContent).toBe("OM normal maximum: 46 psi; outer figure 51 psi.");
+  });
+
+  it("offers All occurrences → on every row, naming the row's rule (Spec 09 v0.24 §12.1)", () => {
+    const onAllOccurrences = vi.fn();
+    const { rows } = table(efa, eis, { onAllOccurrences });
+    expect(rows.map(eventRuleId)).toEqual(["cas:ENGINE ECU", ...rows.slice(1).map((r) => {
+      const e = r.event as { limit_id: string; level?: string };
+      return `${e.limit_id}/${e.level ?? "limit"}`;
+    })]);
+    const visible = screen.getAllByTestId("event-row");
+    expect(visible.every((r) => within(r).queryByTestId("all-occurrences"))).toBe(true);
+    fireEvent.click(within(visible[0]).getByTestId("all-occurrences"));
+    expect(onAllOccurrences).toHaveBeenCalledWith("cas:ENGINE ECU");
+    fireEvent.click(within(visible[1]).getByTestId("all-occurrences"));
+    expect(onAllOccurrences).toHaveBeenLastCalledWith(eventRuleId(rows[4]));
   });
 });

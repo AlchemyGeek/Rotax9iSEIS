@@ -812,6 +812,8 @@ export interface WorkspaceSettings {
   // this is the one place already round-tripped through the local
   // server scoped to exactly one workspace.
   trends_detail_strips?: Record<string, boolean>;
+  // Spec 09 v0.24 §12.5.5: the Events page's *Show filtered*; absent = on.
+  events_show_filtered?: boolean;
   // Spec 16 §6 (D5): the Research inbox's sensitivity (Settings → Research); absent = "normal".
   research_sensitivity?: "quiet" | "normal" | "curious";
   channel_assignments?: Record<string, unknown>;
@@ -1363,6 +1365,67 @@ export type FilterStatus = "breached" | "drifting" | "review_due" | "quiet" | "c
 
 // Spec 09 §11.3 FilterHealth. `peak_excess` (block_s for overboost) and
 // `time_above_pct` are the §5 per-limit metrics for each included flight.
+// Spec 09 v0.24 §11.2 / §12.5: list_rule_occurrences — every occurrence of
+// each rule (a limit at one level, or a classified CAS alert) across the
+// workspace's flights. An occurrence is one entry of a flight's event list.
+export interface RuleOccurrence {
+  flight_id: string;
+  event_id: string;
+  start_s: number | null;
+  end_s: number | null;
+  start_utc: string | null;
+  local_start: string | null;
+  // Tach time at the occurrence's start; null when the flight has no engine hours (Q17).
+  tach_h: number | null;
+  duration_s: number;
+  phases: string[];
+  suppressed: boolean;
+  suppressed_by: "phase" | "magnitude" | "duration" | null;
+  // Limits.
+  peak?: number | null;
+  excess?: number | null;
+  // CAS.
+  classification?: EcuClassification;
+  not_lane_check_reason?: NotLaneCheckReason;
+  lane_check_band?: CasEvent["lane_check_band"];
+}
+
+export type RuleGroup = "WARNING" | "CAUTION" | "ADVISORY" | "info";
+
+export interface EventRule {
+  rule_id: string; // "fuel_press_max/normal_range", "cas:ENGINE ECU"
+  kind: "limit" | "cas";
+  target: string; // limit_id, or "cas:<cas_id>"
+  group: RuleGroup;
+  label: string;
+  level: EventLevel | null;
+  limit_id?: string;
+  cas_id?: string;
+  cas_class?: string;
+  param?: string | null;
+  unit?: string;
+  limit_type?: "MIN" | "MAX";
+  severity?: string;
+  normal_value?: number | null;
+  outer_value?: number | null;
+  outer_note?: string | null;
+  help?: string | null;
+  filter: { filter_id: string; band_edge: number | null; text: string } | null;
+  occurrence_count: number;
+  flight_count: number;
+  suppressed_count: number;
+  unplaced_count: number;
+  last_start_utc: string | null;
+  last_date: string | null;
+  occurrences: RuleOccurrence[];
+}
+
+export interface RuleOccurrences {
+  flights_total: number;
+  rules: EventRule[];
+  flights: Record<string, { date: string | null; route: string | null; name: string | null; airport: string | null }>;
+}
+
 export interface FilterHealth {
   filter_id: string;
   target: FilterTarget;

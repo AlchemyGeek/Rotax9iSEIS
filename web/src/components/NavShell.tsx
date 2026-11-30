@@ -265,6 +265,10 @@ export function NavShell({ right, children }: { right?: ReactNode; children: Rea
             <NavLink to="/flights" end style={NAV_LINK_STYLE}>
               Flights
             </NavLink>
+            {/* Spec 03 v0.42 §4: Events, between Flights and Trends, on every host. */}
+            <NavLink to="/events" style={NAV_LINK_STYLE} data-testid="nav-events">
+              Events
+            </NavLink>
             <NavLink to="/trends" style={NAV_LINK_STYLE}>
               Trends
               {shiftHistoryAttention > 0 && (

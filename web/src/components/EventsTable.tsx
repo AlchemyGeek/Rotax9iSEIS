@@ -49,6 +49,15 @@ export interface EventsTableProps {
   onSaveNote: (ref: AnnotationRef, text: string) => void;
   onDeleteNote: (annotationId: string) => void;
   onFilterSaved: () => void;
+  // Spec 09 v0.24 §12.1 / §12.5.9: *All occurrences →* opens the Events page at this row's rule.
+  onAllOccurrences?: (ruleId: string) => void;
+}
+
+/** The Events page's rule for a row: a limit at its level, or a CAS alert (Spec 09 v0.24 §4). */
+export function eventRuleId(row: EventRow): string | null {
+  if (row.source === "cas") return `cas:${(row.event as CasEvent).cas_id}`;
+  const lim = row.event as ExceedanceEvent;
+  return lim.limit_id ? `${lim.limit_id}/${lim.level ?? "limit"}` : null;
 }
 
 export function EventsTable(props: EventsTableProps) {
@@ -168,6 +177,11 @@ function Row({ row, muted, expanded, onToggle, ...props }: EventsTableProps & { 
             )}
             {canFilter && (
               <button type="button" style={ACTION} title={SCOPE_CAPTION[scope]} onClick={() => setFilterOpen((v) => !v)}>{filterLabel}</button>
+            )}
+            {props.onAllOccurrences && eventRuleId(row) && (
+              <button type="button" style={ACTION} data-testid="all-occurrences"
+                title="Every occurrence of this rule across your flights, on the Events page"
+                onClick={() => props.onAllOccurrences!(eventRuleId(row)!)}>All occurrences →</button>
             )}
           </span>
         </td>
