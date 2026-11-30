@@ -76,7 +76,7 @@ export function Events() {
 
   return (
     <NavShell>
-      <div style={{ flexGrow: 1, overflowY: "auto", padding: "24px 28px", display: "flex", flexDirection: "column", gap: 18, maxWidth: 1100 }}>
+      <div style={{ flexGrow: 1, overflowY: "auto", padding: "24px 28px", display: "flex", flexDirection: "column", gap: 18 }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: 16, flexWrap: "wrap" }}>
           <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>
             Events{loading && <span style={{ ...QUIET, fontSize: 13, fontWeight: 400 }}> · loading…</span>}

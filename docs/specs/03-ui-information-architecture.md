@@ -338,7 +338,7 @@ One card per rule (a limit at one level, or a classified CAS alert) with at leas
 
 
 **As built (v0.44).** The nav reads `Flights Events Trends Research Journal ⚙` on every host. Under the title, one sentence
-says what the page is and that Trends is where change is shown; *Show filtered* sits at the top right. Each group is headed
+says what the page is and that Trends is where change is shown; *Show filtered* sits at the top right. The page takes the window's full width, as Trends does. Each group is headed
 *WARNING · 3 rules*. A card's header: the limit's name, the Flight view's token for its level (LIMIT, or INFO with
 *normal range*; a CAS card *CAS alert · WARNING*), the counts in words, and the filter with how many it holds. The chart
 is 170 px (a CAS strip 64 px), on one Tach-time extent shared by every card and zoomed as Trends' strips are; the help
