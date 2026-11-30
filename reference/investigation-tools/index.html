@@ -552,6 +552,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../concepts/events-page/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Events: every occurrence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../concepts/your-reference/" class="md-nav__link">
         
   
@@ -1913,6 +1941,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#events_list" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        events_list
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#journal_list" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2593,6 +2632,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#events_list" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        events_list
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#journal_list" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2779,7 +2829,7 @@
 <h1 id="investigation-tools">Investigation tools<a class="headerlink" href="#investigation-tools" title="Permanent link">&para;</a></h1>
 <p>The tools the EIS extension gives Claude (Spec 16 §4.2). Claude calls them; you don't need to — this page is for reading what Claude can and cannot do, and for checking a tool from the command line with <code>slingology-eis mcp call TOOL '{…}'</code>, which prints the same JSON Claude receives.</p>
 <p>Every result is <code>{engine_version, workspace_id, result}</code>. Tools marked <strong>writes</strong> change something in the workspace (a notebook, the inbox, the workspace used for the conversation); the others only read. None reaches the internet. A refusal is an error whose text says why and what to ask instead.</p>
-<p>35 tools, in the order Claude sees them.</p>
+<p>36 tools, in the order Claude sees them.</p>
 <table>
 <thead>
 <tr>
@@ -2888,6 +2938,11 @@
 <td><a href="#document_read"><code>document_read</code></a></td>
 <td></td>
 <td>Pages of one document (at most 3 at a time), or the pages where a phrase occurs (find: case-insensitive, accents ignored, with snippets)</td>
+</tr>
+<tr>
+<td><a href="#events_list"><code>events_list</code></a></td>
+<td></td>
+<td>Every occurrence of one rule across the workspace's flights — the Events page: a rule is a limit at one level ("fuel_press_max/normal_range", "rpm_idle_min/limit") or a classified CAS alert ("cas:ENGINE ECU")</td>
 </tr>
 <tr>
 <td><a href="#journal_list"><code>journal_list</code></a></td>
@@ -3520,6 +3575,34 @@
 <td><code>find</code></td>
 <td>string</td>
 <td></td>
+</tr>
+</tbody>
+</table>
+<h2 id="events_list"><code>events_list</code><a class="headerlink" href="#events_list" title="Permanent link">&para;</a></h2>
+<p>Every occurrence of one rule across the workspace's flights — the Events page: a rule is a limit at one level ("fuel_press_max/normal_range", "rpm_idle_min/limit") or a classified CAS alert ("cas:ENGINE ECU"). Without <code>rule</code>: each rule with an occurrence, in the page's order (WARNING, CAUTION, info; by frequency), with its OM figure(s), filter band edge and counts. With <code>rule</code> (a rule id, a limit id for both its levels, or an alert name): its occurrences — flight, local start, Tach time, phases, duration, peak and excess, whether your filter hides it and why; 50 per page. Example: {"rule": "fuel_press_max/normal_range", "limit": 20}.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>rule</code></td>
+<td>string</td>
+<td>A rule id, a limit id or a CAS alert name</td>
+</tr>
+<tr>
+<td><code>offset</code></td>
+<td>integer (minimum 0)</td>
+<td>First row (default 0)</td>
+</tr>
+<tr>
+<td><code>limit</code></td>
+<td>integer (minimum 1, maximum 50)</td>
+<td>Rows (≤ 50)</td>
 </tr>
 </tbody>
 </table>

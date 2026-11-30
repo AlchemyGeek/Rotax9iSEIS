@@ -552,6 +552,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../events-page/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Events: every occurrence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../your-reference/" class="md-nav__link">
         
   
@@ -2260,8 +2288,9 @@
 <li><strong>Fuel · planning</strong> — cruise efficiency and cruise fuel flow. Marked <em>planning</em> because they reflect wind, weight and power setting; listed last.</li>
 <li><strong>Limit: …</strong> — one panel per Operators Manual limit that is filtered or has ever been exceeded in this workspace. The first strip is an <strong>event strip</strong>: a tick per flight that had an event, headed <em>exceeded on 2 of 12 recent flights · 1 of 46 earlier</em> — how often is the primary signal. Below it, the size of the excess on the flights that had one, with the limit as the zero line and any filter band drawn. For a limit with two figures, ticks for readings between them sit at half height in the info colour and the header gives both frequencies (<em>in the normal range on 8 of 8 recent flights · 55 of 55 earlier; beyond 51 psi on 0 of 8 · 0 of 55</em>); the excess strip draws the outer figure as a dotted line, and a <em>time beyond the outer figure</em> strip shows how much of each flight was spent past it.</li>
 <li><strong>Alert: ENGINE ECU</strong> — the same event strip for engine-computer alerts that were not expected.</li>
-<li><strong>Never exceeded (N)</strong> — a collapsed group of limits with nothing to show.</li>
 </ul>
+<p>Each limit and alert panel's header has <strong>Every occurrence →</strong>, which opens the <a href="../events-page/">Events page</a> at that rule: every occurrence across your flights at the reading it reached, without the statistics.
+- <strong>Never exceeded (N)</strong> — a collapsed group of limits with nothing to show.</p>
 <figure class="screenshot">
 <p><img alt="A Trends panel: a metric over engine hours with reference band, recent window and OM line" class="screenshot" src="../../img/trends-panel.png" /></p>
 <figcaption>One strip: reference band, recent window, outliers ringed, the OM limit drawn.</figcaption>

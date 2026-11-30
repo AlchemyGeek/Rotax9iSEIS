@@ -552,6 +552,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../concepts/events-page/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Events: every occurrence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../concepts/your-reference/" class="md-nav__link">
         
   
@@ -1975,6 +2003,7 @@
 <p><strong>Effect size</strong> — How completely two groups of slices separate on a measurement, from 0 (interleaved) to 1 (no overlap). The headline of <em>Are these two groups different?</em>; shown instead of a probability.</p>
 <p><strong>Engine hours</strong> — The engine meter reading, carried in every log. The x-axis of every trend.</p>
 <p><strong>Event</strong> — A reading past an Operators Manual limit for long enough to matter, or an unexpected CAS alert: when, which phase, how long, how far. On a two-figure limit an event is either <em>between the figures</em> (at info) or <em>beyond the outer figure</em> (at the limit's severity).</p>
+<p><strong>Events page</strong> — Every occurrence of each limit and alert across your flights: one card per rule, one point per occurrence at the reading it reached, against engine hours. Shows where and how often; <a href="../../concepts/trends/">Trends</a> shows change.</p>
 <p><strong>Evidence</strong> — In a notebook, the table, figure or log view a finding rests on: numbered (<em>Table 1</em>), with a caption saying what it shows, the calculation folded beside it.</p>
 <p><strong>Evidence package</strong> — One file from a study: each question's finding, magnitude and reference, caveats, and the per-slice table. Written for someone who has never seen the app.</p>
 <p><strong>Exclude (from reference)</strong> — Keep a flight's own analysis but stop it shaping what other flights are compared with. Needs a reason.</p>
@@ -1998,6 +2027,7 @@
 <p><strong>Normal range</strong> — Between the two figures the Operators Manual gives for one reading: the normal one (fuel pressure 46 psi) and the outer one it allows briefly or in stated conditions (51 psi for at most 3 s after a power change). A reading there is shown at info with both figures and the manual's words, never called an exceedance; a reading past the outer figure is an event at the limit's severity.</p>
 <p><strong>Notebook</strong> — An investigation as a Jupyter <code>.ipynb</code>, in seven sections: the question, the Answer, proposed actions, findings with their evidence, how it was done, follow-ups, and the working, folded. Listed on the Research page; re-runs on your flights with EIS on your computer.</p>
 <p><strong>OAT band</strong> — One of four outside-air-temperature conditions (cold, mild, warm, hot) within which thermal metrics are compared.</p>
+<p><strong>Occurrence</strong> — One event of one rule on one flight; a point on the Events page.</p>
 <p><strong>Outlier</strong> — A flight more than the z-threshold (default 2 standard deviations) from your usual for a metric.</p>
 <p><strong>Period</strong> — Seconds per cycle of a repeating up-and-down in a channel. Below about 3 s nothing can be seen in once-a-second logs.</p>
 <p><strong>Phase</strong> — What the aircraft was doing at each second of a flight — pre-start, start, warm-up, taxi, takeoff roll, climb, cruise, descent, approach, landing roll, shutdown — worked out automatically.</p>
@@ -2012,7 +2042,7 @@
 <p><strong>Reference</strong> — What the app has learned from your own flights about what each metric usually is on this engine: average and spread, by condition where it matters. Also <em>your usual</em>.</p>
 <p><strong>Research</strong> — The app's third question: within a flight, does each signal behave as it should, and on every flight? You look and mark in EIS, ask Claude, and read the notebook; Claude investigates, EIS measures.</p>
 <p><strong>Rolling</strong> — A reference that includes every earlier contributing flight and grows as you fly. The default.</p>
-<p><strong>Rule</strong> — A topic's triggers and their values. Editable from the card; one set per workspace.</p>
+<p><strong>Rule</strong> — A topic's triggers and their values. Editable from the card; one set per workspace. On the Events page, a rule is one limit at one level (past the limit, or between its two figures), or one engine-computer alert.</p>
 <p><strong>Severity</strong> — The label on an event or insight: LIMIT, WARNING, WATCH, INFO (CAUTION on limits). A reading aid; the app does not act on it.</p>
 <p><strong>Shift</strong> — On Trends, the recent window's average sitting far enough from the reference's average to count as a change.</p>
 <p><strong>Skipped</strong> — A log that did not become a flight, listed with its reason. Can be included.</p>
