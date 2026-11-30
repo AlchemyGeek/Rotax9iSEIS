@@ -15,6 +15,48 @@ flights whose stored result predates the running engine. Web-only changes don't 
 
 ---
 
+## 1.2.2 — unreleased
+
+**Maintenance and equipment records are documents too** (Spec 16 v1.15–v1.17, D20). Claude can now
+read the aircraft's records in an investigation — a maintenance log, an equipment list, anything the
+owner or a maintenance-tracking tool exports as a spreadsheet — from the same documents folders as
+the manuals, read in place and never copied.
+
+**Existing workspaces:** the engine version stays **1.2.0** — nothing stored changes and Sync offers
+no re-analysis. Investigations (the Claude Desktop extension and the server mode) only; the website
+is unchanged.
+
+### Records (Spec 16 D20, §3.10 RC1–RC10)
+
+- **What is read:** `.csv` and `.xlsx` files under the documents folders, every sheet of a workbook
+  (RC1). CSV through the standard library — delimiter sniffed, UTF-8 else Latin-1; XLSX through
+  `openpyxl`, a new dependency of the `investigations` extra, bundled in the extension (RC2).
+  `.xls`, `.ods`, `.xlsm` and live spreadsheet links are not read.
+- **`documents_list`** lists a spreadsheet one entry per sheet: `columns` (row 1, as found),
+  `row_count`, the first 3 rows and `pages`, in place of a manual's first line; at most 50 sheets
+  listed per workbook (RC4, RC6).
+- **`document_read`** reads a sheet a page of rows at a time below its columns: up to 50 rows and
+  12,000 characters a page, so a wide sheet's pages hold fewer rows; each page gives the sheet's own
+  row numbers for citation; up to 3 pages a read under the same budget; no row cap (RC7, revised by
+  the owner). `sheet` names a workbook's tab (exact, else ignoring case); a workbook of one sheet
+  needs none (RC3). No `find` on a sheet (RC8).
+- **Cells as stored, as text:** numbers as written, dates in ISO 8601, a formula's last computed
+  value, no display formatting; trailing empty cells and rows dropped; a cell over 2,000 characters
+  cut and marked (RC5). EIS does not decide which column is a date or what a row means — that stays
+  with the investigator (D15).
+- **The bench:** `eis.document(name, sheet=)` with `.columns`, `.page(n)`, `.rows()`,
+  `.page_count`, through the same reader as the tool (RC9). The index cache keeps a spreadsheet's
+  sheets as it keeps a manual's pages (RC10).
+- The guide's tool map, the tool reference and the `eis` library reference describe records.
+
+### Documentation
+
+*Set up your aircraft and documents* gains *Maintenance records and equipment lists* (what is read,
+headings in the first row, values not formatting, files on your computer only); Investigations and
+the first-investigation walkthrough mention records.
+
+---
+
 ## 1.2.1 — November 30, 2026
 
 **The Events page: every occurrence of a limit or alert, across your flights** (Spec 09 v0.24–v0.26

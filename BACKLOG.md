@@ -1,7 +1,7 @@
 # SlingologyEIS — Backlog
 
-Last updated: November 30, 2026 (1.2.1: the Events page, Spec 09 Phase 10)
-Toolkit version: 1.2.1 (engine 1.2.0) · Research paper: Edition 0.4 (draft for review)
+Last updated: November 30, 2026 (1.2.2: maintenance records as documents, Spec 16 D20)
+Toolkit version: 1.2.2 (engine 1.2.0) · Research paper: Edition 0.4 (draft for review)
 
 Open work, organised by the spec or area that owns it. Everything completed is in
 [CHANGELOG.md](CHANGELOG.md); this file no longer carries struck-through history.
@@ -52,6 +52,9 @@ durations, cruise dwell, smoothing windows) stay correct. The honest long-term f
   capitals ("prop balance" matched five airports).
 - **Q7** time zone at irregular zone boundaries (a lat/lon → zone table) when a user's flights
   need it; **Q8** opening another install's workspace folder in place, if wanted.
+- **Records (D20)**: RC8–RC10 (no `find` on a sheet, the bench's `eis.document(…, sheet=)`, the
+  index cache) await the owner's confirmation. `.xls`, `.ods` and live spreadsheet links are not
+  read (RC1); revisit if an owner's records come only that way.
 - **Website → extension**: D17's *Move my workspace* exists; the website could also offer it on the
   install page itself once someone converts.
 

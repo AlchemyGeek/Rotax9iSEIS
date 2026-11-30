@@ -27,6 +27,7 @@ Claude says what it is doing as it goes: which flight it found and why, the wind
 > Compare that with every other takeoff.
 > Does it depend on density altitude?
 > What does the controller manual say about its governing band?
+> Did it start after anything in my maintenance log?
 
 Open **Research** in the EIS pages (http://127.0.0.1:8420/): the notebook is the first card, marked *open*, and fills in as Claude appends cells.
 

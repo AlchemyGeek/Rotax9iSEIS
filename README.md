@@ -1,6 +1,6 @@
 # SlingologyEIS — Rotax iS Engine Analytics
 
-**Version 1.2.1** (engine 1.2.0) — check yours with `slingology-eis --version`.
+**Version 1.2.2** (engine 1.2.0) — check yours with `slingology-eis --version`.
 
 Free, open-source engine health analytics for Rotax iS FADEC-controlled aircraft engines
 (912iS, 915iS, 916iS), built for how these engines actually work rather than retrofitted
@@ -24,12 +24,15 @@ read where they are, never copied or uploaded:
   investigation as a notebook; the EIS pages run at `127.0.0.1:8420` while Desktop is open. See
   *Investigations* below.
 
-**Status:** 1.2.1 adds the **Events** page — every occurrence of each Operators Manual limit
+**Status:** 1.2.2 lets Claude read your **maintenance records** in an investigation: a maintenance
+log or equipment list kept as a CSV or Excel file in your documents folders is read in place,
+sheet by sheet, and cited by row, so a pattern can be set beside the work done on the aircraft.
+No re-analysis. 1.2.1 added the **Events** page — every occurrence of each Operators Manual limit
 and CAS alert across all your flights, at the reading it reached, with your filters and the
-manual's figures drawn on it — and fixes what pilots found confusing in 1.2.0: the Flights list's
+manual's figures drawn on it — and fixed what pilots found confusing in 1.2.0: the Flights list's
 *Insights* column now counts events at the worst severity and leaves info out, a filter's charts
 give the reading itself and the time in seconds, and a filter is reversed with *Delete filter*.
-No re-analysis. 1.2.0 reads both figures the Operators Manual gives for fuel pressure and oil
+1.2.0 reads both figures the Operators Manual gives for fuel pressure and oil
 pressure — the normal one and the wider one it allows briefly — so a reading between them is shown
 at *info* with both figures, and only a reading past the outer figure is an event at the limit's
 severity. 1.1.x gave investigation notebooks an answer-first shape and redesigned the Research page
@@ -153,7 +156,7 @@ build`, Node.js 20 or later) before `serve` — see *For developers*.
    workspace — a filter, a rule edit, an excluded flight, a pinned reference, a note. **Settings**
    shows the engine's limits, the reference and model parameters, app preferences (units,
    light or dark theme, and the build you are running), the **aircraft** record (propeller,
-   controller, firmware, your notes for Claude, your manuals' folders) and **Research** (inbox
+   controller, firmware, your notes for Claude, the folders of your manuals and records) and **Research** (inbox
    sensitivity). The **Flights** list shows each flight's route, resolved from GPS, and *Find a
    flight* searches by description; a flight can be named in place.
 
@@ -172,7 +175,8 @@ mechanism, rule out the alternatives, say what it means. 1.1.0 gives that loop t
 engine on your computer and exposes it to Claude as 36 tools: your flights (with routes and
 names), slices of them, the four deterministic questions (*is this signal cycling? do these two
 move together? are these groups different? which slice is unusual?*), a sandboxed Python bench
-with the `eis` library, your aircraft record and notes, and the manuals in your folders. Claude
+with the `eis` library, your aircraft record and notes, and the manuals and maintenance records
+(CSV, XLSX) in your folders. Claude
 writes what it finds as a Jupyter notebook in your workspace; the Research page renders it with
 live flight charts, and it opens and runs unchanged in JupyterLab. Nothing is sent anywhere except
 Claude Desktop's own conversation with Anthropic; EIS stores nothing outside your data folder.

@@ -99,7 +99,9 @@ All three render the same in your own Jupyter kernel: the table as HTML, the fig
 
 ## Documents
 
-`eis.document(name)` opens one of the aircraft's documents ([Set up your aircraft and documents](../walkthroughs/aircraft-documents.md)), read in place and read-only, for a cell that quotes a page.
+`eis.document(name)` opens one of the aircraft's documents ([Set up your aircraft and documents](../walkthroughs/aircraft-documents.md)), read in place and read-only, for a cell that quotes a page: `.find("boost")` gives the pages where a phrase occurs, `.page(45)` a page's text, `.page_count` how many there are.
+
+A spreadsheet in the documents folders — a maintenance log, an equipment list, as CSV or XLSX — is read the same way, one sheet at a time: `eis.document("Records/mx.xlsx", sheet="Log")` (a CSV, or a workbook of one sheet, needs no `sheet`). `.columns` is the sheet's first row as found, `.page(n)` a page of the rows below it (each a list of cell text), `.rows()` every row, `.page_count` the pages. A page holds up to 50 rows and stays under 12,000 characters, so a wide sheet's pages hold fewer. Cells are the stored values as text — a date as `2026-01-01`, a number as written, a formula's last result — never reinterpreted: which column is a date, and what a row means, is for the cell's code to say. A sheet has no `.find`.
 
 ## What the bench allows
 
