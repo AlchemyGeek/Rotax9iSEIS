@@ -16,10 +16,11 @@ import { EXCLUSION_CATEGORY_COLOR, EXCLUSION_CATEGORY_LABEL } from "../lib/exclu
 import { SOURCE_FORMAT_LABEL } from "../lib/sourceFormat";
 import type {
   ExclusionEntry, FlightFindResult, FlightRowStatus, FlightTableRow, ImportInfo,
-  InsightSeverity, ScanOptions, ScanProgress, ScanResult, SenderMissingFlight, WorkspaceManifest,
+  ScanOptions, ScanProgress, ScanResult, SenderMissingFlight, WorkspaceManifest,
 } from "../types/contract";
 import { useFilterAttention } from "../lib/filterAttention";
 import { DROP_PROMPT_THRESHOLD, plural, promptText } from "../lib/flightsSync";
+import { insightsCell } from "../lib/flightEventCounts";
 
 const client = getEngineClient();
 
@@ -1397,6 +1398,7 @@ export function Flights() {
                   {groupRows.map((row) => {
                     if (row.flight_id === null) return row.status === "unreadable" ? unreadableRow(row) : pendingRow(row);
                     const fid = row.flight_id;
+                    const cell = insightsCell(row);
                     return (
                     <tr key={fid} style={{ borderBottom: "1px solid var(--border-subtle)" }}>
                       <td onClick={(e) => e.stopPropagation()}>
@@ -1418,10 +1420,10 @@ export function Flights() {
                         {row.engine_hours != null && ` · ${row.engine_hours}h`}
                       </td>
                       <td onClick={() => navigate(`/flights/${fid}`)} style={{ cursor: "pointer" }}>
-                        {(row.insight_count ?? 0) > 0 && row.worst_severity ? (
-                          <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                            <SeverityBadge severity={row.worst_severity as InsightSeverity} size="sm" />
-                            <span className="mono" style={{ fontSize: 11, color: "var(--text-tertiary)" }}>{row.insight_count}</span>
+                        {cell ? (
+                          <span data-testid="flight-insights-cell" title={cell.tooltip} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                            <SeverityBadge severity={cell.severity} size="sm" />
+                            <span className="mono" style={{ fontSize: 11, color: "var(--text-tertiary)" }}>{cell.count}</span>
                           </span>
                         ) : (
                           <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>—</span>

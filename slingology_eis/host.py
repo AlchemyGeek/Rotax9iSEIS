@@ -1214,6 +1214,12 @@ async def op_list_flights_with_status(params: dict, ctx: dict) -> Any:
         for ins in insights:
             if worst is None or _SEVERITY_RANK[ins["severity"]] < _SEVERITY_RANK[worst]:
                 worst = ins["severity"]
+        # Spec 03 v0.43 §5.1: the Insights column counts events by severity,
+        # info left out — a limit insight counts its events, any other one 1.
+        event_counts: dict = {}
+        for ins in insights:
+            if ins["severity"] != "info":
+                event_counts[ins["severity"]] = event_counts.get(ins["severity"], 0) + (len(ins.get("events") or []) or 1)
 
         status = "analyzed"
         if src and src.missing:
@@ -1235,6 +1241,7 @@ async def op_list_flights_with_status(params: dict, ctx: dict) -> Any:
             "engine_hours": h.get("engine_hours_end"),
             "insight_count": len(insights),
             "worst_severity": worst,
+            "event_counts": event_counts,
             "in_baselines": fid not in excluded,
             "excluded_reason": excluded.get(fid),
             "status": status,

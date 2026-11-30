@@ -1216,6 +1216,9 @@ def test_workspace_rule_edit_changes_live_get_flight_and_list_flights(registry_s
     before_row = next(r for r in rpc(registry_server, "list_flights_with_status", {})["result"]["rows"]
                       if r["flight_id"] == flight_id)
     assert before_row["worst_severity"] == "limit"
+    # Spec 03 v0.42 §5.1: events per severity, info left out.
+    n_events = len(mirrored_before.get("events") or []) or 1
+    assert before_row["event_counts"].get("limit") == n_events and "info" not in before_row["event_counts"]
 
     # The severity that actually governs the mirrored badge is
     # limit_exceedances' own trigger (Spec 10 §4.1) — oil_temp_peak has no
@@ -1237,6 +1240,7 @@ def test_workspace_rule_edit_changes_live_get_flight_and_list_flights(registry_s
     status_list = rpc(registry_server, "list_flights_with_status", {})
     row = next(r for r in status_list["result"]["rows"] if r["flight_id"] == flight_id)
     assert row["worst_severity"] == "watch"
+    assert "limit" not in row["event_counts"] and row["event_counts"].get("watch", 0) >= 1
 
 
 def _import_oil_temp_flight(base_url, day: int, oil_temp_f: int) -> str:

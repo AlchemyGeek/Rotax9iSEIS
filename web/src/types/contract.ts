@@ -930,6 +930,9 @@ export interface FlightTableRow {
   engine_hours: number | null;
   insight_count: number | null;
   worst_severity: InsightSeverity | null;
+  // Spec 03 v0.42 §5.1: events per severity, info left out (a limit
+  // insight counts its events, any other insight 1). Absent on rows not analysed.
+  event_counts?: Partial<Record<Exclude<InsightSeverity, "info">, number>>;
   in_baselines: boolean | null;
   excluded_reason?: string;
   status: FlightRowStatus;
