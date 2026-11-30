@@ -1,7 +1,7 @@
 # SlingologyEIS — Backlog
 
-Last updated: November 28, 2026 (1.2.0: normal range and outer bound, Spec 09 Phase 9)
-Toolkit version: 1.2.0 · Research paper: Edition 0.4 (draft for review)
+Last updated: November 30, 2026 (1.2.1: the Events page, Spec 09 Phase 10)
+Toolkit version: 1.2.1 (engine 1.2.0) · Research paper: Edition 0.4 (draft for review)
 
 Open work, organised by the spec or area that owns it. Everything completed is in
 [CHANGELOG.md](CHANGELOG.md); this file no longer carries struck-through history.
@@ -59,8 +59,10 @@ durations, cruise dwell, smoothing windows) stay correct. The honest long-term f
 **Type:** docs · **Owner:** Spec 13
 Live at https://alchemygeek.github.io/Rotax9iSEIS/ with the browser-first walkthrough, the
 research paper, a sample workspace (release `sample-workspace`) and header links to the app and
-the feedback board. Open: retake the screenshot batch after each UI change (last retaken for 1.0.2, in the
-browser mode on 61 flights); the generated
+the feedback board. Open: retake the screenshot batch after each UI change (last retaken for 1.2.1, in the
+browser mode on 61 flights: Flights, the Events page and a filtered event card, a filter's
+Journal card; the walkthrough's idle-RPM filter card `decision-filter-card.png` predates the
+filter charts' reading axis and is next to retake); the generated
 "what's new" page the Settings → Engine tab points at; searchable/askable via an AI assistant, as
 Spec 13 first imagined.
 

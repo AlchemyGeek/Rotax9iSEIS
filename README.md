@@ -1,6 +1,6 @@
 # SlingologyEIS — Rotax iS Engine Analytics
 
-**Version 1.2.0** — check yours with `slingology-eis --version`.
+**Version 1.2.1** (engine 1.2.0) — check yours with `slingology-eis --version`.
 
 Free, open-source engine health analytics for Rotax iS FADEC-controlled aircraft engines
 (912iS, 915iS, 916iS), built for how these engines actually work rather than retrofitted
@@ -24,7 +24,12 @@ read where they are, never copied or uploaded:
   investigation as a notebook; the EIS pages run at `127.0.0.1:8420` while Desktop is open. See
   *Investigations* below.
 
-**Status:** 1.2.0 reads both figures the Operators Manual gives for fuel pressure and oil
+**Status:** 1.2.1 adds the **Events** page — every occurrence of each Operators Manual limit
+and CAS alert across all your flights, at the reading it reached, with your filters and the
+manual's figures drawn on it — and fixes what pilots found confusing in 1.2.0: the Flights list's
+*Insights* column now counts events at the worst severity and leaves info out, a filter's charts
+give the reading itself and the time in seconds, and a filter is reversed with *Delete filter*.
+No re-analysis. 1.2.0 reads both figures the Operators Manual gives for fuel pressure and oil
 pressure — the normal one and the wider one it allows briefly — so a reading between them is shown
 at *info* with both figures, and only a reading past the outer figure is an event at the limit's
 severity. 1.1.x gave investigation notebooks an answer-first shape and redesigned the Research page
@@ -142,7 +147,8 @@ build`, Node.js 20 or later) before `serve` — see *For developers*.
    listed as *Unreadable* with the reason.
 4. **Read.** Each flight has a timeline chart (zoom to ten minutes or less for every reading; a
    selected limit event is marked where it started and where it reached its worst value), an events table (Operators Manual limits and CAS
-   alerts), and a card per analytics topic. **Trends** shows whether anything about your engine is
+   alerts), and a card per analytics topic. **Events** shows every occurrence of each limit and
+   alert across all your flights. **Trends** shows whether anything about your engine is
    changing against your own history. **Journal** lists every decision you've made in the
    workspace — a filter, a rule edit, an excluded flight, a pinned reference, a note. **Settings**
    shows the engine's limits, the reference and model parameters, app preferences (units,
@@ -163,7 +169,7 @@ flight — takes a scientist's loop: look at one flight, then across all of them
 mechanism, rule out the alternatives, say what it means. 1.1.0 gives that loop to your own Claude.
 
 **How it works.** *Claude investigates; EIS measures.* The Claude Desktop extension runs the EIS
-engine on your computer and exposes it to Claude as 33 tools: your flights (with routes and
+engine on your computer and exposes it to Claude as 36 tools: your flights (with routes and
 names), slices of them, the four deterministic questions (*is this signal cycling? do these two
 move together? are these groups different? which slice is unusual?*), a sandboxed Python bench
 with the `eis` library, your aircraft record and notes, and the manuals in your folders. Claude

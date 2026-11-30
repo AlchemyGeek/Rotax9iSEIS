@@ -76,6 +76,7 @@ nav:
       - Phases of flight: concepts/phases-of-flight.md
   - What EIS watches:
       - Operators Manual limits and events: concepts/limits-and-events.md
+      - "Events: every occurrence": concepts/events-page.md
       - Your reference: concepts/your-reference.md
       - Topics and insights: concepts/topics-and-insights.md
       - The topics: concepts/the-topics.md

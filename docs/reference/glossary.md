@@ -30,6 +30,8 @@
 
 **Event** — A reading past an Operators Manual limit for long enough to matter, or an unexpected CAS alert: when, which phase, how long, how far. On a two-figure limit an event is either *between the figures* (at info) or *beyond the outer figure* (at the limit's severity).
 
+**Events page** — Every occurrence of each limit and alert across your flights: one card per rule, one point per occurrence at the reading it reached, against engine hours. Shows where and how often; [Trends](../concepts/trends.md) shows change.
+
 **Evidence** — In a notebook, the table, figure or log view a finding rests on: numbered (*Table 1*), with a caption saying what it shows, the calculation folded beside it.
 
 **Evidence package** — One file from a study: each question's finding, magnitude and reference, caveats, and the per-slice table. Written for someone who has never seen the app.
@@ -76,6 +78,8 @@
 
 **OAT band** — One of four outside-air-temperature conditions (cold, mild, warm, hot) within which thermal metrics are compared.
 
+**Occurrence** — One event of one rule on one flight; a point on the Events page.
+
 **Outlier** — A flight more than the z-threshold (default 2 standard deviations) from your usual for a metric.
 
 **Period** — Seconds per cycle of a repeating up-and-down in a channel. Below about 3 s nothing can be seen in once-a-second logs.
@@ -104,7 +108,7 @@
 
 **Rolling** — A reference that includes every earlier contributing flight and grows as you fly. The default.
 
-**Rule** — A topic's triggers and their values. Editable from the card; one set per workspace.
+**Rule** — A topic's triggers and their values. Editable from the card; one set per workspace. On the Events page, a rule is one limit at one level (past the limit, or between its two figures), or one engine-computer alert.
 
 **Severity** — The label on an event or insight: LIMIT, WARNING, WATCH, INFO (CAUTION on limits). A reading aid; the app does not act on it.
 

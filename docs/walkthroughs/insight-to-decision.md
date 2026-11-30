@@ -74,12 +74,14 @@ Open the **Journal**. The filter is listed on one line under *Limit filters*, wi
 <figcaption>The Journal: the filter, what it is hiding, and why.</figcaption>
 </figure>
 
-**Manage limit filters →** (or *Open in limit filters*) shows its card with its status — *Stable* to begin with. From now on every new flight is compared with the frozen reference. If the idle starts dipping 200 rpm low instead of 50, or the dips become more frequent, the status changes to **Drifting**; an event the band does not cover shows as a **Breach**; after 50 engine hours it asks for a **Review**. Each of these is counted on the Journal badge in the top bar and announced in a banner on the Flights page, so a filter never becomes a blind spot. When the idle is adjusted at the annual, the card is also where you will see the events stop — and where you remove the filter.
+**Manage limit filters →** (or *Open in limit filters*) shows its card with its status — *Stable* to begin with. From now on every new flight is compared with the frozen reference. If the idle starts dipping 200 rpm low instead of 50, or the dips become more frequent, the status changes to **Drifting**; an event the band does not cover shows as a **Breach**; after 50 engine hours it asks for a **Review**. Each of these is counted on the Journal badge in the top bar and announced in a banner on the Flights page, so a filter never becomes a blind spot. When the idle is adjusted at the annual, the card is also where you will see the events stop — and where you delete the filter.
 
 <figure class="screenshot" markdown>
-![The filter's card under Manage limit filters: its status, its two charts and its reference](../img/journal-filter-card.png){ .screenshot }
+![The filter's card under Manage limit filters: its status, its two charts and its reference](../img/decision-filter-card.png){ .screenshot }
 <figcaption>Journal → Manage limit filters: status, how far past the limit each flight went, time past the limit, and the frozen reference.</figcaption>
 </figure>
+
+The left chart is measured in how far past the limit each flight went; its right-hand axis gives the same points as the reading itself (*1,780 rpm*), and hovering a point on the right chart gives the time past the limit in seconds.
 
 ## The other decisions
 

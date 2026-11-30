@@ -30,7 +30,7 @@ The chart plots a handful of channels — the **Overview** preset shows RPM, air
 
 ## The Events table: limits and alerts
 
-Below the chart, every Operators Manual event on this flight, and every unexpected engine-computer alert, as one row each: the time, the phase, which limit, how long, by how much, and the level — *LIMIT* past a limit, *INFO* between a limit's two figures. Click a row to read it in a sentence, with the limit's help. *Chart* jumps to the moment. A row is a fact about the flight; what to do about it is yours to decide.
+Below the chart, every Operators Manual event on this flight, and every unexpected engine-computer alert, as one row each: the time, the phase, which limit, how long, by how much, and the level — *LIMIT* past a limit, *INFO* between a limit's two figures. Click a row to read it in a sentence, with the limit's help. *Chart* jumps to the moment; *All occurrences →* opens the [Events page](../concepts/events-page.md) at that limit, with every time it has happened across your flights. A row is a fact about the flight; what to do about it is yours to decide.
 
 Two marks on the chart go with a limit event. The **triangle** is where it *started* — the first reading past the limit, the row's *Time* — so the reading there is close to the limit itself. The value the row reports, *worst 49.3 psi*, is the furthest the reading went during the event, which on a long event can be minutes later; selecting the event draws a **dashed line** at that moment, labelled with the value. An engine-computer alert has no value, so it has no worst line.
 

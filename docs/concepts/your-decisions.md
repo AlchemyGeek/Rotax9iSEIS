@@ -43,7 +43,7 @@ On a limit with two figures (fuel pressure, oil pressure maximum) one filter cov
 
 <figure class="screenshot" markdown>
 ![A filter's card in the Journal, under Manage limit filters](../img/journal-filter-card.png){ .screenshot }
-<figcaption>The filter's card (Journal → Manage limit filters): its status, every flight's excess against the band, and the reference it watches against.</figcaption>
+<figcaption>The filter's card (Journal → Manage limit filters): its status, every flight's excess against the band — with the reading itself on the right-hand axis — and the reference it watches against.</figcaption>
 </figure>
 
 **What the app keeps watching.** When you create a filter it freezes a reference — your twenty most recent flights that had this event — and from then on compares every new flight with it. The filter's card in the Journal reports a status: *Stable*; *Breached* (an event the filter did not cover); *Drifting* (the last couple of flights went further past the limit, or events are becoming more frequent, than the reference); *Review due* (a set number of engine hours has passed); *Quiet* (no events on the last ten flights — perhaps the filter is no longer needed). Breached and drifting filters are counted on the Journal badge and announced in a banner on the Flights page. *Mark reviewed* clears a breach or a review; drift clears itself when the pattern settles, or you *Re-baseline* the filter if the new pattern is the one you now accept.
@@ -80,7 +80,7 @@ Sometimes an insight is right, you have looked, and there is nothing more to do 
 
 ## Undoing
 
-Every decision is listed in the Journal with its current effect and an edit or remove action. Removing a filter, resetting a rule, re-including a flight or unpinning a reference deletes the Journal entry; nothing is kept as history. If a decision is currently doing nothing — a filter with no events to suppress, an exclusion that changes no verdict — the Journal says so, which is usually the cue to remove it.
+Every decision is listed in the Journal with its current effect and an edit action and its reversal. Deleting a filter, resetting a rule, re-including a flight or unpinning a reference deletes the Journal entry; nothing is kept as history. If a decision is currently doing nothing — a filter with no events to suppress, an exclusion that changes no verdict — the Journal says so, which is usually the cue to remove it.
 
 ---
 

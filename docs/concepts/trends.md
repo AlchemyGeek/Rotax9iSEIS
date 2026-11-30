@@ -50,6 +50,8 @@ Below the summary, metrics are grouped into panels. Each strip plots the metric 
 - **Fuel · planning** — cruise efficiency and cruise fuel flow. Marked *planning* because they reflect wind, weight and power setting; listed last.
 - **Limit: …** — one panel per Operators Manual limit that is filtered or has ever been exceeded in this workspace. The first strip is an **event strip**: a tick per flight that had an event, headed *exceeded on 2 of 12 recent flights · 1 of 46 earlier* — how often is the primary signal. Below it, the size of the excess on the flights that had one, with the limit as the zero line and any filter band drawn. For a limit with two figures, ticks for readings between them sit at half height in the info colour and the header gives both frequencies (*in the normal range on 8 of 8 recent flights · 55 of 55 earlier; beyond 51 psi on 0 of 8 · 0 of 55*); the excess strip draws the outer figure as a dotted line, and a *time beyond the outer figure* strip shows how much of each flight was spent past it.
 - **Alert: ENGINE ECU** — the same event strip for engine-computer alerts that were not expected.
+
+Each limit and alert panel's header has **Every occurrence →**, which opens the [Events page](events-page.md) at that rule: every occurrence across your flights at the reading it reached, without the statistics.
 - **Never exceeded (N)** — a collapsed group of limits with nothing to show.
 
 <figure class="screenshot" markdown>

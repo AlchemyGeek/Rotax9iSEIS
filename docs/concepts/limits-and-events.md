@@ -65,7 +65,7 @@ Occurrences shorter than a few seconds are counted as *blips* and not treated as
 
 ## Where events go next
 
-Events are facts about one flight, but their *pattern* over many flights is what tells you about the engine. Every limit that has ever been exceeded in a workspace gets its own panel on the [Trends](trends.md) page, showing on which flights it fired and by how much — for a two-figure limit, how often readings sat between the figures and how often they went beyond the outer one, counted separately. And a limit that fires on every flight for a reason you understand — a sensor that reads a little high, an installation quirk — can be given a [filter](your-decisions.md) with a note, after which the app shows those events collapsed into one line and keeps watching for the day the pattern changes.
+Events are facts about one flight, but their *pattern* over many flights is what tells you about the engine. The [Events page](events-page.md) shows every occurrence of each limit and alert across all your flights, at the reading it reached; *All occurrences →* on an event row opens it at that limit. Every limit that has ever been exceeded in a workspace gets its own panel on the [Trends](trends.md) page, showing on which flights it fired and by how much — for a two-figure limit, how often readings sat between the figures and how often they went beyond the outer one, counted separately. And a limit that fires on every flight for a reason you understand — a sensor that reads a little high, an installation quirk — can be given a [filter](your-decisions.md) with a note, after which the app shows those events collapsed into one line and keeps watching for the day the pattern changes.
 
 ---
 

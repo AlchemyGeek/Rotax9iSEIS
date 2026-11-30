@@ -15,6 +15,69 @@ flights whose stored result predates the running engine. Web-only changes don't 
 
 ---
 
+## 1.2.1 — unreleased
+
+**The Events page: every occurrence of a limit or alert, across your flights** (Spec 09 v0.24–v0.26
+§12.5, Phase 10; Spec 03 v0.42–v0.44 §5.11), and four fixes to things pilots found confusing in
+1.2.0.
+
+**Existing workspaces:** the engine version stays **1.2.0** — nothing stored changes and Sync
+offers no re-analysis. Web, host and MCP changes only.
+
+### Events page (Spec 09 §12.5, Spec 03 §5.11)
+
+- **A new top-level page**, between Flights and Trends: one card per rule with an occurrence — a
+  limit at one level (a fuel-pressure *normal range* card and its *limit* card are separate rules)
+  or a classified CAS alert — grouped WARNING, CAUTION and info, each group headed with its number
+  of rules. A card's header counts occurrences, flights and the last date
+  (*106 occurrences on 58 of 61 flights · last 2026-11-04*).
+- **One point per occurrence** at the reading it reached, against Tach time, with the OM figures
+  drawn as lines and the OM's help sentence under the chart; CAS alerts as ticks. Hover gives the
+  flight and the value; a click opens the Flight view at that event (`?event=`). No trend line and
+  no verdict — that is Trends' job.
+- **Filters:** occurrences inside a filter are drawn as rings with the filter's edge as a line;
+  *Show filtered* is remembered per workspace; a rule whose every occurrence is filtered collapses
+  to one line. Flights excluded from the reference are still shown.
+- **Two ways in:** *All occurrences →* on an event row in the Flight view, and *Every occurrence →*
+  in the header of each limit and alert panel on Trends. The page takes the window's full width.
+- **Engine:** `list_rule_occurrences` on both hosts, identical in process, over HTTP and under
+  Pyodide. Per-rule counts on the reference workspace (63 flights) and the G3X contract set
+  (53 flights) equal the Flight view's in every case; browser parity 63 of 63 analyses and the
+  6 rules identical on the 126 test logs.
+- **MCP:** `events_list` — without a rule, every rule with an occurrence in the page's order; with
+  a rule, its occurrences (pages of 50) and their flights. The guide's tool map gains one line;
+  the tool reference is regenerated (**36 tools**).
+
+### Fixes
+
+- **Flights' *Insights* column counts events, not insights** (Spec 03 v0.43). It showed every
+  insight, info included, and read as "limits exceeded" once 1.2.0 put an info fuel-pressure
+  insight on most flights. It now shows the worst severity and its event count, info left out,
+  the breakdown on hover, and *—* for a flight with only info insights. On the 63-flight workspace
+  the limit (13) and watch (47) badges are unchanged; 3 flights that showed an info badge now
+  show *—*.
+- **Filter charts give the reading and the time** (Spec 09 v0.25). The peak chart gains a
+  right-hand axis in the reading itself (20 rpm under the 1,800 rpm idle minimum reads 1,780 rpm)
+  and its tooltip gives both; the time chart's tooltip gives the seconds beside the %.
+- **Journal: a reversal's confirm button names it** (Spec 14 v0.23). Removing a limit filter was
+  confirmed with *Apply to all flights*, which read as re-applying it. The button now names the
+  action — *Delete filter* (was *Remove filter*), *Enable*, *Reset to shipped*, … — in the menu,
+  the dialog and the filter editor.
+- **"Look at this inbox item" takes the item's title** (Spec 16 v1.13). The prompt asked for a
+  candidate id the Research inbox never shows; it now takes the title (or a few words of it), and
+  without one Claude lists the open items and asks.
+- **Investigation guide §0** (Spec 16 v1.11, F22): what the owner reports seeing is of the EFIS and
+  the real engine, not of the application.
+
+### Documentation
+
+New page *Events: every occurrence, across your flights*; the first-flight walkthrough, limits and
+events, Trends and the glossary point to it. Flights' Insights column, the filter charts' reading
+axis and *Delete filter* described where they appear. Screenshots retaken: Flights, the Events
+page, a filtered event card, a filter's Journal card.
+
+---
+
 ## 1.2.0 — November 28, 2026
 
 **Two figures from the Operators Manual: the normal range and the outer bound** (Spec 09 v0.22–v0.23

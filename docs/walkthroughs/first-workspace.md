@@ -48,8 +48,10 @@ When it finishes, a notice sums up what happened — on N117ZS's 126 logs, *63 n
 
 <figure class="screenshot" markdown>
 ![The Flights page after the first analysis](../img/flights-overview.png){ .screenshot }
-<figcaption>The summary of the first analysis, then every flight with its date, duration, engine hours, insights and source.</figcaption>
+<figcaption>Every flight with its date, route, duration, engine hours, insights and source.</figcaption>
 </figure>
+
+The **Insights** column gives each flight's worst severity and how many events it had at that severity — *WARNING 1*, *CAUTION 2*. Info is left out of the count: a flight with only info readings shows *—*. Hover over the badge for the breakdown by limit.
 
 !!! warning "This workspace lives in your browser"
     Clearing the site's data would remove it. Before you go further, see [step 7, Keep a copy](#7-keep-a-copy) — an export takes a few seconds.
