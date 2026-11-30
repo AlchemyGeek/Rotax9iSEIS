@@ -313,7 +313,7 @@ export function LimitFiltersSection({ onCount }: Props = {}) {
               </div>
             )}
             {h && limit && filter.target.kind !== "cas" && h.series.length > 0 && (
-              <FilterHealthCharts health={h} unit={limit.unit} limitValue={limit.limit_value} stratifyKind={limit.stratify_by} />
+              <FilterHealthCharts health={h} unit={limit.unit} limitValue={limit.limit_value} limitType={limit.limit_type} stratifyKind={limit.stratify_by} />
             )}
             <div style={{ display: "flex", gap: 14, fontSize: 11, color: "var(--text-tertiary)", alignItems: "center", flexWrap: "wrap" }}>
               <span>

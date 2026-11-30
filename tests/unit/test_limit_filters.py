@@ -561,6 +561,10 @@ def test_monitor_stable():
     h = _health(_TYPICAL + [(1.1, 21.0, None)] * 3, 12)
     assert h["status"] == "stable" and h["reasons"] == []
     assert sum(s["monitored"] for s in h["series"]) == 3
+    # Spec 09 v0.25 §12.2: each point carries the reading and the seconds, not only the excess and the share.
+    s0 = h["series"][0]
+    assert s0["peak_value"] == round(CAT["fuel_press_max"]["limit_value"] + s0["peak_excess"], 4)
+    assert s0["time_above_s"] == 60.0
     assert h["frozen_baseline"]["peak_excess"]["n"] == 12
 
 

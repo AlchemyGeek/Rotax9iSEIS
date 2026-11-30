@@ -13,6 +13,31 @@ function withUnit(v: number, unit: string): string {
   return unit === "%" || unit.startsWith("\u00b0") ? `${v}${unit}` : `${v} ${unit}`;
 }
 
+// "31 s", "3 min 41 s", "1 h 05 min".
+export function formatSeconds(s: number): string {
+  const t = Math.round(s);
+  if (t < 60) return `${t} s`;
+  if (t < 3600) return `${Math.floor(t / 60)} min${t % 60 ? ` ${t % 60} s` : ""}`;
+  return `${Math.floor(t / 3600)} h ${String(Math.floor((t % 3600) / 60)).padStart(2, "0")} min`;
+}
+
+// A round axis top and step for 4 intervals, so a second axis can share them.
+function niceScale(max: number): { top: number; step: number } {
+  const raw = Math.max(max, 1e-9) / 4;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = ([1, 2, 2.5, 5, 10].find((m) => m * mag >= raw) ?? 10) * mag;
+  return { top: step * 4, step };
+}
+
+// The reading for an excess: the limit plus it, below the limit for a MIN.
+export function readingFor(limitValue: number, limitType: "MIN" | "MAX" | undefined, excess: number): number {
+  return limitType === "MIN" ? limitValue - excess : limitValue + excess;
+}
+
+function fmtNum(v: number): string {
+  return Number.isInteger(v) ? `${v}` : v.toFixed(Math.abs(v) >= 100 ? 0 : 1);
+}
+
 function chartOption({
   series,
   field,
@@ -20,6 +45,8 @@ function chartOption({
   band,
   byWeather,
   showReference,
+  limitValue,
+  limitType,
 }: {
   series: Series;
   field: "peak_excess" | "block_s" | "time_above_pct";
@@ -27,8 +54,14 @@ function chartOption({
   band?: number | null;
   byWeather: boolean;
   showReference: boolean;
+  limitValue?: number;
+  limitType?: "MIN" | "MAX";
 }): EChartsOption {
   const pts = series.filter((s) => s[field] !== null && s[field] !== undefined && s.engine_hours !== null);
+  // Spec 09 v0.25 §12.2: the excess chart also reads as the reading itself,
+  // on a right-hand axis that shares the left one's ticks.
+  const readingAxis = field === "peak_excess" && limitValue !== undefined;
+  const scale = readingAxis ? niceScale(Math.max(...pts.map((s) => s[field] as number), band ?? 0)) : null;
   // The reference span covers every reference flight, plotted or not — a
   // reference flight without an exceedance has no magnitude point.
   const ref = showReference ? series.filter((s) => s.in_reference && s.engine_hours !== null).map((s) => s.engine_hours as number) : [];
@@ -44,7 +77,7 @@ function chartOption({
   };
   return {
     animation: false,
-    grid: { left: 58, right: 12, top: 10, bottom: 26 },
+    grid: { left: 58, right: readingAxis ? 58 : 12, top: 10, bottom: 26 },
     tooltip: {
       trigger: "item",
       backgroundColor: colors.panelControl,
@@ -54,9 +87,20 @@ function chartOption({
         const s = pts[(p as { dataIndex: number }).dataIndex];
         if (!s) return "";
         const v = s[field] as number;
+        const side = limitType === "MIN" ? "min" : "max";
+        const reading = s.peak_value ?? (limitValue !== undefined ? readingFor(limitValue, limitType, v) : null);
+        const valueLines =
+          field === "peak_excess"
+            ? [
+                `${withUnit(Number(v.toFixed(2)), unit)} past the limit`,
+                reading !== null && limitValue !== undefined ? `reading ${withUnit(Number(fmtNum(reading)), unit)} (${side} ${withUnit(limitValue, unit)})` : "",
+              ]
+            : field === "time_above_pct"
+              ? [`${v.toFixed(1)}% of engine time${s.time_above_s !== null && s.time_above_s !== undefined ? ` · ${formatSeconds(s.time_above_s)}` : ""}`]
+              : [`${v.toFixed(0)} ${unit}`];
         return [
           `${s.date ?? ""} · ${s.engine_hours?.toFixed(1)} h`,
-          `${v.toFixed(field === "time_above_pct" ? 1 : 2)} ${unit}`,
+          ...valueLines,
           s.band ? `band: ${bandLabel(s.band)}` : "",
           showReference && s.in_reference ? "reference flight" : "",
           s.breaches ? `${s.breaches} beyond the filter` : s.events ? `${s.events} event(s), all within the filter` : "",
@@ -72,12 +116,25 @@ function chartOption({
       axisLine: { lineStyle: { color: colors.border } },
       splitLine: { show: false },
     },
-    yAxis: {
-      type: "value",
-      scale: false,
-      axisLabel: { color: colors.textTertiary, fontSize: 10, fontFamily: fontMono, formatter: (v: number) => withUnit(v, unit) },
-      splitLine: { lineStyle: { color: colors.borderSubtle } },
-    },
+    yAxis: [
+      {
+        type: "value",
+        scale: false,
+        ...(scale ? { min: 0, max: scale.top, interval: scale.step } : {}),
+        axisLabel: { color: colors.textTertiary, fontSize: 10, fontFamily: fontMono, formatter: (v: number) => withUnit(v, unit) },
+        splitLine: { lineStyle: { color: colors.borderSubtle } },
+      },
+      ...(scale && limitValue !== undefined
+        ? [{
+            type: "value" as const,
+            position: "right" as const,
+            min: 0, max: scale.top, interval: scale.step,
+            axisLabel: { color: colors.textTertiary, fontSize: 10, fontFamily: fontMono,
+              formatter: (v: number) => withUnit(Number(fmtNum(readingFor(limitValue, limitType, v))), unit) },
+            splitLine: { show: false },
+          }]
+        : []),
+    ],
     series: [
       {
         type: "scatter",
@@ -130,11 +187,13 @@ export function FilterHealthCharts({
   health,
   unit,
   limitValue,
+  limitType,
   stratifyKind,
 }: {
   health: FilterHealth;
   unit: string;
   limitValue: number;
+  limitType?: "MIN" | "MAX";
   stratifyKind?: string | null;
 }) {
   const [byWeather, setByWeather] = useState(false);
@@ -160,8 +219,9 @@ export function FilterHealthCharts({
         band: isOverboost && band !== null && band !== undefined ? limitValue + band : band,
         byWeather,
         showReference,
+        ...(isOverboost ? {} : { limitValue, limitType }),
       }),
-    [health, magField, isOverboost, unit, band, limitValue, byWeather, showReference],
+    [health, magField, isOverboost, unit, band, limitValue, limitType, byWeather, showReference],
   );
   const pctOption = useMemo(
     () => chartOption({ series: health.series, field: "time_above_pct", unit: "%", byWeather, showReference }),
@@ -182,12 +242,12 @@ export function FilterHealthCharts({
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       <div style={{ display: "grid", gridTemplateColumns: isOverboost ? "1fr" : "1fr 1fr", gap: 12 }}>
         <div>
-          <ChartTitle>{isOverboost ? "Longest overboost block (s)" : `How far past the limit (${unit})`}</ChartTitle>
+          <ChartTitle>{isOverboost ? "Longest overboost block (s)" : `How far past the limit (${unit}) · the reading on the right`}</ChartTitle>
           <EChartBase option={magOption} height={140} />
         </div>
         {!isOverboost && (
           <div>
-            <ChartTitle>Time past the limit (% of engine time)</ChartTitle>
+            <ChartTitle>Time past the limit (% of engine time; the time on hover)</ChartTitle>
             <EChartBase option={pctOption} height={140} />
           </div>
         )}

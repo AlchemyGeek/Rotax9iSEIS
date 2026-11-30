@@ -1389,6 +1389,10 @@ export interface FilterHealth {
     peak_excess?: number | null;
     block_s?: number | null;
     time_above_pct?: number | null;
+    // Spec 09 v0.25 §12.2: the worst reading itself (the limit plus its
+    // excess, below it for a MIN limit) and the seconds behind time_above_pct.
+    peak_value?: number | null;
+    time_above_s?: number | null;
     events: number;
     suppressed: number;
     breaches: number;

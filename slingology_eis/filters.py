@@ -21,6 +21,7 @@ from typing import Optional
 import pandas as pd
 
 from .contract import Diagnostic
+from .limits import _covered_s
 
 # §13 constants — initial placeholders, to be tuned on the full log set.
 N_MIN = 10                    # z reference and band comparison (shared with baseline_deviation)
@@ -56,6 +57,13 @@ def target_key(filter_: dict) -> Optional[str]:
     if t.get("kind") == "limit":
         return t.get("limit_id")
     return filter_.get("limit_id")  # pre-v0.18 record not yet migrated
+
+
+def _peak_value(limit: dict, excess: Optional[float]) -> Optional[float]:
+    """The flight's worst reading: the limit value plus its excess (below it for a MIN limit)."""
+    if excess is None:
+        return None
+    return round(limit["limit_value"] - excess if limit.get("limit_type") == "MIN" else limit["limit_value"] + excess, 4)
 
 
 def event_target_key(event: dict) -> str:
@@ -914,6 +922,7 @@ def evaluate_filter_health(flight_analyses: list, fleet, filters: list[dict], en
             fa = fas.get(fid)
             band = flight_band(fa, limit) if fa else p.get("band")
             events = suppressed = breaches = by_phase = 0
+            time_above_s = None
             if fa is not None:
                 evs = with_event_phases([e for e in fa.exceedances if event_target_key(e) == lid], fa.phases)
                 if ob:
@@ -926,6 +935,9 @@ def evaluate_filter_health(flight_analyses: list, fleet, filters: list[dict], en
                         else:
                             breaches = 1
                 else:
+                    # §12.2 (v0.24): the seconds behind time_above_pct, from the
+                    # same union of event spans (limits._covered_s).
+                    time_above_s = round(_covered_s([e for e in fa.exceedances if event_target_key(e) == lid]), 1)
                     z_ref = comparison_set(frozen_mag, band)[0] if (f.get("magnitude") or {}).get("mode") == "z" else None
                     for e in evs:
                         events += 1
@@ -940,6 +952,9 @@ def evaluate_filter_health(flight_analyses: list, fleet, filters: list[dict], en
                 "in_reference": fid in ref_set, "monitored": i > last_ref_pos,
                 **({} if cas else {("block_s" if ob else "peak_excess"): (mag_pts.get(fid) or {}).get("value")}),
                 **({"time_above_pct": (pct_pts.get(fid) or {}).get("value")} if pct_key else {}),
+                # Spec 09 v0.25 §12.2: the reading itself beside how far past the limit it went.
+                **({} if (cas or ob) else {"peak_value": _peak_value(limit, (mag_pts.get(fid) or {}).get("value"))}),
+                **({"time_above_s": time_above_s} if pct_key else {}),
                 "events": events, "suppressed": suppressed, "breaches": breaches,
                 "suppressed_by_phase": by_phase,
             })
