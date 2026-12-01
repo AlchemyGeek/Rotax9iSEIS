@@ -78,9 +78,6 @@ analysed (it always covers the whole power-up, with the engine start, a reliable
 throttle position). Keep the logs in a folder of your own; the app reads from it and never
 changes it.
 
-No logs of your own yet? The [sample workspace](https://github.com/AlchemyGeek/Rotax9iSEIS/releases/tag/sample-workspace)
-— 19 flights of N117ZS with its owner's filters — imports from Settings → App → *Import workspace…*.
-
 Tested on macOS Chrome and macOS Safari. (The local server also works from iPad Safari; the
 in-browser mode on iPad is not a current target.) Investigations need Claude Desktop on macOS
 (Apple silicon or Intel) and a Claude account; the extension bundles everything else.

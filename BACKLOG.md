@@ -61,19 +61,13 @@ durations, cruise dwell, smoothing windows) stay correct. The honest long-term f
 ### P6. Documentation site — next steps
 **Type:** docs · **Owner:** Spec 13
 Live at https://alchemygeek.github.io/Rotax9iSEIS/ with the browser-first walkthrough, the
-research paper, a sample workspace (release `sample-workspace`) and header links to the app and
+research paper and header links to the app and
 the feedback board. Open: retake the screenshot batch after each UI change (last retaken for 1.2.1, in the
 browser mode on 61 flights: Flights, the Events page and a filtered event card, a filter's
 Journal card; the walkthrough's idle-RPM filter card `decision-filter-card.png` predates the
 filter charts' reading axis and is next to retake); the generated
 "what's new" page the Settings → Engine tab points at; searchable/askable via an AI assistant, as
 Spec 13 first imagined.
-
-### P8. Try the app with the sample workspace in one click
-**Type:** code · **Owner:** Spec 03 (empty workspace)
-A *Try it with sample data* link on the empty-workspace screen that fetches the sample workspace
-and imports it. Needs the zip served from the Pages site beside the app (no cross-site fetch);
-until then the docs link to the release asset and the pilot imports it by hand.
 
 ---
 
