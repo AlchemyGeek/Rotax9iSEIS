@@ -26,6 +26,8 @@ Each candidate rule was run over one aircraft's 60 flights (April–October 2026
 | Idle | 161 | 59 | 7 | 95 s (39–235) |
 | Warm-up | 44 | 44 | 1 | 256 s (162–324) |
 
+These are the figures the presets were chosen on. From engine 1.2.3, which labels the taxi-in after landing as taxi, the same logs give 96 full-power slices over 59 flights (one flight's taxi-in had carried it over the ten-minute minimum, so it is now a short flight), and *Idle* finds more slices because the taxi-in now counts. The preset definitions are unchanged.
+
 What the measurement changed, and why some flights have several slices:
 
 - **Full-power segment** — kept as first written. Flights with several slices are touch-and-go sessions (up to nine takeoffs in one flight). The app's phase labelling marks one takeoff roll per landing sequence and misses touch-and-go rolls, so the rule sees more takeoffs than the phases do; that is a fact about the phases, not the rule.

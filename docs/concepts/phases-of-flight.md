@@ -1,7 +1,7 @@
 # Phases of flight
 
 <div class="in-brief" markdown>
-**In brief.** The app splits every flight into phases — pre-start, engine start, warm-up, taxi, takeoff roll, climb, cruise, descent, approach, landing roll, shutdown — from the RPM, airspeed and altitude in the log, with nothing for you to label. Almost everything else depends on this: cylinder balance is measured in cruise, boost on the takeoff roll, and a reading that is *expected* to be out of range during the pump test or at shutdown is only known to be expected because the app knows the phase. You see the phases as coloured bands on the Flight view timeline.
+**In brief.** The app splits every flight into phases — pre-start, engine start, warm-up, taxi, takeoff roll, climb, cruise, descent, approach, landing roll, shutdown — from the RPM, airspeed, ground speed and altitude in the log, with nothing for you to label. Almost everything else depends on this: cylinder balance is measured in cruise, boost on the takeoff roll, and a reading that is *expected* to be out of range during the pump test or at shutdown is only known to be expected because the app knows the phase. You see the phases as coloured bands on the Flight view timeline.
 </div>
 
 ## Why phases come first
@@ -22,16 +22,16 @@ Without phase awareness the low-voltage limit "fired" on half the flights as the
 | **Pre start** | Avionics on, engine not running. |
 | **Engine start** | RPM coming up from zero. |
 | **Warm-up** | Engine running, aircraft stationary. |
-| **Taxi** | Moving on the ground. A run-up that drops back to idle without leaving the ground stays in taxi. |
+| **Taxi** | Moving on the ground, out to the runway and back in after landing. A run-up that drops back to idle without leaving the ground stays in taxi. |
 | **Takeoff roll** | High RPM, still below flying speed and close to the ground. |
 | **Climb** | Flying and gaining height steadily. |
 | **Cruise** | Flying with the altitude held for long enough to settle — about a minute. |
 | **Descent** | Losing height steadily. |
 | **Approach** | Low and slowing, near the end of the flight. |
-| **Landing roll** | Back on the ground, slowing, RPM low. |
+| **Landing roll** | Back on the ground and slowing, until the aircraft is down to taxi speed. |
 | **Shutdown** | Engine stopping. |
 
-Everything is read from the log's own channels — RPM, indicated airspeed, altitude, vertical speed — after a little smoothing so that a single noisy reading cannot flip a phase. Field elevation is taken from the altitude while stationary before takeoff, and re-read wherever the aircraft next touches down, so a flight that lands at a higher airfield than it left still ends correctly.
+Everything is read from the log's own channels — RPM, indicated airspeed, GPS ground speed, altitude, vertical speed — after a little smoothing so that a single noisy reading cannot flip a phase. Field elevation is taken from the altitude while stationary before takeoff, and re-read wherever the aircraft next touches down, so a flight that lands at a higher airfield than it left still ends correctly. The aircraft counts as back on the ground once both airspeed and ground speed are low, not when the power comes back: a taxi-in at taxi power is taxi, not descent or approach. A log without a ground-speed channel falls back to the RPM.
 
 The caption under the timeline chart lists how long the flight spent in each phase: *taxi 6m 0s · takeoff roll 14s · climb 1m 51s · cruise 7m 20s …* Hover the chart and the phase at the cursor is named.
 
