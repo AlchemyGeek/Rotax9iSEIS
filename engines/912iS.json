@@ -53,7 +53,7 @@
       "unit": "rpm",
       "max_val": 5800,
       "severity": "WARNING",
-      "note": "5,800 rpm is the absolute ceiling, never permitted; the 5-minute allowance above 5,500 rpm is the overboost limit",
+      "note": "5,800 rpm is the absolute ceiling, never permitted; the 5-minute allowance above 5,500 rpm is the take-off power time limit",
       "filter_policy": { "magnitude_modes": ["absolute"], "duration_allowed": false, "phases_allowed": false, "max_band_abs": 30 }
     },
 
@@ -234,6 +234,9 @@
     "rpm_threshold": 5500,
     "power_pct_threshold": 100,
     "limit_s": 300,
+    "label": "Take-off power time limit",
+    "description": "Take-off power, above 5,500 rpm or 100 % power, for more than 5 minutes",
+    "wording": { "block": "block at take-off power", "time": "time at take-off power" },
     "note": "Naturally aspirated engine — no boost. Block retained only because it is the single owner of the OM 5-minute take-off rule: 5,800 rpm / 100% power for max. 5 min (OM 2.1 Engine speed).",
     "filter_policy": { "magnitude_modes": ["absolute", "percent"], "duration_allowed": false, "phases_allowed": false }
   },

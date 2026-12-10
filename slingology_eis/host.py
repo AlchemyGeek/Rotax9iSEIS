@@ -868,7 +868,8 @@ def op_get_trends_panels(params: dict, ctx: dict) -> Any:
     register = _help.load_register() or {"topics": []}
     filters = ws.load_filters(ctx["workspace_dir"])["filters"]
     filtered_limit_ids = {_filters.target_key(f) for f in filters}
-    panels = build_trends_panels(fleet, register, filtered_limit_ids)
+    engine_cfg, _ = _current_engine(ctx)
+    panels = build_trends_panels(fleet, register, filtered_limit_ids, engine_config=engine_cfg)
     # Spec 12 v0.10 G2: a CAS panel shows its duration filter as a header
     # note, not a band — the web needs the duration to say so.
     durations = {_filters.target_key(f): (f.get("duration") or {}).get("max_event_s") for f in filters}

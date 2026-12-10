@@ -992,7 +992,7 @@ def evaluate_filter_health(flight_analyses: list, fleet, filters: list[dict], en
             # (field, frozen stats, z threshold, pilot wording, value format, suffix after the values)
             checks = [("block_s" if ob else "peak_excess", frozen_mag,
                        resolve_outlier_z_threshold(baseline_config, mag_key),
-                       "the longest overboost block was longer than usual" if ob
+                       f"the longest {(limit.get('wording') or {}).get('block', 'overboost block')} was longer than usual" if ob
                        else "went further past the limit than usual",
                        (lambda v: f"{v:.0f} s") if ob else (lambda v: f"{_fmt_value(v)} {unit}"),
                        "" if ob else f" {past} the limit")]

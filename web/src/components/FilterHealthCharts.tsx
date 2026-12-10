@@ -189,8 +189,10 @@ export function FilterHealthCharts({
   limitValue,
   limitType,
   stratifyKind,
+  blockLabel,
 }: {
   health: FilterHealth;
+  blockLabel?: string; // the take-off power time limit's block, named by the engine profile
   unit: string;
   limitValue: number;
   limitType?: "MIN" | "MAX";
@@ -242,7 +244,7 @@ export function FilterHealthCharts({
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       <div style={{ display: "grid", gridTemplateColumns: isOverboost ? "1fr" : "1fr 1fr", gap: 12 }}>
         <div>
-          <ChartTitle>{isOverboost ? "Longest overboost block (s)" : `How far past the limit (${unit}) · the reading on the right`}</ChartTitle>
+          <ChartTitle>{isOverboost ? `Longest ${blockLabel ?? "continuous block"} (s)` : `How far past the limit (${unit}) · the reading on the right`}</ChartTitle>
           <EChartBase option={magOption} height={140} />
         </div>
         {!isOverboost && (

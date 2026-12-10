@@ -24,7 +24,9 @@ from . import __version__
 from .cas import CAS_EVENT_CLASSES, CLASSIFIED_CAS_IDS, ECU_CLASSES, extract_engine_ecu_runs, parse_cas, takeoff_not_detected
 from .contract import CONTRACT_VERSION, Diagnostic, Provenance, content_hash, engine_profile_ref
 from .fleet import MIN_FLIGHTS_FOR_CONFIDENCE, compute_flight_metrics
-from .limits import check_exceedances, engine_running_s, limit_catalog, normal_range_text, per_limit_metrics
+from .limits import (
+    check_exceedances, engine_running_s, limit_catalog, normal_range_text, overboost_wording, per_limit_metrics,
+)
 from .loader import (
     AXIS_FORMATS, assignment_target, flight_fingerprint, flight_id as _flight_id, load_log_bytes,
     source_key as _source_key,
@@ -1651,6 +1653,7 @@ def _any_limit_id(metric_id: str) -> Optional[str]:
 
 def build_trends_panels(
     fleet: "FleetAnalysis", register: dict, filtered_limit_ids: Optional[set] = None,
+    engine_config: Optional[dict] = None,
 ) -> list[dict]:
     """
     Spec 12 R3.3/§8: panel layout the web can build without a frontend
@@ -1665,6 +1668,11 @@ def build_trends_panels(
     """
     filtered_limit_ids = filtered_limit_ids or set()
     panels: dict[str, dict] = {}
+    # The take-off power time limit's name and phrases come from the
+    # profile (912iS: no boost wording); every other limit panel is named
+    # by its catalogue label. Without a profile, labels are left to the page.
+    ob_wording = overboost_wording(engine_config) if engine_config else None
+    limit_labels = {e["id"]: e["label"] for e in limit_catalog(engine_config)} if engine_config else {}
 
     for metric_id in fleet.metrics:
         topic_id = _FLEET_METRIC_TOPIC.get(metric_id)
@@ -1675,11 +1683,16 @@ def build_trends_panels(
             continue
         panel_id = trends_decl["panel"]
         panels.setdefault(panel_id, {"panel": panel_id, "metrics": []})
-        panels[panel_id]["metrics"].append({
+        entry = {
             "metric_id": metric_id, "role": trends_decl.get("role", "primary"),
             "worsening": trends_decl.get("worsening", "either"),
             "phrasing": trends_decl.get("phrasing"),
-        })
+        }
+        if topic_id == "overboost_time" and ob_wording is not None:
+            entry["label"] = ob_wording["time"]
+            entry["phrasing"] = {"higher": f"spending more {ob_wording['time']} than it used to",
+                                 "lower": f"spending less {ob_wording['time']} than it used to"}
+        panels[panel_id]["metrics"].append(entry)
 
     # R3.2: per-limit metrics carry no register entry — phrasing/worsening
     # derive from the limit itself (always "higher", R1.6), generic rather
@@ -1714,6 +1727,12 @@ def build_trends_panels(
                         for m in metrics],
             "_most_recent_hours": most_recent_hours,
         }
+        if lid in limit_labels:
+            panels[f"limit:{lid}"]["label"] = limit_labels[lid]
+        if ob_wording is not None:
+            for m in panels[f"limit:{lid}"]["metrics"]:
+                if m["metric_id"] == f"limit_{lid}_block_s":
+                    m["label"] = f"longest {ob_wording['block']}"
 
     # Spec 12 v0.10 §3.7 G1–G3: one generated panel per classified CAS
     # alert, from its per-flight event count — the event strip and the
@@ -2371,7 +2390,8 @@ def evaluate_insights(
             ob_close_call = None
         ob_total = fm.get("overboost_total_s", {}).get("value")
         ob_max = fm.get("overboost_max_block_s", {}).get("value")
-        raw = topics.overboost(ob_total, ob_max, ob_limit, close_call_s=ob_close_call)
+        raw = topics.overboost(ob_total, ob_max, ob_limit, close_call_s=ob_close_call,
+                               label=((ob_om or {}).get("wording") or {}).get("label", "Overboost"))
         for ins in raw["insights"]:
             if ob_om is not None:
                 ins["filterable"] = _filters.resolve_filter_policy(ob_om)["filterable"]

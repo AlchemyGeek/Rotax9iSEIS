@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ShiftEvent } from "../types/contract";
-import { metricLabel, panelLabel } from "../lib/trendsUnits";
+import { metricLabel, panelLabel, type TrendsLabels } from "../lib/trendsUnits";
 import { ScopeCaption } from "./ScopeCaption";
 import { APPLY_LABEL } from "../lib/scope";
 
@@ -13,12 +13,13 @@ import { APPLY_LABEL } from "../lib/scope";
 
 interface Props {
   events: ShiftEvent[];
+  labels?: TrendsLabels; // engine-supplied panel/metric names (trendsLabels)
   onOpenPanel: (panel: string, flightIds: string[]) => void;
   onDelete: (eventId: string) => void;
   busyId?: string | null;
 }
 
-export function PastChanges({ events, onOpenPanel, onDelete, busyId }: Props) {
+export function PastChanges({ events, labels, onOpenPanel, onDelete, busyId }: Props) {
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
   const closed = events
@@ -40,7 +41,7 @@ export function PastChanges({ events, onOpenPanel, onDelete, busyId }: Props) {
           <ScopeCaption scope="metric" />
           {closed.map((ev) => {
             const panel = ev.panel ?? "";
-            const label = ev.panel ? `${panelLabel(ev.panel)} · ${metricLabel(ev.metric_id)}` : panelLabel(panel) || metricLabel(ev.metric_id);
+            const label = ev.panel ? `${panelLabel(ev.panel, labels)} · ${metricLabel(ev.metric_id, undefined, labels)}` : panelLabel(panel, labels) || metricLabel(ev.metric_id, undefined, labels);
             return (
               <div
                 key={ev.id}

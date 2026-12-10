@@ -9,7 +9,7 @@ import { NeverExceededGroup } from "../components/NeverExceededGroup";
 import { ChangeSummaryList } from "../components/ChangeSummaryList";
 import { PastChanges } from "../components/PastChanges";
 import { cylinderFocusFor, hasCylinderBalance } from "../lib/cylinders";
-import { metricLabel, panelLabel, unitFor } from "../lib/trendsUnits";
+import { metricLabel, panelLabel, trendsLabels, unitFor } from "../lib/trendsUnits";
 import { computeTiers, panelHasDetailStrips } from "../lib/trendsTiers";
 import { fleetAnalysis as fixtureFleet, flightAnalysis as fixtureFlight, trendsPanels as fixturePanels } from "../lib/fixtures";
 import { getEngineClient } from "../lib/engineClient";
@@ -28,6 +28,7 @@ export function Trends() {
 
   const [fleet, setFleet] = useState<FleetAnalysis>(fixtureFleet);
   const [panels, setPanels] = useState<TrendsPanel[]>(fixturePanels);
+  const labels = useMemo(() => trendsLabels(panels), [panels]);
   const [engineId, setEngineId] = useState(fixtureFlight.provenance.engine_profile.id);
   const [usingFixture, setUsingFixture] = useState(true);
   // A reachable server with a workspace that has no flights yet: an empty
@@ -257,13 +258,14 @@ export function Trends() {
         ) : (
           <>
         <ChangeSummaryList fleet={fleet} panels={panels} onOpenPanel={openPanel} onOpenFlights={openFlights} />
-        <PastChanges events={fleet.shift_history} onOpenPanel={openPanel} onDelete={deleteEvent} busyId={deleteBusy} />
+        <PastChanges events={fleet.shift_history} labels={labels} onOpenPanel={openPanel} onDelete={deleteEvent} busyId={deleteBusy} />
 
         <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 20 }}>
           {tier1.map((panel) => renderPanel(panel))}
           {tier2.map((panel) => renderPanel(panel))}
           <NeverExceededGroup
             panels={tier3}
+            labels={labels}
             fleet={fleet}
             highlightFlight={highlightFlight}
             onOpenFlight={(id) => navigate(`/flights/${id}`)}
@@ -309,7 +311,7 @@ export function Trends() {
           style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 16px", cursor: "pointer" }}
         >
           <span style={{ fontSize: 14, fontWeight: 700 }}>
-            {panelLabel(panel.panel)}
+            {panelLabel(panel.panel, labels)}
             {panel.panel === "fuel" && (
               <span style={{ marginLeft: 8, fontSize: 10, fontWeight: 600, color: "var(--text-tertiary)", border: "1px solid var(--border)", borderRadius: 999, padding: "1px 6px" }}>
                 planning
@@ -409,7 +411,7 @@ export function Trends() {
                       metric={metric}
                       label={metricLabel(m.metric_id, metric.outer_value != null
                         ? { value: metric.outer_value, unit: fleet.metrics[m.metric_id.replace(/_time_beyond_outer_pct$/, "_peak_excess")]?.unit }
-                        : undefined)}
+                        : undefined, labels)}
                       // Spec 12 §11.7 (Session C): per-limit
                       // metrics (and overboost_time) now carry
                       // their real unit from the engine profile;

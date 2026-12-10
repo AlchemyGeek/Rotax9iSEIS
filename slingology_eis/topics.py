@@ -202,7 +202,8 @@ def cyl_deviation(cyls: list[dict]) -> dict:
     return {"analysis": analysis, "insights": insights}
 
 
-def overboost(ob_total, ob_max, ob_limit, close_call_s: Optional[float] = None) -> dict:
+def overboost(ob_total, ob_max, ob_limit, close_call_s: Optional[float] = None,
+              label: str = "Overboost") -> dict:
     """
     Spec 09 v0.12 §10.3: a block past the limit is now an ordinary
     `limit_exceedances` event (§6.4) — this topic no longer reports it
@@ -215,7 +216,8 @@ def overboost(ob_total, ob_max, ob_limit, close_call_s: Optional[float] = None) 
     the exceedance itself no longer does anything special here.
     """
     if ob_max is None:
-        return {"analysis": "Overboost data not available (no RPM channel).", "insights": []}
+        # `label`: the profile's name for the limit (limits.overboost_wording).
+        return {"analysis": f"{label} data not available (no RPM channel).", "insights": []}
     analysis = (
         f"Max continuous block: {ob_max}s. Total this flight: {ob_total}s. "
         f"OM limit: {ob_limit}s."

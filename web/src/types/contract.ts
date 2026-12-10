@@ -101,6 +101,10 @@ export interface LimitDef {
   stratify_by?: string | null;
   filter_policy?: Record<string, unknown>;
   close_call_margin_s?: number;
+  // The take-off power time limit (id "overboost") only: its name and
+  // phrases from the engine profile — "Overboost" on the 915iS/916iS,
+  // no boost wording on the 912iS.
+  wording?: { label: string; block: string; time: string };
   min_rpm?: number | null;
   // Spec 14 §5 Engine tab — phase-aware suppression, read-only display only.
   phases?: string[] | null;
@@ -583,9 +587,11 @@ export interface TrendsPanel {
   cas_id?: string; // present only for a generated "cas:<cas_id>" panel (Spec 12 v0.10)
   filtered?: boolean;
   filter_max_event_s?: number; // CAS panel with a duration filter: shown as a header note
+  label?: string; // a limit panel: the limit's name from the engine profile
 
   metrics: {
     metric_id: string;
+    label?: string; // the take-off power time limit's metrics: named by the engine profile
     role: "primary" | "context";
     worsening: "higher" | "lower" | "either";
     phrasing: { higher: string; lower: string } | null;

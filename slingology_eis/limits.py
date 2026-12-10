@@ -295,6 +295,40 @@ def egt_spread_config(engine_config: dict) -> Optional[dict]:
     return spread
 OVERBOOST_ID = "overboost"
 
+# What a profile without its own wording shows (a custom or older profile):
+# the turbocharged engines' name for the limit.
+_OVERBOOST_WORDING_DEFAULT = {
+    "label": "Overboost",
+    "description": "Above 5,500 rpm or 100 % power for more than 5 minutes",
+    "block": "overboost block",
+    "time": "time over boost",
+}
+
+
+def overboost_wording(engine_config: Optional[dict]) -> dict:
+    """
+    The user-facing name of the take-off power time limit. The limit id
+    stays `overboost` on every engine (filters, journal entries, pins and
+    shift history key on it); only what a pilot reads comes from the
+    profile's `overboost` block: `label` (short name), `description` (one
+    line), and `wording.block` / `wording.time` (the phrases a sentence
+    uses, e.g. "the longest overboost block" / "spending more time over
+    boost"). The 912iS is not turbocharged, so its profile says "Take-off
+    power time limit" and never mentions boost.
+    """
+    ob = (engine_config or {}).get("overboost") or {}
+    wording = ob.get("wording") or {}
+    return {
+        "label": ob.get("label") or _OVERBOOST_WORDING_DEFAULT["label"],
+        "description": ob.get("description") or ob.get("note") or _OVERBOOST_WORDING_DEFAULT["description"],
+        "block": wording.get("block") or _OVERBOOST_WORDING_DEFAULT["block"],
+        "time": wording.get("time") or _OVERBOOST_WORDING_DEFAULT["time"],
+    }
+
+
+def overboost_catalog_label(engine_config: Optional[dict]) -> str:
+    return f"{overboost_wording(engine_config)['label']} (max continuous block)"
+
 
 def validate_limit_ids(engine_config: dict) -> None:
     """
@@ -315,7 +349,7 @@ def validate_limit_ids(engine_config: dict) -> None:
         ids.append((spread.get("high_flow_limit_id", EGT_SPLIT_HIGH_FLOW_ID), "EGT split (high flow)"))
         ids.append((spread.get("low_flow_limit_id", EGT_SPLIT_LOW_FLOW_ID), "EGT split (low flow)"))
     if engine_config.get("overboost"):
-        ids.append((engine_config["overboost"].get("id", OVERBOOST_ID), "Overboost"))
+        ids.append((engine_config["overboost"].get("id", OVERBOOST_ID), overboost_wording(engine_config)["label"]))
     for lid, label in ids:
         if not lid or not isinstance(lid, str):
             raise ValueError(f"Engine profile limit {label!r} has no 'id' (Spec 09 §6.1).")
@@ -466,9 +500,10 @@ def limit_catalog(engine_config: dict) -> list[dict]:
             out.append(entry)
     ob = engine_config.get("overboost") or {}
     if ob:
+        wording = overboost_wording(engine_config)
         entry = {
             "id": ob.get("id", OVERBOOST_ID), "param": "overboost",
-            "label": "Overboost (max continuous block)", "unit": "s",
+            "label": overboost_catalog_label(engine_config), "unit": "s",
             "limit_type": "MAX", "limit_value": ob.get("limit_s", 300),
             # Spec 09 v0.12 §6.4: overboost is the single owner of the OM
             # 5-minute rule (retiring rpm_continuous_max), so it's now an
@@ -477,6 +512,8 @@ def limit_catalog(engine_config: dict) -> list[dict]:
             "severity": "WARNING", "report_in_exceedances": True,
             "stratify_by": ob.get("stratify_by", "da_band"),
             "close_call_margin_s": ob.get("close_call_margin_s", 60),
+            "note": wording["description"],
+            "wording": {"label": wording["label"], "block": wording["block"], "time": wording["time"]},
         }
         if ob.get("filter_policy") is not None:
             entry["filter_policy"] = ob["filter_policy"]
@@ -703,11 +740,11 @@ def check_exceedances(
             if block["duration_s"] <= ob_limit_s:
                 continue
             events.append(ExceedanceEvent(
-                param="overboost", label="Overboost (max continuous block)", unit="s",
+                param="overboost", label=overboost_catalog_label(engine_config), unit="s",
                 severity="WARNING", limit_type="MAX", limit_value=ob_limit_s,
                 observed_value=block["duration_s"],
                 started_at=block["start_time"], ended_at=block["end_time"],
-                duration_s=block["duration_s"], note=ob_cfg.get("note", ""),
+                duration_s=block["duration_s"], note=overboost_wording(engine_config)["description"],
                 limit_id=lid, excess=round(block["duration_s"] - ob_limit_s, 4),
             ))
 

@@ -263,6 +263,9 @@
     "rpm_threshold": 5500,
     "power_pct_threshold": 100,
     "limit_s": 300,
+    "label": "Overboost",
+    "description": "Above 5,500 rpm or 100 % power for more than 5 minutes",
+    "wording": { "block": "overboost block", "time": "time over boost" },
     "note": "Above 5,500 rpm or 100 % power for more than 5 minutes",
     "filter_policy": {
       "magnitude_modes": ["absolute", "percent"],

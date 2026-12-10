@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getEngineClient } from "../lib/engineClient";
-import type { FilterHealth, FilterListEntry, FilterStatus, LimitFilter, WorkspaceRegistryEntry } from "../types/contract";
+import type { FilterHealth, FilterListEntry, FilterStatus, LimitDef, LimitFilter, WorkspaceRegistryEntry } from "../types/contract";
 import { targetLabel } from "../types/contract";
 import { FilterEditor } from "./FilterEditor";
 import { FilterHealthCharts } from "./FilterHealthCharts";
@@ -80,7 +80,26 @@ function formatDate(iso: string | undefined): string {
 }
 
 // Spec 09 §2, for pilots: shown behind "How filters differ from your reference".
+// The density-altitude sentence names only the limits this engine has: the
+// take-off power time limit by its profile name (no "overboost" on the 912iS).
+function densityAltitudeSentence(limits: LimitDef[] | null): string {
+  if (!limits) return "";
+  const map = limits.some((l) => l.param === "map_inhg");
+  const ob = limits.find((l) => l.param === "overboost");
+  const obName = ob ? (ob.wording?.label ?? ob.label) : null;
+  if (map && obName) return ` Manifold pressure and ${obName.charAt(0).toLowerCase()}${obName.slice(1)} are compared by density altitude the same way.`;
+  if (map) return " Manifold pressure is compared by density altitude the same way.";
+  if (obName) return ` The ${obName.charAt(0).toLowerCase()}${obName.slice(1)} is compared by density altitude the same way.`;
+  return "";
+}
+
 function FiltersExplainer() {
+  const [limits, setLimits] = useState<LimitDef[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    client.getEngineLimits().then((r) => { if (live) setLimits(r.limits); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
   return (
     <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.55, background: "var(--bg)", borderRadius: 8, padding: "10px 12px" }}>
       <p style={{ margin: "0 0 6px" }}>
@@ -99,7 +118,7 @@ function FiltersExplainer() {
       <p style={{ margin: 0 }}>
         For temperature-sensitive limits (such as oil, coolant and EGT temperatures, and fuel pressure), each new flight is
         compared with your reference flights in similar outside temperature once there are at least 10 of them, so a cold-day
-        reading isn't mistaken for a change. Manifold pressure and overboost are compared by density altitude the same way.
+        reading isn't mistaken for a change.{densityAltitudeSentence(limits)}
       </p>
     </div>
   );
@@ -313,7 +332,7 @@ export function LimitFiltersSection({ onCount }: Props = {}) {
               </div>
             )}
             {h && limit && filter.target.kind !== "cas" && h.series.length > 0 && (
-              <FilterHealthCharts health={h} unit={limit.unit} limitValue={limit.limit_value} limitType={limit.limit_type} stratifyKind={limit.stratify_by} />
+              <FilterHealthCharts health={h} unit={limit.unit} limitValue={limit.limit_value} limitType={limit.limit_type} stratifyKind={limit.stratify_by} blockLabel={limit.wording?.block} />
             )}
             <div style={{ display: "flex", gap: 14, fontSize: 11, color: "var(--text-tertiary)", alignItems: "center", flexWrap: "wrap" }}>
               <span>

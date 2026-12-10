@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { EventStrip } from "./EventStrip";
-import { panelLabel } from "../lib/trendsUnits";
+import { panelLabel, type TrendsLabels } from "../lib/trendsUnits";
 import type { FleetAnalysis, TrendsPanel } from "../types/contract";
 
 // Spec 12 §9.1 (Session F) — tier 3: one collapsed group at the
@@ -15,6 +15,7 @@ interface Props {
   fleet: FleetAnalysis;
   highlightFlight: string | null;
   onOpenFlight: (flightId: string) => void;
+  labels?: TrendsLabels; // engine-supplied panel names (trendsLabels)
 }
 
 function representativeMetricId(panel: TrendsPanel): string | undefined {
@@ -33,7 +34,7 @@ function groupSummary(panels: TrendsPanel[]): string {
   return parts.join(", ");
 }
 
-export function NeverExceededGroup({ panels, fleet, highlightFlight, onOpenFlight }: Props) {
+export function NeverExceededGroup({ panels, fleet, highlightFlight, onOpenFlight, labels }: Props) {
   const [open, setOpen] = useState(false);
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
   if (panels.length === 0) return null;
@@ -69,7 +70,7 @@ export function NeverExceededGroup({ panels, fleet, highlightFlight, onOpenFligh
                   })}
                   style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "6px 4px", cursor: "pointer", fontSize: 12 }}
                 >
-                  <span>{panelLabel(panel.panel)}</span>
+                  <span>{panelLabel(panel.panel, labels)}</span>
                   <span style={{ color: "var(--text-tertiary)" }}>
                     {events.length} tick{events.length === 1 ? "" : "s"} &middot; {panel.cas_id ? "never seen" : "never exceeded"} on {events.length} flight{events.length === 1 ? "" : "s"}
                     <span style={{ marginLeft: 8 }}>{rowOpen ? "▾" : "▸"}</span>

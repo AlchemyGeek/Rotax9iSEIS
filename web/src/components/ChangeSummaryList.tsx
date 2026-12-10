@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { FleetAnalysis, TrendsPanel } from "../types/contract";
-import { metricLabel, panelLabel, unitFor } from "../lib/trendsUnits";
+import { metricLabel, panelLabel, trendsLabels, unitFor } from "../lib/trendsUnits";
 
 // Spec 12 §7/§7.1 — the change summary: one row per metric/coupled panel
 // that qualifies (§5.6), ranked by the engine (fleet.change_summary),
@@ -26,6 +26,7 @@ export function ChangeSummaryList({ fleet, panels, onOpenPanel, onOpenFlights }:
     for (const p of panels) for (const m of p.metrics) out[m.metric_id] = { panel: p.panel, phrasing: m.phrasing, role: m.role };
     return out;
   }, [panels]);
+  const labels = useMemo(() => trendsLabels(panels), [panels]);
 
   const checkedCount = useMemo(() => Object.values(fleet.metrics).filter((m) => m.shift).length, [fleet]);
   const consideredInRows = fleet.change_summary.reduce((n, r) => n + (r.members?.length ?? 1), 0);
@@ -51,7 +52,7 @@ export function ChangeSummaryList({ fleet, panels, onOpenPanel, onOpenFlights }:
         const unit = unitFor(row.metric_id);
         const delta = shift.recent.mean != null && shift.reference.mean != null ? formatDelta(shift.recent.mean - shift.reference.mean, unit) : "";
         const phrase = decl?.phrasing ? decl.phrasing[shift.direction === "lower" ? "lower" : "higher"] : `${shift.direction} than it used to`;
-        const label = row.panel ? `${panelLabel(row.panel)} · ${metricLabel(row.metric_id)}` : `${panelLabel(panelId)} · ${metricLabel(row.metric_id)}`;
+        const label = `${panelLabel(row.panel ?? panelId, labels)} · ${metricLabel(row.metric_id, undefined, labels)}`;
         const level = shift.level;
         const qualifiers: string[] = [];
         if (shift.bend?.fires) qualifiers.push("and the rate of change has shifted");
@@ -70,7 +71,7 @@ export function ChangeSummaryList({ fleet, panels, onOpenPanel, onOpenFlights }:
           >
             <div style={{ fontSize: 11, color: "var(--text-tertiary)", marginBottom: 2 }}>{label}</div>
             <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>
-              {metricLabel(row.metric_id)} is {delta ? `about ${delta} ` : ""}{phrase}
+              {metricLabel(row.metric_id, undefined, labels)} is {delta ? `about ${delta} ` : ""}{phrase}
               {row.members && row.members.length > 1 && (
                 <span style={{ fontWeight: 400, color: "var(--text-tertiary)" }}> (relative to the other cylinders)</span>
               )}
