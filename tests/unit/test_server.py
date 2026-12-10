@@ -2265,7 +2265,9 @@ def test_get_capabilities(server):
                                 # Spec 16 D17: the website offers the move; a server receives it.
                                 "move_workspace": False,
                                 # Spec 16 S6: a server host under Pyodide has no worker processes.
-                                "bench": not isinstance(server, NodeHost)}
+                                "bench": not isinstance(server, NodeHost),
+                                # Spec 17: Drive sync needs the server's own network access.
+                                "drive_sync": not isinstance(server, NodeHost)}
 
 
 def test_dispatcher_errors_have_distinct_codes(registry_server):

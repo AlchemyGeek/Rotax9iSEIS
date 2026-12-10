@@ -32,6 +32,7 @@ import os
 import re
 import shutil
 import sys
+import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -310,6 +311,7 @@ def build_server(logs_dir: Optional[str], workspace_dir: Optional[str], port: in
     ui_dist = web_dist()
 
     httpd = ThreadingHTTPServer(("127.0.0.1", port), _make_handler(ctx, ui_dist, quiet))
+    httpd.slingology_ctx = ctx  # type: ignore[attr-defined]
     httpd.slingology_workspace_dir = ctx["workspace_dir"]  # type: ignore[attr-defined]
     httpd.slingology_data_location_missing = ctx.get("data_location_missing")  # type: ignore[attr-defined]
     return httpd
@@ -324,7 +326,15 @@ def run_server(logs_dir: Optional[str], workspace_dir: Optional[str], port: int,
         if httpd.slingology_data_location_missing:  # type: ignore[attr-defined]
             print(f"Data location {httpd.slingology_data_location_missing} can't be reached; "  # type: ignore[attr-defined]
                   "the app will ask you to reconnect it or choose another.", file=sys.stderr)
+    # Spec 17 §8: a synced workspace pulls when it opens (in the background:
+    # Drive is never needed to start), and pending pushes go when we stop.
+    ctx = httpd.slingology_ctx  # type: ignore[attr-defined]
+    if "drive_ref" in ctx:
+        ctx["drive_ref"]["ctx"] = ctx
+    threading.Thread(target=_host.drive_on_open, args=(ctx,), daemon=True).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        _host.drive_on_close(ctx)

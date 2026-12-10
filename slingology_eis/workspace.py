@@ -178,6 +178,10 @@ class WorkspaceRegistryEntry:
     flight_count: int = 0
     # Spec 16 D10: the aircraft this workspace belongs to (aircraft.py).
     aircraft_id: Optional[str] = None
+    # Spec 17 §4 (Spec 02 v0.26): the workspace's link to its folder in the
+    # pilot's Google Drive, {"folder_id", "linked_at"}; absent unless the
+    # pilot turned sync on for this workspace.
+    drive_sync: Optional[dict] = None
 
     def to_dict(self) -> dict:
         d = {
@@ -189,6 +193,8 @@ class WorkspaceRegistryEntry:
             d["primary_tail_number"] = self.primary_tail_number
         if self.aircraft_id is not None:
             d["aircraft_id"] = self.aircraft_id
+        if self.drive_sync:
+            d["drive_sync"] = self.drive_sync
         return d
 
     @classmethod
@@ -198,7 +204,7 @@ class WorkspaceRegistryEntry:
             primary_tail_number=d.get("primary_tail_number"),
             created_at=d.get("created_at", ""), last_opened_at=d.get("last_opened_at", ""),
             log_folder_count=d.get("log_folder_count", 0), flight_count=d.get("flight_count", 0),
-            aircraft_id=d.get("aircraft_id"),
+            aircraft_id=d.get("aircraft_id"), drive_sync=d.get("drive_sync") or None,
         )
 
 
@@ -1938,8 +1944,6 @@ async def scan_workspace_async(
     for _skey, _u in unreadable_now.items():
         if _u.get("size") is not None:
             seen_at[(_u.get("log_folder"), _u.get("relative_path"))] = (_skey, (_u["size"], _u["mtime_ms"]))
-    candidates: list[dict] = []          # new logs to admit, in listing order
-    planned_fids: set[str] = set()       # new flights this scan will analyse
     candidates: list[dict] = []          # new logs to admit, in listing order
     planned_fids: set[str] = set()       # new flights this scan will analyse
     turn = 0

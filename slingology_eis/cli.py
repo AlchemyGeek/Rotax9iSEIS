@@ -882,6 +882,65 @@ def cmd_drive_auth(args) -> int:
     return 0
 
 
+_DRIVE_OPS = {"status": "drive_status", "link": "drive_link_workspace", "unlink": "drive_unlink_workspace",
+              "sync": "drive_sync_workspace", "discover": "drive_discover_workspaces"}
+
+
+def cmd_drive(args) -> int:
+    """Spec 17: Drive sync for a workspace, from the command line (the
+    Settings page is a later session)."""
+    from . import host as _host
+    ctx = _host.new_context(log_sources=_DISK_SOURCES, host="server", workspace_arg=args.workspace,
+                            emit_progress=lambda s, u: None)
+    ctx["drive_written_by"] = "cli"
+    params: dict = {}
+    if args.take_drive:
+        params["take_drive"] = list(args.take_drive)
+    reply = _host.reply({"op": _DRIVE_OPS[args.action], "request_id": "cli", "params": params}, ctx)
+    if not reply["ok"]:
+        raise CliOperationError(f"{reply['error']['code']}: {reply['error']['message']}")
+    r = reply["result"]
+    if args.json:
+        _print_json(r)
+        return 0
+    if args.action == "status":
+        a = r["auth"]
+        print(f"Google Drive: {'signed in' if a.get('signed_in') else 'not signed in'}"
+              + (f" as {a['account']}" if a.get("account") else "")
+              + ("" if a.get("configured", True) else " (no OAuth client configured)")
+              + (f" [{a['backend']}]" if a.get("backend") != "google" else ""))
+        w = r.get("workspace")
+        if w:
+            print(f"Workspace {w['workspace_id']}: {'synced' if w['linked'] else 'not synced'}"
+                  + (f", last pull {w['last_pull_at']}, last push {w['last_push_at']}" if w["linked"] else ""))
+            if w["pending_changes"]:
+                print(f"  {len(w['pending_changes'])} change(s) not yet in Drive")
+            for c in w["conflicts"]:
+                print(f"  conflict: {c['path']} changed on another machine — reload it with "
+                      f"`slingology-eis drive sync --take-drive {c['path']}`")
+            if w.get("last_error"):
+                print(f"  last error ({w['last_error']['during']}): {w['last_error']['message']}")
+    elif args.action == "discover":
+        for w in r["workspaces"]:
+            print(f"{w['workspace_id']}  {w['name']}  ({w['engine_model']}, {w['flight_count']} flights)  {w['status']}")
+        if not r["workspaces"]:
+            print("No synced workspaces in this Google Drive yet.")
+    elif args.action == "unlink":
+        print("Sync turned off for this workspace. Its copy in Google Drive is left in place.")
+    else:
+        res = r["sync"]
+        pull, push = res["pull"], res["push"]
+        print(f"Pulled {len(pull['pulled'])} document(s), {len(pull['flights_added'])} flight(s) added, "
+              f"{len(pull['flights_removed'])} removed; pushed {len(push['pushed'])} document(s), "
+              f"{push['logs_uploaded']} log(s) uploaded.")
+        if push["logs_pending"]:
+            print(f"  {len(push['logs_pending'])} log(s) couldn't be read now and will go on the next sync.")
+        for path in res["conflicts"]:
+            print(f"  conflict: {path} changed on another machine; not overwritten. Reload it with "
+                  f"`slingology-eis drive sync --take-drive {path}`, then redo your edit.")
+    return 0
+
+
 def cmd_data_location(args) -> int:
     if args.action is None:
         loc = _data_location.resolve()
@@ -1352,6 +1411,14 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-browser", action="store_true", help="Print the sign-in address instead of opening a browser")
     p.add_argument("--timeout", type=float, default=300, help="Seconds to wait for sign-in (default 300)")
     p.set_defaults(func=cmd_drive_auth)
+
+    p = sub.add_parser("drive", parents=[common], help="Google Drive sync for a workspace (Spec 17)")
+    p.add_argument("action", choices=sorted(_DRIVE_OPS),
+                   help="status | link (turn sync on) | unlink (turn it off; the Drive copy stays) | "
+                        "sync (pull, then push) | discover (workspaces synced from your other machines)")
+    p.add_argument("--take-drive", action="append", metavar="PATH",
+                   help="sync: reload a conflicted document from Drive (repeatable)")
+    p.set_defaults(func=cmd_drive)
 
     p = sub.add_parser("explain", parents=[common], help="Plain-text topic help (Spec 01 §8.8)")
     p.add_argument("topic_id", nargs="?", help="Topic id to explain (default: every applicable topic)")

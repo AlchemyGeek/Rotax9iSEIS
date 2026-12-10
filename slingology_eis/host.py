@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import inspect
 import sys
+import threading
 import json
 import re
 import uuid
@@ -1934,7 +1935,11 @@ def op_switch_workspace(params: dict, ctx: dict) -> Any:
     registry = ws.load_registry(ctx["registry_path"])
     if not any(e.id == workspace_id for e in registry.workspaces):
         raise RpcError("NOT_FOUND", f"no workspace {workspace_id}")
+    # Spec 17 §8: push the workspace being left, pull the one opened.
+    if ctx.get("drive_pusher") is not None and ctx.get("active_workspace_id"):
+        ctx["drive_pusher"].flush(ctx["workspace_dir"])
     _activate_workspace(ctx, workspace_id)
+    _drive_pull_quietly(ctx, ctx["workspace_dir"])
     return op_get_active_workspace(params, ctx)
 
 
@@ -3220,7 +3225,46 @@ def op_forget_study_finding(params: dict, ctx: dict) -> Any:
     return {"removed": removed is not None}
 
 
-# ── Drive folders (Spec 17, Session A) ───────────────────────────────────────
+# ── Drive-synced workspaces (Spec 17, Session A) ─────────────────────────────
+# Server host only: the local server and the CLI (Pyodide wiring is a later
+# session). Every Drive failure is reported, never fatal to the workspace.
+
+_DRIVE_ERRORS = (
+    ("DriveNotConfigured", "DRIVE_NOT_CONFIGURED"), ("DriveNotAuthorized", "DRIVE_NOT_SIGNED_IN"),
+    ("DriveUnavailable", "DRIVE_UNAVAILABLE"), ("DriveNotFound", "DRIVE_NOT_FOUND"), ("DriveError", "DRIVE_ERROR"),
+)
+# Operations that change nothing a sync carries: no push is scheduled after them.
+_DRIVE_QUIET_PREFIXES = ("get_", "list_", "drive_", "assess_", "preview_", "explain", "search_", "read_")
+
+
+def _drive_rpc_error(e: Exception) -> "RpcError":
+    for name, code in _DRIVE_ERRORS:
+        if any(c.__name__ == name for c in type(e).__mro__):
+            return RpcError(code, str(e))
+    return RpcError("DRIVE_ERROR", str(e))
+
+
+def _drive_enabled(ctx: dict) -> bool:
+    return bool(ctx.get("drive"))
+
+
+def _drive_backend(ctx: dict):
+    from .drive import connect as _dc
+    from .drive.backend import DriveError
+    try:
+        return _dc.get_backend(written_by=ctx.get("drive_written_by", "server"))
+    except DriveError as e:
+        raise _drive_rpc_error(e)
+
+
+def _drive_ws_dir(ctx: dict, params: dict) -> Path:
+    wid = params.get("workspace_id") or ctx.get("active_workspace_id")
+    if not wid:
+        _require_active(ctx)
+    if not any(e.id == wid for e in ws.load_registry(ctx["registry_path"]).workspaces):
+        raise RpcError("NOT_FOUND", f"no workspace {wid}")
+    return ctx["workspaces_root"] / wid
+
 
 def _drive_sources(ref: dict, inner):
     """The transport's factory with Drive folders added (Spec 04 v1.2).
@@ -3235,13 +3279,171 @@ def _drive_sources(ref: dict, inner):
         keys_for=lambda wid: _dl.referenced_keys(ref["ctx"]["workspaces_root"] / wid))
 
 
+class _DrivePusher:
+    """§8: a push after writes, debounced — one timer per workspace, reset by
+    every write; `flush` pushes now (switching away, closing)."""
+
+    def __init__(self, ref: dict):
+        self.ref = ref
+        self.timers: dict = {}
+        self.lock = threading.Lock()
+
+    def touch(self, ws_dir: Path) -> None:
+        delay = float(self.ref["ctx"].get("drive_push_delay_s", 5.0))
+        with self.lock:
+            old = self.timers.pop(str(ws_dir), None)
+            if old is not None:
+                old.cancel()
+            t = threading.Timer(delay, self._run, args=(ws_dir,))
+            t.daemon = True
+            self.timers[str(ws_dir)] = t
+            t.start()
+
+    def flush(self, ws_dir: Optional[Path] = None) -> None:
+        with self.lock:
+            keys = [str(ws_dir)] if ws_dir is not None else list(self.timers)
+            due = [(k, self.timers.pop(k)) for k in keys if k in self.timers]
+        for k, t in due:
+            t.cancel()
+            self._run(Path(k))
+
+    def _run(self, ws_dir: Path) -> None:
+        with self.lock:
+            self.timers.pop(str(ws_dir), None)
+        _drive_push_quietly(self.ref["ctx"], ws_dir)
+
+
+def _drive_push_quietly(ctx: dict, ws_dir: Path) -> Optional[dict]:
+    from .drive import sync as _ds
+    if not ws_dir.is_dir() or not _ds.is_linked(ws_dir):
+        return None
+    try:
+        b = _drive_backend(ctx)
+        out = _ds.push(ws_dir, b, _sources(ctx), ctx["registry_path"])
+        if out["manifest_conflict"]:
+            out = _ds.sync(ws_dir, b, _sources(ctx), ctx["registry_path"])["push"]
+        return out
+    except Exception as e:  # noqa: BLE001 — offline or refused: the next push retries
+        _ds.record_error(ws_dir, e, "push")
+        return None
+
+
+def _drive_pull_quietly(ctx: dict, ws_dir: Path) -> Optional[dict]:
+    """§8: pull when a synced workspace is opened or switched to. Drive is
+    never required to open a workspace (§3): a failure is recorded."""
+    from .drive import sync as _ds
+    if not _drive_enabled(ctx) or not ws_dir.is_dir() or not _ds.is_linked(ws_dir):
+        return None
+    try:
+        return _ds.pull(ws_dir, _drive_backend(ctx), ctx["registry_path"])
+    except Exception as e:  # noqa: BLE001
+        _ds.record_error(ws_dir, e, "pull")
+        return None
+
+
+def drive_on_open(ctx: dict) -> None:
+    """The transport calls this once the data root is open (server start)."""
+    if ctx.get("active_workspace_id"):
+        _drive_pull_quietly(ctx, ctx["workspace_dir"])
+
+
+def drive_on_close(ctx: dict) -> None:
+    """The transport calls this when it stops: pending pushes go now."""
+    pusher = ctx.get("drive_pusher")
+    if pusher is not None:
+        pusher.flush()
+
+
+def _drive_after_op(op: str, ctx: dict) -> None:
+    if not _drive_enabled(ctx) or op.startswith(_DRIVE_QUIET_PREFIXES) or not ctx.get("active_workspace_id"):
+        return
+    from .drive import sync as _ds
+    ws_dir = ctx["workspace_dir"]
+    if _ds.is_linked(ws_dir):
+        ctx["drive_pusher"].touch(ws_dir)
+
+
+def op_drive_status(params: dict, ctx: dict) -> Any:
+    """Signed in or not, and one workspace's sync state (Spec 17)."""
+    from .drive import connect as _dc
+    from .drive import sync as _ds
+    from .drive.backend import DriveError
+    try:
+        auth = _dc.auth_status()
+    except DriveError as e:
+        auth = {"backend": _dc.backend_kind(), "configured": True, "signed_in": False, "error": str(e)}
+    out = {"auth": auth, "workspace": None}
+    wid = params.get("workspace_id") or ctx.get("active_workspace_id")
+    if wid:
+        ws_dir = _drive_ws_dir(ctx, {"workspace_id": wid})
+        out["workspace"] = {"workspace_id": wid, **_ds.status(ws_dir)}
+    return out
+
+
+def op_drive_link_workspace(params: dict, ctx: dict) -> Any:
+    """Turn sync on for a workspace (§4): its Drive folder, a first sync."""
+    from .drive import sync as _ds
+    ws_dir = _drive_ws_dir(ctx, params)
+    b = _drive_backend(ctx)
+    try:
+        result = _ds.link(ws_dir, b, ctx["registry_path"], _sources(ctx))
+    except Exception as e:  # noqa: BLE001
+        _ds.record_error(ws_dir, e, "link")
+        raise _drive_rpc_error(e)
+    return {"sync": result, "status": _ds.status(ws_dir)}
+
+
+def op_drive_unlink_workspace(params: dict, ctx: dict) -> Any:
+    """Turn sync off — provisional (Spec 17 Q2): the Drive copy is left in place."""
+    from .drive import sync as _ds
+    ws_dir = _drive_ws_dir(ctx, params)
+    pusher = ctx.get("drive_pusher")
+    if pusher is not None:
+        pusher.flush(ws_dir)
+    return {**_ds.unlink(ws_dir, ctx["registry_path"]), "status": _ds.status(ws_dir)}
+
+
+def op_drive_sync_workspace(params: dict, ctx: dict) -> Any:
+    """Sync now (§8): pull, then push. `take_drive` lists conflicted paths
+    the pilot reloads from Drive (§9)."""
+    from .drive import sync as _ds
+    ws_dir = _drive_ws_dir(ctx, params)
+    if not _ds.is_linked(ws_dir):
+        raise RpcError("DRIVE_NOT_LINKED", "this workspace isn't synced with Google Drive")
+    b = _drive_backend(ctx)
+    try:
+        result = _ds.sync(ws_dir, b, _sources(ctx), ctx["registry_path"], take_drive=params.get("take_drive") or ())
+    except Exception as e:  # noqa: BLE001
+        _ds.record_error(ws_dir, e, "sync")
+        raise _drive_rpc_error(e)
+    return {"sync": result, "conflicts": result["conflicts"], "status": _ds.status(ws_dir)}
+
+
+def op_drive_discover_workspaces(params: dict, ctx: dict) -> Any:
+    """Every synced workspace in this Drive (§10); ones new to this machine
+    join the registry with their documents, no logs."""
+    from .drive import sync as _ds
+    b = _drive_backend(ctx)
+    try:
+        found = _ds.discover(b, ctx["registry_path"], ctx["workspaces_root"])
+    except Exception as e:  # noqa: BLE001
+        raise _drive_rpc_error(e)
+    if not ctx.get("active_workspace_id"):
+        added = [w for w in found if w["status"] == "added"]
+        if added:
+            _activate_workspace(ctx, added[0]["workspace_id"])
+    return {"workspaces": found}
+
+
 # Spec 04 v0.4 §9.5: what this host can do, by host kind. The UI gates on
 # `features`, never on `host`.
 _FEATURES = {
     "server": {"data_location": True, "add_folder_by_path": True, "choose_folder": False,
                "persistent_storage_status": False, "download_url": True, "folder_watching": False,
                "research": True, "investigations": True, "bench": True, "documents": True,
-               "move_workspace": False},
+               "move_workspace": False,
+               # Spec 17 (Session A): Drive-synced workspaces, local server and CLI.
+               "drive_sync": True},
     # Spec 16 D8: the website renders notebooks and keeps an inbox, but has
     # no bench — code_run is a server-host operation — and reads no
     # documents folders (D11: documents_list / document_read).
@@ -3250,7 +3452,9 @@ _FEATURES = {
                 "research": True, "investigations": True, "bench": False, "documents": False,
                 # Spec 16 D17: the website offers to move its workspace to an
                 # EIS running on this computer (the local server receives it).
-                "move_workspace": True},
+                "move_workspace": True,
+                # Spec 17: the browser's own OAuth and Picker are a later session.
+                "drive_sync": False},
 }
 
 
@@ -3265,11 +3469,19 @@ def op_get_capabilities(params: dict, ctx: dict) -> Any:
     if features.get("bench"):
         # A server host under Pyodide (the Node conformance run) has no worker processes.
         features["bench"] = sys.platform not in ("emscripten", "wasi")
+    if features.get("drive_sync"):
+        # Drive sync needs the server's own network access (not Pyodide's).
+        features["drive_sync"] = _drive_enabled(ctx) and sys.platform not in ("emscripten", "wasi")
     return {"host": host, "engine_version": __version__, "host_version": __version__, "features": features}
 
 
 _OPS: dict[str, Callable[[dict, dict], Any]] = {
     "get_capabilities": op_get_capabilities,
+    "drive_status": op_drive_status,
+    "drive_link_workspace": op_drive_link_workspace,
+    "drive_unlink_workspace": op_drive_unlink_workspace,
+    "drive_sync_workspace": op_drive_sync_workspace,
+    "drive_discover_workspaces": op_drive_discover_workspaces,
     "register_log_folder": op_register_log_folder,
     "get_storage_usage": op_get_storage_usage,
     "get_data_location": op_get_data_location,
@@ -3505,6 +3717,7 @@ def new_context(*, log_sources, host: str = "server", logs_dir: Optional[Path] =
         ctx["drive"] = True
         ctx["drive_ref"] = ref
         ctx["log_sources"] = _drive_sources(ref, log_sources)
+        ctx["drive_pusher"] = _DrivePusher(ref)
     _open_data_root(ctx, workspace_arg)
     return ctx
 
@@ -3522,7 +3735,10 @@ _HOST_ONLY: dict[str, set] = {
                               # Spec 16 D3/D8: the bench runs only beside a local engine.
                               "code_run",
                               # Spec 16 D11: the owner's folders, read in place.
-                              "documents_list", "document_read")
+                              "documents_list", "document_read",
+                              # Spec 17 (Session A): Drive sync, local server and CLI.
+                              "drive_status", "drive_link_workspace", "drive_unlink_workspace",
+                              "drive_sync_workspace", "drive_discover_workspaces")
 }
 
 
@@ -3554,6 +3770,7 @@ def dispatch(op: str, params: dict, ctx: dict) -> Any:
             # A resumable operation (Spec 04 D11): with disk sources it
             # never waits, so it runs to the end here.
             result = run_now(result)
+        _drive_after_op(op, ctx)
         return result
     except RpcError:
         raise
