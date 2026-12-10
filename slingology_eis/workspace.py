@@ -1926,6 +1926,20 @@ async def scan_workspace_async(
 
     found_by_key: dict[str, tuple[str, str, str]] = {}  # source_key -> (folder_path, rel, filename), first folder wins (§5.7)
     stat_by_key: dict[str, tuple[int, int]] = {}         # source_key -> (size, mtime_ms) of that file
+    # Spec 17 §10: a source whose reads are costly (the Drive pool, where a
+    # read is a download) is held to the pending check's fast path (Spec 02
+    # v0.19 §5.7): a listed log whose folder, path, size and modified time
+    # match a known import, or a recorded unreadable log, isn't read — unless
+    # its flight is being re-analysed. Disk folders are read as before.
+    seen_at: dict[tuple, tuple] = {}                     # (folder, rel) -> (source_key, (size, mtime_ms))
+    for _skey, (_fid, _imp) in known.items():
+        if _imp.size is not None:
+            seen_at[(_imp.log_folder_path, _imp.relative_path)] = (_skey, (_imp.size, _imp.mtime_ms))
+    for _skey, _u in unreadable_now.items():
+        if _u.get("size") is not None:
+            seen_at[(_u.get("log_folder"), _u.get("relative_path"))] = (_skey, (_u["size"], _u["mtime_ms"]))
+    candidates: list[dict] = []          # new logs to admit, in listing order
+    planned_fids: set[str] = set()       # new flights this scan will analyse
     candidates: list[dict] = []          # new logs to admit, in listing order
     planned_fids: set[str] = set()       # new flights this scan will analyse
     turn = 0
@@ -1944,6 +1958,13 @@ async def scan_workspace_async(
                     on_progress({"phase": phase, "current": turn, "total": total, "filename": filename,
                                  "analysed": analysed[0]})
 
+            if getattr(source, "costly_reads", False):
+                hit = seen_at.get((lf.path, rel))
+                if hit is not None and hit[1] == file_stat(entry) and hit[0] not in found_by_key \
+                        and (hit[0] not in known or known[hit[0]][0] not in stale_selected):
+                    found_by_key[hit[0]] = (lf.path, rel, filename)
+                    stat_by_key[hit[0]] = hit[1]
+                    continue
             progress("reading")
             try:
                 async with areading(source, rel) as content:

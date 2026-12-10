@@ -67,8 +67,10 @@ class Server:
         self.aircraft_arg = aircraft_arg
         self.use_workspace: Optional[str] = None
         self.aircraft_error: Optional[str] = None
+        # Spec 17: the extension's Drive wiring (shared token, pull/push) is a
+        # later session; until then its context has no Drive folders or pushes.
         self.ctx = ctx if ctx is not None else H.new_context(log_sources=DISK, host="server",
-                                                             workspace_arg=workspace_arg)
+                                                             workspace_arg=workspace_arg, drive=False)
         self.lock = threading.Lock()
         self.pending_folders: list[str] = []
         self._linked: set[str] = set()

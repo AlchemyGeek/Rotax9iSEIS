@@ -1267,8 +1267,13 @@ async def op_list_flights_with_status(params: dict, ctx: dict) -> Any:
     # Spec 03 §5.1 "Unreadable": logs the scan couldn't read or analyse,
     # with the reason — not "Needs analysis", which they'd never leave.
     if ctx.get("active_workspace_id"):
+        # A Drive folder (Spec 17) isn't a disk path: its logs are listed by
+        # the scan, which drops the record when the log leaves the pool.
+        drive_paths = {lf.path for lf in ws.load_manifest(workspace_dir).log_folders
+                       if (lf.folder_id or "").startswith("drive:")}
         for skey, u in ws.current_unreadable(workspace_dir).items():
-            if not (Path(u.get("log_folder", "")).expanduser() / u.get("relative_path", "")).is_file():
+            if u.get("log_folder") not in drive_paths and \
+                    not (Path(u.get("log_folder", "")).expanduser() / u.get("relative_path", "")).is_file():
                 continue   # the file is gone; nothing to show
             rows.append({
                 "flight_id": None, "source_key": skey, "date": ws.date_from_log_filename(u["filename"]) or "",
@@ -3215,6 +3220,21 @@ def op_forget_study_finding(params: dict, ctx: dict) -> Any:
     return {"removed": removed is not None}
 
 
+# ── Drive folders (Spec 17, Session A) ───────────────────────────────────────
+
+def _drive_sources(ref: dict, inner):
+    """The transport's factory with Drive folders added (Spec 04 v1.2).
+    `ref["ctx"]` is the context in use — a transport may copy the context
+    into its own dict (server.py), and dispatch keeps `ref` pointing at it."""
+    from .drive import connect as _dc
+    from .drive import layout as _dl
+    from .drive.source import DriveAwareSources
+    return DriveAwareSources(
+        inner, backend=lambda: _dc.get_backend(written_by=ref["ctx"].get("drive_written_by", "server")),
+        pool_id=_dl.pool_id, cache_dir=lambda: ref["ctx"]["registry_path"].parent / "cache" / "drive_logs",
+        keys_for=lambda wid: _dl.referenced_keys(ref["ctx"]["workspaces_root"] / wid))
+
+
 # Spec 04 v0.4 §9.5: what this host can do, by host kind. The UI gates on
 # `features`, never on `host`.
 _FEATURES = {
@@ -3471,13 +3491,20 @@ def _open_data_root(ctx: dict, workspace_arg: Optional[str] = None) -> None:
 def new_context(*, log_sources, host: str = "server", logs_dir: Optional[Path] = None,
                 workspace_arg: Optional[str] = None,
                 emit_progress: Optional[Callable[[str, dict], None]] = None,
-                deliver_file: Optional[Callable[[Path, str], Any]] = None) -> dict:
+                deliver_file: Optional[Callable[[Path, str], Any]] = None, drive: bool = True) -> dict:
     """The host's context for one transport's lifetime, with the data root
     opened. The transport supplies the log-source factory (how its folders
     are listed and read), emit_progress and deliver_file; it may add to the
     `uploads` map files it received outside the envelope."""
     ctx: dict = {"host": host, "logs_dir": logs_dir, "running": set(), "uploads": {}, "log_sources": log_sources,
                  "emit_progress": emit_progress, "deliver_file": deliver_file or _no_delivery}
+    if drive and host == "server" and sys.platform not in ("emscripten", "wasi"):
+        # Spec 17: a workspace's Drive folder is one more kind of log folder.
+        # (`drive=False`: the MCP server, until its Drive wiring — a later session.)
+        ref = {"ctx": ctx}
+        ctx["drive"] = True
+        ctx["drive_ref"] = ref
+        ctx["log_sources"] = _drive_sources(ref, log_sources)
     _open_data_root(ctx, workspace_arg)
     return ctx
 
@@ -3519,6 +3546,8 @@ def dispatch(op: str, params: dict, ctx: dict) -> Any:
     Returns the result or raises RpcError; anything else an operation
     raises comes back as INTERNAL_ERROR."""
     _check(op, ctx)
+    if "drive_ref" in ctx:
+        ctx["drive_ref"]["ctx"] = ctx
     try:
         result = _OPS[op](params, ctx)
         if inspect.iscoroutine(result):
