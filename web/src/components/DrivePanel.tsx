@@ -44,6 +44,24 @@ function Conflicts({ items, busy, onReload }: { items: DriveConflict[]; busy: bo
 
 // A visible "working" strip: a turning ring, what is happening, and — once it
 // takes a while — how long it has been going. Drive calls can take seconds.
+// An indeterminate bar sweeping along the strip's foot, and a soft pulse of
+// the strip itself; still for anyone who asked for reduced motion.
+const WORKING_CSS = `
+.drive-working { animation: drive-working-pulse 1.6s ease-in-out infinite; }
+.drive-working-track { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--border-subtle); }
+.drive-working-bar { position: absolute; top: 0; bottom: 0; width: 35%; border-radius: 2px; background: var(--brand-tint);
+  animation: drive-working-sweep 1.2s ease-in-out infinite; }
+@keyframes drive-working-sweep { 0% { left: -35%; } 100% { left: 100%; } }
+@keyframes drive-working-pulse { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 0 3px var(--brand-fill); } }
+@media (prefers-reduced-motion: reduce) {
+  .drive-working, .drive-working-bar { animation: none; }
+  .drive-working-bar { left: 0; width: 100%; opacity: 0.5; }
+}
+`;
+
+// Shown at least this long, so a quick sync is seen to happen, not flicker.
+const MIN_WORKING_MS = 900;
+
 function Working({ label }: { label: string }) {
   const [secs, setSecs] = useState(0);
   useEffect(() => {
@@ -52,17 +70,19 @@ function Working({ label }: { label: string }) {
     return () => window.clearInterval(t);
   }, [label]);
   return (
-    <div role="status" aria-live="polite" data-testid="drive-working"
-      style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 600, color: "var(--text-primary)",
-        padding: "8px 10px", borderRadius: 6, background: "var(--brand-tint)", border: "1px solid var(--brand)", marginBottom: 10 }}>
+    <div role="status" aria-live="polite" data-testid="drive-working" className="drive-working"
+      style={{ position: "relative", overflow: "hidden", display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 600, color: "var(--text-primary)",
+        padding: "8px 10px 10px", borderRadius: 6, background: "var(--brand-fill)", border: "1px solid var(--brand-tint)", marginBottom: 10 }}>
+      <style>{WORKING_CSS}</style>
       <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
         <circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--border)" strokeWidth="2" />
-        <path d="M7 1.5 A5.5 5.5 0 0 1 12.5 7" fill="none" stroke="var(--brand)" strokeWidth="2" strokeLinecap="round">
+        <path d="M7 1.5 A5.5 5.5 0 0 1 12.5 7" fill="none" stroke="var(--brand-tint)" strokeWidth="2" strokeLinecap="round">
           <animateTransform attributeName="transform" type="rotate" from="0 7 7" to="360 7 7" dur="0.9s" repeatCount="indefinite" />
         </path>
       </svg>
       <span>{label}</span>
       {secs >= 3 && <span style={{ fontWeight: 400, color: "var(--text-tertiary)" }}>{secs} s</span>}
+      <span className="drive-working-track" aria-hidden="true"><span className="drive-working-bar" /></span>
     </div>
   );
 }
@@ -104,6 +124,7 @@ export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperti
   const run = async <T,>(label: string, what: () => Promise<T>, done?: string | ((r: T) => string)) => {
     setWorking(label);
     setNote(null);
+    const started = Date.now();
     try {
       const r = await what();
       if (done) setNote(typeof done === "string" ? done : done(r));
@@ -112,6 +133,8 @@ export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperti
       setError(message(e));
     } finally {
       await refresh();
+      const left = MIN_WORKING_MS - (Date.now() - started);
+      if (left > 0) await new Promise((r) => window.setTimeout(r, left));
       setWorking(null);
     }
   };

@@ -126,6 +126,7 @@ describe("DrivePanel", () => {
     expect(await screen.findByText(/9 documents and 2 logs no other synced workspace uses/)).toBeTruthy();
     expect(screen.getByText(/keep their own copy\. Nothing on this computer is deleted/)).toBeTruthy();
     expect(state.calls.filter((c) => c.op === "drive_delete_workspace").map((c) => c.params)).toEqual([{}]);
+    await waitFor(() => expect((screen.getByText("Delete from Google Drive") as HTMLButtonElement).disabled).toBe(false), { timeout: 3000 });
     fireEvent.click(screen.getByText("Delete from Google Drive"));
     await waitFor(() => expect(state.calls.filter((c) => c.op === "drive_delete_workspace").map((c) => c.params)).toEqual([{}, { confirm: true }]));
   });
