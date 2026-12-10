@@ -111,3 +111,10 @@ def test_consent_flow_catches_the_loopback_redirect():
     assert exchanged["code"] == "the-code" and exchanged["grant_type"] == "authorization_code"
     assert exchanged["code_verifier"]
     assert store.load()["refresh_token"] == "rt" and st["token_file"] == str(store.path)
+
+
+def test_tls_context_has_ca_certificates():
+    # The python.org macOS build has no CA certificates until its "Install
+    # Certificates" step; Google's endpoints are then verified with certifi's.
+    from slingology_eis.drive.backend import ssl_context
+    assert ssl_context().cert_store_stats().get("x509_ca", 0) > 0

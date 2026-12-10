@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import ssl
 import threading
 import urllib.error
 import urllib.parse
@@ -126,6 +127,26 @@ def _q_literal(s: str) -> str:
     return "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
+_SSL_CONTEXT: Optional[ssl.SSLContext] = None
+
+
+def ssl_context() -> ssl.SSLContext:
+    """The TLS context for Google's endpoints: the system's CA certificates,
+    or — where Python has none (the python.org macOS build until its
+    "Install Certificates" step) — certifi's bundle, if installed."""
+    global _SSL_CONTEXT
+    if _SSL_CONTEXT is None:
+        ctx = ssl.create_default_context()
+        if not ctx.cert_store_stats().get("x509_ca"):
+            try:
+                import certifi
+                ctx = ssl.create_default_context(cafile=certifi.where())
+            except ImportError:
+                pass
+        _SSL_CONTEXT = ctx
+    return _SSL_CONTEXT
+
+
 class GoogleDriveBackend(DriveBackend):
     """Drive v3 over urllib. `token` returns a current access token;
     `refresh` forces a new one (called once on a 401 before giving up)."""
@@ -140,7 +161,7 @@ class GoogleDriveBackend(DriveBackend):
         hdrs["Authorization"] = f"Bearer {self._token()}"
         req = urllib.request.Request(url, data=body, method=method, headers=hdrs)
         try:
-            with urllib.request.urlopen(req, timeout=_TIMEOUT_S) as resp:
+            with urllib.request.urlopen(req, timeout=_TIMEOUT_S, context=ssl_context()) as resp:
                 payload = resp.read()
                 if raw:
                     return payload, resp.headers

@@ -49,7 +49,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .. import data_location
-from .backend import DriveError, DriveNotAuthorized, DriveUnavailable
+from .backend import DriveError, DriveNotAuthorized, DriveUnavailable, ssl_context
 
 SCOPE = "https://www.googleapis.com/auth/drive.file"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -183,7 +183,7 @@ def _post_form(url: str, fields: dict) -> dict:
     req = urllib.request.Request(url, data=body, method="POST",
                                  headers={"Content-Type": "application/x-www-form-urlencoded"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=30, context=ssl_context()) as resp:
             return json.loads(resp.read())
     except urllib.error.HTTPError as e:
         detail = e.read()[:500].decode("utf-8", "replace")

@@ -201,7 +201,7 @@ The same logs, read from a folder on disk and from the Drive pool, give byte-ide
 
 ### 14.9 Where Session A differs from §1–§10, and what it found
 
-- **§6 Picker.** Not built (browser). Under `drive.file`, Drive grants an app access to the files it created, by OAuth client, not by machine; the local server on a second machine, signed in with the same client, sees the app folder without a picker. Discovery (§10) is a listing of `workspaces/`. To confirm against a live account once the client exists (the suite has none).
+- **§6 Picker.** Not built (browser). Under `drive.file`, Drive grants an app access to the files it created, by OAuth client, not by machine; the local server on a second machine, signed in with the same client, sees the app folder without a picker. Discovery (§10) is a listing of `workspaces/`. Checked live (2026-12-10, the maintainer's Desktop client, one account): a second data root signed in with the same client listed and adopted the workspace with no picker. Both roots shared one token file; a separate sign-in on another computer is the same grant (per user and client) and wasn't repeated.
 - **§4 Settings toggle** and **§7 the browser's own OAuth**: later sessions; the operations they need exist.
 - **§8 "on close"**: the server pushes pending changes when it stops; there is no per-tab close in the server host.
 - **Removal (Spec 02 §5.5).** A flight removed on one machine is removed on the others. But `remove_flights` rescans, and a flight whose log is still reachable comes straight back, as it always has on disk — and on a Drive-backed machine the pool is reachable. So, as today, a removal sticks only for a log gone from every watched folder; nothing deletes a log from the pool. Owner's call whether the pool should ever drop logs.
@@ -209,6 +209,10 @@ The same logs, read from a folder on disk and from the Drive pool, give byte-ide
 - **The CLI's `import` command** analyses logs into a workspace without sources or log folders (the notebook path). Its flights have no fingerprints to sync; sync covers workspaces built by folders (`add_log_folder`) and by dropped files (`import_files`, whose bytes the push uploads from the workspace's copy).
 - **The aircraft record** (Spec 16 D10) is not a workspace document; the manifest carries the export's aircraft fields and discovery assigns the workspace with them (same engine serial → same aircraft). Aircraft notes and document folders don't travel.
 - **The registry** of a new machine gains the workspace under the same id; a name already used here gets " (Google Drive)" appended.
+
+### 14.9a Live check (2026-12-10)
+
+Against real Google Drive, with the maintainer's Desktop OAuth client, two data roots on one computer standing for two machines, four logs (two flights): sign-in through the loopback; link pushed nine documents and two logs; discovery on the second root added the workspace with both flights and fetched no log; opening one flight fetched one log, reopening fetched none; the same filter edited on both, the second sync was refused as a conflict with both copies kept, and reloading Drive's copy cleared it. One fix came out of it: Python builds with no CA certificates of their own (the python.org macOS build) now verify Google's endpoints with `certifi`'s bundle.
 
 ### 14.10 Recommended next sessions
 
