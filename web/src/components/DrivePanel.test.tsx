@@ -20,6 +20,7 @@ const state = {
   docs: DOCS,
   calls: [] as { op: string; params: Record<string, unknown> }[],
   signIn: [] as string[],
+  hold: null as Promise<void> | null,
 };
 
 vi.mock("../lib/engineClient", () => ({
@@ -38,6 +39,9 @@ vi.mock("../lib/engineClient", () => ({
         case "drive_delete_workspace":
           return params.confirm ? { deleted: true, in_drive: true, documents: 9, logs_to_trash: 2, logs_kept_shared: 1 }
             : { deleted: false, in_drive: true, documents: 9, logs_to_trash: 2, logs_kept_shared: 1 };
+        case "drive_sync_workspace":
+          if (state.hold) await state.hold;
+          return { sync: { pull: { pulled: ["filters.json"], flights_added: ["f1"] }, push: { pushed: ["journal.json"], logs_uploaded: 1 }, conflicts: [] } };
         default:
           return {};
       }
@@ -57,6 +61,7 @@ describe("DrivePanel", () => {
     state.docs = { ...DOCS };
     state.calls = [];
     state.signIn = [];
+    state.hold = null;
   });
 
   it("says plainly when no Google client is configured", async () => {
@@ -132,5 +137,17 @@ describe("DrivePanel", () => {
     expect(await screen.findByText(/3 documents, 3\.0 MB/)).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Also sync this aircraft's documents"));
     await waitFor(() => expect(state.calls.some((c) => c.op === "drive_aircraft_documents" && c.params.enabled === true)).toBe(true));
+  });
+
+  it("shows that a sync is running, then what it did", async () => {
+    let release!: () => void;
+    state.hold = new Promise<void>((r) => { release = r; });
+    render(<DrivePanel panelStyle={PANEL} titleStyle={PANEL} />);
+    fireEvent.click(await screen.findByText("Sync now"));
+    expect((await screen.findByTestId("drive-working")).textContent).toContain("Syncing with Google Drive…");
+    expect(screen.getByText("Syncing…")).toBeTruthy();
+    release();
+    expect(await screen.findByText(/sent 1 change and 1 log, received 1 change, 1 flight added from another computer/)).toBeTruthy();
+    expect(screen.queryByTestId("drive-working")).toBeNull();
   });
 });

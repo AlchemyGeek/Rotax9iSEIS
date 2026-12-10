@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { getEngineClient } from "../lib/engineClient";
-import { DISCOVERED_TEXT, UNLINKED_TEXT, conflictLabel, formatBytes, plural, whenText } from "../lib/drive";
+import { DISCOVERED_TEXT, UNLINKED_TEXT, conflictLabel, formatBytes, plural, syncSummary, whenText } from "../lib/drive";
+import type { DriveSyncResult } from "../lib/drive";
 import type {
   DriveConflict, DriveDeletePlan, DriveDiscovered, DriveDocumentsSwitch, DriveSignIn, DriveStatus,
 } from "../types/contract";
@@ -41,10 +42,36 @@ function Conflicts({ items, busy, onReload }: { items: DriveConflict[]; busy: bo
   );
 }
 
+// A visible "working" strip: a turning ring, what is happening, and — once it
+// takes a while — how long it has been going. Drive calls can take seconds.
+function Working({ label }: { label: string }) {
+  const [secs, setSecs] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    const t = window.setInterval(() => setSecs(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => window.clearInterval(t);
+  }, [label]);
+  return (
+    <div role="status" aria-live="polite" data-testid="drive-working"
+      style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 600, color: "var(--text-primary)",
+        padding: "8px 10px", borderRadius: 6, background: "var(--brand-tint)", border: "1px solid var(--brand)", marginBottom: 10 }}>
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+        <circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--border)" strokeWidth="2" />
+        <path d="M7 1.5 A5.5 5.5 0 0 1 12.5 7" fill="none" stroke="var(--brand)" strokeWidth="2" strokeLinecap="round">
+          <animateTransform attributeName="transform" type="rotate" from="0 7 7" to="360 7 7" dur="0.9s" repeatCount="indefinite" />
+        </path>
+      </svg>
+      <span>{label}</span>
+      {secs >= 3 && <span style={{ fontWeight: 400, color: "var(--text-tertiary)" }}>{secs} s</span>}
+    </div>
+  );
+}
+
 export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperties; titleStyle: CSSProperties }) {
   const [status, setStatus] = useState<DriveStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState<string | null>(null);
+  const busy = working !== null;
   const [signIn, setSignIn] = useState<DriveSignIn | null>(null);
   const [plan, setPlan] = useState<DriveDeletePlan | null>(null);
   const [docs, setDocs] = useState<DriveDocumentsSwitch | null>(null);
@@ -72,20 +99,23 @@ export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperti
     };
   }, [refresh]);
 
-  const run = async (what: () => Promise<unknown>, done?: string) => {
-    setBusy(true);
+  // Every Drive action goes through here: `label` says what is happening
+  // while it runs, `done` what happened when it finishes.
+  const run = async <T,>(label: string, what: () => Promise<T>, done?: string | ((r: T) => string)) => {
+    setWorking(label);
     setNote(null);
     try {
-      await what();
-      if (done) setNote(done);
+      const r = await what();
+      if (done) setNote(typeof done === "string" ? done : done(r));
       setError(null);
     } catch (e) {
       setError(message(e));
     } finally {
-      setBusy(false);
       await refresh();
+      setWorking(null);
     }
   };
+  const syncDone = (r: { sync?: DriveSyncResult }) => syncSummary(r?.sync);
 
   const stopPolling = () => {
     if (polling.current !== null) window.clearInterval(polling.current);
@@ -132,7 +162,8 @@ export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperti
       </div>
 
       {error && <div role="alert" style={{ fontSize: 12, color: "var(--severity-limit)", marginBottom: 8 }}>{error}</div>}
-      {note && <div role="status" style={{ fontSize: 11, color: "var(--text-secondary)", marginBottom: 8 }}>{note}</div>}
+      {working && <Working label={working} />}
+      {!working && note && <div role="status" style={{ fontSize: 12, color: "var(--text-secondary)", marginBottom: 8 }}>✓ {note}</div>}
 
       {!status && !error && <div style={NOTE}>Checking…</div>}
 
@@ -168,7 +199,7 @@ export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperti
             {auth.backend === "fixture" && " (a test folder standing in for Google Drive)"}
           </span>
           {auth.backend === "google" && (
-            <button type="button" style={BUTTON} disabled={busy} onClick={() => void run(() => client.drive("drive_sign_out"), "Signed out on this computer.")}>
+            <button type="button" style={BUTTON} disabled={busy} onClick={() => void run("Signing out…", () => client.drive("drive_sign_out"), "Signed out on this computer.")}>
               Sign out
             </button>
           )}
@@ -183,10 +214,14 @@ export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperti
               type="checkbox"
               checked={ws.linked}
               disabled={busy}
-              onChange={(e) => void run(
-                () => client.drive(e.target.checked ? "drive_link_workspace" : "drive_unlink_workspace"),
-                e.target.checked ? "Sync is on for this workspace." : "Sync is off. The copy in Google Drive is still there.",
-              )}
+              onChange={(e) => {
+                const on = e.target.checked;
+                void run(
+                  on ? "Turning sync on — sending this workspace to Google Drive…" : "Turning sync off…",
+                  () => client.drive<{ sync?: DriveSyncResult }>(on ? "drive_link_workspace" : "drive_unlink_workspace"),
+                  on ? (r) => `Sync is on. ${syncSummary(r?.sync)}` : "Sync is off. The copy in Google Drive is still there.",
+                );
+              }}
             />
             Sync this workspace with Google Drive
           </label>
@@ -198,8 +233,8 @@ export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperti
               </div>
               {ws.last_error && <div style={{ ...NOTE, color: "var(--severity-limit)" }}>Last attempt failed: {ws.last_error.message}</div>}
               <div style={ROW}>
-                <button type="button" style={BUTTON} disabled={busy} onClick={() => void run(() => client.drive("drive_sync_workspace"), "Synced.")}>
-                  Sync now
+                <button type="button" style={BUTTON} disabled={busy} onClick={() => void run("Syncing with Google Drive…", () => client.drive<{ sync?: DriveSyncResult }>("drive_sync_workspace"), syncDone)}>
+                  {working === "Syncing with Google Drive…" ? "Syncing…" : "Sync now"}
                 </button>
               </div>
             </>
@@ -209,7 +244,7 @@ export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperti
           <Conflicts
             items={[...ws.conflicts, ...(ac?.conflicts ?? []), ...(ac?.documents.conflicts ?? [])]}
             busy={busy}
-            onReload={(path) => void run(() => client.drive("drive_sync_workspace", { take_drive: [path] }), "Reloaded from Google Drive.")}
+            onReload={(path) => void run("Reloading from Google Drive…", () => client.drive("drive_sync_workspace", { take_drive: [path] }), "Reloaded from Google Drive.")}
           />
           {plan ? (
             <div role="dialog" aria-label="Delete from Google Drive" style={{ marginTop: 10, fontSize: 12 }}>
@@ -221,7 +256,7 @@ export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperti
                   </div>
                   <div style={NOTE}>Other computers that sync this workspace stop syncing it and keep their own copy. Nothing on this computer is deleted. Drive keeps trashed files for 30 days.</div>
                   <div style={ROW}>
-                    <button type="button" style={DANGER} disabled={busy} onClick={() => void run(async () => { await client.drive("drive_delete_workspace", { confirm: true }); setPlan(null); }, "Deleted from Google Drive. Sync is off here.")}>
+                    <button type="button" style={DANGER} disabled={busy} onClick={() => void run("Moving this workspace's copy to Drive's trash…", async () => { await client.drive("drive_delete_workspace", { confirm: true }); setPlan(null); }, "Deleted from Google Drive. Sync is off here.")}>
                       Delete from Google Drive
                     </button>
                     <button type="button" style={BUTTON} onClick={() => setPlan(null)}>Cancel</button>
@@ -233,7 +268,7 @@ export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperti
             </div>
           ) : (
             <div style={ROW}>
-              <button type="button" style={BUTTON} disabled={busy} onClick={() => void run(async () => setPlan(await client.drive<DriveDeletePlan>("drive_delete_workspace")))}>
+              <button type="button" style={BUTTON} disabled={busy} onClick={() => void run("Checking what is in Google Drive…", async () => setPlan(await client.drive<DriveDeletePlan>("drive_delete_workspace")))}>
                 Delete from Google Drive…
               </button>
             </div>
@@ -250,7 +285,7 @@ export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperti
               type="checkbox"
               checked={docs.enabled}
               disabled={busy}
-              onChange={(e) => void run(() => client.drive("drive_aircraft_documents", { enabled: e.target.checked }))}
+              onChange={(e) => { const on = e.target.checked; void run(on ? "Turning document sync on — sending this computer's documents to Google Drive…" : "Turning document sync off…", () => client.drive("drive_aircraft_documents", { enabled: on }), on ? "Document sync is on." : "Document sync is off."); }}
             />
             Also sync this aircraft's documents
           </label>
@@ -270,7 +305,7 @@ export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperti
                   <div>Move this aircraft's {plural(docsPlan.documents, "document")} in Google Drive to Drive's trash and turn document sync off on every computer.</div>
                   <div style={NOTE}>Nothing on any computer is deleted; what other computers already fetched stays readable there.</div>
                   <div style={ROW}>
-                    <button type="button" style={DANGER} disabled={busy} onClick={() => void run(async () => { await client.drive("drive_delete_aircraft_documents", { confirm: true }); setDocsPlan(null); }, "The documents were deleted from Google Drive.")}>
+                    <button type="button" style={DANGER} disabled={busy} onClick={() => void run("Moving the documents to Drive's trash…", async () => { await client.drive("drive_delete_aircraft_documents", { confirm: true }); setDocsPlan(null); }, "The documents were deleted from Google Drive.")}>
                       Delete documents from Google Drive
                     </button>
                     <button type="button" style={BUTTON} onClick={() => setDocsPlan(null)}>Cancel</button>
@@ -278,7 +313,7 @@ export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperti
                 </div>
               ) : (
                 <div style={ROW}>
-                  <button type="button" style={BUTTON} disabled={busy} onClick={() => void run(async () => setDocsPlan(await client.drive<DriveDeletePlan>("drive_delete_aircraft_documents")))}>
+                  <button type="button" style={BUTTON} disabled={busy} onClick={() => void run("Checking what is in Google Drive…", async () => setDocsPlan(await client.drive<DriveDeletePlan>("drive_delete_aircraft_documents")))}>
                     Delete documents from Google Drive…
                   </button>
                 </div>
@@ -293,7 +328,7 @@ export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperti
           <div style={SUB}>WORKSPACES IN YOUR GOOGLE DRIVE</div>
           <div style={NOTE}>Workspaces synced from your other computers. Ones not on this computer are added with their flights and analyses; a log is fetched only when you open its flight.</div>
           <div style={ROW}>
-            <button type="button" style={BUTTON} disabled={busy} onClick={() => void run(async () => setFound((await client.drive<{ workspaces: DriveDiscovered[] }>("drive_discover_workspaces")).workspaces))}>
+            <button type="button" style={BUTTON} disabled={busy} onClick={() => void run("Looking for workspaces in Google Drive…", async () => setFound((await client.drive<{ workspaces: DriveDiscovered[] }>("drive_discover_workspaces")).workspaces))}>
               Find workspaces in Google Drive
             </button>
           </div>
