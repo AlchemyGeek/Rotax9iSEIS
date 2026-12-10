@@ -1,7 +1,7 @@
 # Spec 17 — Drive-Synced Workspaces
 
 **Project:** SlingologyEIS
-**Status:** v0.1 — initial draft, capturing the owner's design decisions from a requirements discussion on cross-device sync via the pilot's own Google Drive (2026-12-10)
+**Status:** v0.2 — Session A built: the engine and the local-server host (Drive `LogSource`, sign-in and the shared token file, the Drive layout, link/pull/push/discover, conflicts), reached through the local server and the CLI; Settings, the browser and the Desktop/MCP wiring are later sessions (§14). Q1 closed; Q2 provisional. v0.1 — initial draft, capturing the owner's design decisions from a requirements discussion on cross-device sync via the pilot's own Google Drive (2026-12-10)
 **Suggested repo path:** `docs/specs/17-drive-synced-workspaces.md`
 **Builds on:** Spec 02 (workspace layout, the reference-not-copy log model, export/import), Spec 04 (the `LogSource` abstraction, the three-host model), Spec 14 (Settings → App), Spec 16 (the Claude Desktop extension and MCP server, D17 *Move my workspace*)
 **Revises:** Spec 02 (a Drive-backed storage realization alongside disk and OPFS; the workspace registry gains an optional per-workspace sync link), Spec 04 (a third `LogSource` implementation, backed by the Drive API), Spec 14 (Settings → App gains a per-workspace *Sync with Google Drive* control), Spec 16 (the local server and the Desktop/MCP extension share one local auth token instead of authenticating separately)
@@ -14,6 +14,7 @@
 | Version | Change |
 |---|---|
 | 0.1 | Initial draft. Local-file reference model stays canonical (Spec 02 unchanged); Drive is a mirror, never a second master. Per-workspace opt-in sync (§5) — a workspace is never synced just because it exists locally, including one freshly imported from someone else. A single deduplicated log pool in Drive, keyed by the existing content fingerprint (§6), with each synced workspace's Drive folder holding only its manifest and artifacts (baselines, models, insight rules, journal, studies) that reference pool entries — never copies, mirroring the local relationship. `drive.file` OAuth scope with one project-wide client the maintainer registers (§7) — no per-user Google Cloud setup. Local server and the Desktop/MCP extension share one local token file; the browser authenticates separately (§8). Sync runs automatically at open/close/write checkpoints, debounced, with a manual *Sync now* for the one case automation can't anticipate (§9). Conflict handling: optimistic concurrency for artifacts (detect and block, no silent overwrite) and a content-fingerprint check for logs (§10). A newly connected device discovers and pulls every synced workspace's manifest/artifacts automatically; logs stream down lazily, one flight at a time, never as a bulk download (§11). No local cache eviction in v1 — kept simple, revisited if dataset size (e.g. a future fleet workspace) makes it necessary (§11, backlog). Kept distinct from Spec 16 D17 *Move my workspace*, which remains the lightweight, no-Google-account, one-time hand-off for the casual user (§12). Settings → App's existing data-location control (Spec 02 §5.8.1, Spec 14 §5.2) is unchanged — considered and declined making it more broadly hand-editable; no real use case yet (§13). |
+| 0.2 | **Session A — engine and local-server host** (2026-12-10). Built on `main`: the `drive.file` installed-app sign-in and the shared token file (closes Q1), a Drive-backed `LogSource` beside disk and supplied, the Drive layout, per-workspace link (opt-in), pull on open/switch, debounced push after writes with optimistic concurrency, Sync now, new-device discovery; five server-host operations behind `features.drive_sync`, and the CLI (`drive-auth`, `drive status/link/unlink/sync/discover`). As built, with every call this spec left to Code, in §14. Turning sync off leaves the Drive copy (provisional pending Q2). Not built here: Settings → App's toggle (Spec 14), the browser's own OAuth and Picker (Spec 04), the Desktop/MCP extension reading the token (Spec 16). |
 
 ---
 
@@ -115,7 +116,103 @@ Settings → App's existing data-location display (Spec 02 §5.8.1, Spec 14 §5.
 
 ## 13. Open questions
 
-- **Q1.** Exact local token-store file location/format shared between the local server and the Desktop/MCP extension (§7) — Code's call, following this repo's existing local-state conventions.
-- **Q2.** What happens to a workspace's existing Drive copy when the pilot turns sync off for it (§4) — left in place (orphaned but harmless under `drive.file`) or offered for deletion. Needs a decision before Settings' toggle ships.
+- **Q1.** Exact local token-store file location/format shared between the local server and the Desktop/MCP extension (§7) — Code's call, following this repo's existing local-state conventions. **Closed v0.2:** §14.3.
+- **Q2.** What happens to a workspace's existing Drive copy when the pilot turns sync off for it (§4) — left in place (orphaned but harmless under `drive.file`) or offered for deletion. Needs a decision before Settings' toggle ships. *v0.2: built provisionally as "left in place", nothing deleted (§14.7).*
 - **Q3.** De-authorization/revocation flow — if the pilot revokes the app's Drive access (from their Google Account settings, outside the app), what the app should show on its next sync attempt. Not yet designed.
 - **Q4.** Whether a workspace's Drive manifest needs any representation for a referenced fingerprint whose local folder has since become unreachable (Spec 02 §5.5's missing-log-vs-unreachable-folder distinction) — likely "no change, the existing rescan/missing handling already covers it," but not yet confirmed against the Drive-specific discovery path.
+
+## 14. Session A as built (v0.2)
+
+Engine and local-server host only, on `main`. Code in `slingology_eis/drive/` (`oauth.py`, `backend.py`, `connect.py`, `layout.py`, `source.py`, `sync.py`), the host operations in `host.py`, the CLI in `cli.py`. Tests: `tests/unit/test_drive_auth.py`, `test_drive_source.py`, `test_drive_sync.py` — all against `FolderDriveBackend`, a folder that stands in for Drive; no Google credentials anywhere in the suite.
+
+### 14.1 Operations and capabilities
+
+| Operation | What it does | Notes |
+|---|---|---|
+| `drive_status` | Signed in or not (and as whom), whether an OAuth client is configured, which backend; for the active (or named) workspace: linked, last pull/push, documents changed here and not yet in Drive, conflicts, last error | Never returns a token |
+| `drive_link_workspace` | Turns sync on (§4): finds or makes `workspaces/<id>/`, records the link, runs a first sync (pull, then push: logs into the pool, documents, manifest) | Re-linking finds the same folder |
+| `drive_unlink_workspace` | Turns sync off; the Drive copy is left as it is | Provisional, §14.7 |
+| `drive_sync_workspace` | *Sync now* (§8): pull, then push; if another machine changed the flights in between, pull and push once more. `take_drive: [paths]` reloads conflicted documents from Drive (§9) | Returns `conflicts` |
+| `drive_discover_workspaces` | Every synced workspace in this Drive (§10); one not known here joins the registry with its documents and analyses, no log | Status per workspace: `added`, `linked`, `known`, `unsupported` |
+
+All five are server-host operations (`_HOST_ONLY`); the browser answers `UNSUPPORTED_IN_HOST`. `get_capabilities.features.drive_sync` is `true` on the local server (and the CLI's host), `false` in the browser and under Pyodide. Errors: `DRIVE_NOT_CONFIGURED` (no OAuth client), `DRIVE_NOT_SIGNED_IN` (no token, or Google refused it — Q3's revoked case lands here), `DRIVE_UNAVAILABLE` (offline, timeout, 5xx, rate limit), `DRIVE_NOT_LINKED`, `DRIVE_NOT_FOUND`, `DRIVE_ERROR`.
+
+Automatic triggers (§8), in the server host: a synced workspace pulls when the server starts (in the background — Drive is never needed to start, §3) and when the pilot switches to it; the workspace being left is pushed first. After any operation not named `get_*`, `list_*`, `drive_*`, `assess_*`, `preview_*`, `explain*`, `search_*` or `read_*`, a push is scheduled 5 s after the last write (one timer per workspace, reset by each write); pending pushes go when the server stops. A push with nothing changed makes no Drive call.
+
+CLI: `slingology-eis drive-auth [--no-browser] [--forget]`; `slingology-eis drive {status|link|unlink|sync|discover} [--workspace W] [--take-drive PATH]`. `SLINGOLOGY_EIS_DRIVE_FIXTURE=<folder>` points the CLI and the server at a stand-in Drive folder for development.
+
+### 14.2 The OAuth client
+
+Never hardcoded. Looked up, first match wins: `SLINGOLOGY_EIS_GOOGLE_CLIENT_ID` (+ `_SECRET`); `SLINGOLOGY_EIS_GOOGLE_CLIENT_FILE` (the JSON Google Cloud Console downloads, or `{client_id, client_secret}`); `google_oauth_client.json` in the per-user configuration folder; `slingology_eis/drive/oauth_client.json` in the package — where the maintainer's client goes once registered (§6). With none, every Drive operation answers `DRIVE_NOT_CONFIGURED` naming these places. The flow: system browser to Google's consent page, scope `drive.file`, PKCE (S256), `access_type=offline`; a loopback listener on `127.0.0.1:<free port>` catches the redirect (state checked) and stops; the code is exchanged for a refresh token.
+
+### 14.3 The shared token file (closes Q1)
+
+`google_drive_token.json` in the per-user configuration folder — the folder that already holds `location.json` (Spec 02 §5.8.1): `~/Library/Application Support/SlingologyEIS/` on macOS, `%APPDATA%\SlingologyEIS\` on Windows, `$XDG_CONFIG_HOME/slingology-eis/` (or `~/.config/slingology-eis/`) elsewhere. Per machine and per user; outside the data root, which may move or sit in a synced folder, and which a token must never travel with. The Desktop extension's bundled engine resolves the same folder, so it can read the file as it is (wiring it is Spec 16's later session).
+
+Format: JSON, mode 0600 — `{version: 1, provider: "google", scope, client_id, access_token, token_type, expires_at (epoch s), refresh_token, obtained_at, refreshed_at, account, written_by}`. A token whose `client_id` isn't the configured client's is treated as no sign-in. Writes are atomic (a temporary file beside it, then rename), so a process reading it never sees half a file. A refresh is taken under an advisory lock on `google_drive_token.json.lock` and re-reads the file first: if another process refreshed meanwhile, its token is used — one refresh, not two. `drive-auth --forget` deletes the file (signing out on this machine; Google's own app list is the pilot's, Q3).
+
+### 14.4 Layout in Drive (§5), as built
+
+```
+SlingologyEIS/                         appProperties.eis_kind = "app"
+  logs/<fingerprint>.csv               eis_kind "log", eis_source_key, eis_filename (the log's own name)
+  workspaces/<workspace id>/           eis_kind "workspace"
+    manifest.json                      {format: "eis-drive-workspace", version: 1,
+                                        workspace: {id, name, engine_model, primary_tail_number},
+                                        aircraft: {…the export's aircraft fields},
+                                        flights: [{flight_id, imports: [{source_key, filename, via}]}]}
+    settings.json, journal.json, filters.json, annotations.json, fleet/selection.json,
+    studies/<id>/notebook.ipynb, flights/<id>/analysis.json, fleet/analysis.json, …
+```
+
+Decisions (Code's call):
+
+- **Documents are stored flat** in the workspace folder, each named by its path in the local workspace (and `appProperties.eis_path`), not in nested Drive folders: one listing call sees every document and its `version`, where nested folders would cost a call per folder (a workspace has one per flight). §5's `journal/` and `studies/` become `journal.json` and `studies/<id>/…` names.
+- **What travels follows the export's table** (Spec 02 §7.1, `workspace_export.DOCUMENTS`), so a new document can't be forgotten in one place and not the other. Every *carried* document is an **artifact** — conflict-checked (§9). The analyses — `flights/*/analysis.json`, `flights/*/ident.json`, `fleet/analysis.json` (§5's "baselines" and "models") — travel as **derived** documents, so a new machine shows the whole workspace without reading a log (§10); recomputable from the logs and the carried settings, they are last-writer-wins and never a conflict. The rest stays on each machine: the local `manifest.json` (its folders are this machine's), per-flight `sources.json` (paths), uploaded logs' copies (their bytes go to the pool), the pilot's documents (Spec 16 §4.2), the inbox cache, `unreadable.json`, `channel_ranges.json`.
+- **`settings.json` travels without `last_view`** (where this machine's window was): otherwise every navigation on two machines would conflict. A pulled `settings.json` keeps the local `last_view`.
+- The **manifest lists fingerprints only**, as §5 says; it carries no paths. A flight with several imports lists each fingerprint once.
+- Two machines creating the app folder at the same moment would make two; every machine then settles on the one with the lowest id. Not handled further.
+
+### 14.5 Sync, as built
+
+**State** is `drive_sync.json` in the workspace (class *local*: never exported): the link, the Drive folder, and per document its Drive id, the `version` this machine last saw and the content hash it had then; the manifest the same way; the flights and fingerprints of the manifest last seen. A change on either side is a difference from that record, so an offline edit needs no queue (§8): the next push finds it.
+
+**Pull** (open, switch, Sync now): one listing of the workspace folder. A manifest whose `version` moved is read: a flight this machine doesn't have gets a `sources.json` pointing at the workspace's Drive folder (below) and the workspace's local manifest gains that folder; a flight in the manifest last seen and gone from this one was removed elsewhere and is removed here. Each document whose `version` moved is downloaded; it replaces the local copy only if the local copy hasn't changed since the last sync (or is the same); otherwise an artifact is recorded as a conflict and left alone, and a derived document keeps the local copy, to be pushed. A document deleted in Drive is deleted here if unchanged here.
+
+**Push** (debounced, close, switch away, Sync now): first every log a flight references and the pool doesn't have yet is uploaded (by fingerprint, once; a log whose folder can't be reached now waits for the next push). Then each document changed here: immediately before writing, its Drive `version` is re-read; if it moved since this machine last saw it, an artifact's write is **refused** and recorded as a conflict — never overwritten. A document read mid-write (JSON that doesn't parse) waits for the next push. A document deleted here is trashed in Drive if Drive's copy is the one last seen. Last, the manifest, under the same check; if it moved (another machine added or removed flights), *Sync now* and the automatic push pull first and push again.
+
+**Conflicts (§9):** listed by `drive_status` and `drive_sync_workspace` with Drive's version and time; both copies are kept (the local file is untouched, Drive keeps the other machine's). The pilot reloads (`take_drive`), which takes Drive's copy and clears the conflict, then redoes the edit. No merge.
+
+Drive's own `version` field is the revision checked (it moves on every change). The check and the write are two calls, so a write landing between them is possible; Drive v3 offers no conditional update for file content. The window is the one call.
+
+### 14.6 The Drive `LogSource` (Spec 04 v1.3)
+
+A workspace whose logs come from Drive has the log folder `{"path": "Google Drive", "folder_id": "drive:<workspace id>"}`. The server host wraps the transport's factory (`DriveAwareSources`): a `drive:` folder is served from the pool, every other folder by the wrapped factory, unchanged. The listing is one call, restricted to the fingerprints the workspace's Drive manifest references (the pool is shared); an entry is `<fingerprint>/<log's own name>`, so names, exclusions and filename dates are as on disk, and entries are in the order the same logs would list from one folder on disk (by name) — the scan takes logs in listing order, which decides, for one, which export path of a flight it meets first. A read downloads the log the first time, checks it against its fingerprint (a mismatch is refused, §9), keeps it in `<data root>/cache/drive_logs/<fingerprint>.csv` (no eviction, §10) and never fetches it again; a kept log reads offline. Drive unreachable lists as None — the folder-unreachable case every source has: nothing under it is marked missing.
+
+A read is a download, so the source says `costly_reads`, and the scan holds such a source to the pending check's fast path (Spec 02 v0.19 §5.7): a listed log whose folder, path, size and modified time match a known import, or a recorded unreadable log, isn't read unless its flight is being re-analysed. Disk and page-supplied folders are read exactly as before. With it, a new machine's scan, or the Flights page's Sync, reads nothing; opening a flight fetches that one log.
+
+### 14.7 Turning sync off (provisional — Q2)
+
+`drive_unlink_workspace` stops pulling and pushing for that workspace and drops the registry link. The Drive copy is left exactly as it is; nothing is deleted. The local record of what was synced stays, so logs already reached through Drive still read (a new machine's workspace keeps working), and turning sync on again resumes from it in the same folder. Pending the owner's decision on Q2.
+
+### 14.8 Parity (Part 2)
+
+The same logs, read from a folder on disk and from the Drive pool, give byte-identical analyses (`flights/*/analysis.json`), identical source records except where the log sits (folder, path, modified time) and identical export documents (Spec 02 §7) — `test_drive_source.py`: synthetic (four flights in a folder and a subfolder, one unreadable log) and a slice of the real set (14 logs — G3X SD-card and Garmin Pilot copies of the same flights, ground sessions, an AXIS log — giving 5 flights; the rest are admitted as not flights, identically). One difference was found and fixed on the way: the Drive listing first sorted by `<fingerprint>/<name>`, which changed the order of the export's admission record; it now lists by name. Byte-identical files under two names (the same log copied twice in one folder) are one log in the pool, by design (§5); a folder holding such copies imports one flight either way, but the disk workspace records both files.
+
+### 14.9 Where Session A differs from §1–§10, and what it found
+
+- **§6 Picker.** Not built (browser). Under `drive.file`, Drive grants an app access to the files it created, by OAuth client, not by machine; the local server on a second machine, signed in with the same client, sees the app folder without a picker. Discovery (§10) is a listing of `workspaces/`. To confirm against a live account once the client exists (the suite has none).
+- **§4 Settings toggle** and **§7 the browser's own OAuth**: later sessions; the operations they need exist.
+- **§8 "on close"**: the server pushes pending changes when it stops; there is no per-tab close in the server host.
+- **Removal (Spec 02 §5.5).** A flight removed on one machine is removed on the others. But `remove_flights` rescans, and a flight whose log is still reachable comes straight back, as it always has on disk — and on a Drive-backed machine the pool is reachable. So, as today, a removal sticks only for a log gone from every watched folder; nothing deletes a log from the pool. Owner's call whether the pool should ever drop logs.
+- **Unreadable logs from a Drive folder** are shown on Flights like any other (the Flights list checked for the file on disk, which a Drive folder never has). A browser-supplied folder has the same disk check and so never shows its unreadable logs; left as it was, noted for the browser session.
+- **The CLI's `import` command** analyses logs into a workspace without sources or log folders (the notebook path). Its flights have no fingerprints to sync; sync covers workspaces built by folders (`add_log_folder`) and by dropped files (`import_files`, whose bytes the push uploads from the workspace's copy).
+- **The aircraft record** (Spec 16 D10) is not a workspace document; the manifest carries the export's aircraft fields and discovery assigns the workspace with them (same engine serial → same aircraft). Aircraft notes and document folders don't travel.
+- **The registry** of a new machine gains the workspace under the same id; a name already used here gets " (Google Drive)" appended.
+
+### 14.10 Recommended next sessions
+
+1. **Settings → App** (Spec 14): the per-workspace toggle, signed-in state, conflict notice with *Reload*, *Sync now*, and a sign-in that starts the consent flow from the page (a server operation wrapping `oauth.authorize`; the page polls). Smallest, and it makes the feature usable on the local server.
+2. **Desktop/MCP** (Spec 16): the extension reads the token file (it resolves the same folder already), installs the Drive-aware factory, and pulls on open / pushes after writes — mostly wiring, plus a trim rule for any tool that reports sync state.
+3. **Browser** (Spec 04): its own OAuth (Google Identity Services token client) and the Picker, a JS backend with the same five calls as `DriveBackend`, the pool's reads through the supplied-source path, and OPFS for the kept logs. Largest; best after the Settings page exists to drive it.
+
