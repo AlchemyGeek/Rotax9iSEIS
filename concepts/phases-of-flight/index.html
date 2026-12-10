@@ -2144,7 +2144,7 @@
 
 <h1 id="phases-of-flight">Phases of flight<a class="headerlink" href="#phases-of-flight" title="Permanent link">&para;</a></h1>
 <div class="in-brief">
-<p><strong>In brief.</strong> The app splits every flight into phases — pre-start, engine start, warm-up, taxi, takeoff roll, climb, cruise, descent, approach, landing roll, shutdown — from the RPM, airspeed and altitude in the log, with nothing for you to label. Almost everything else depends on this: cylinder balance is measured in cruise, boost on the takeoff roll, and a reading that is <em>expected</em> to be out of range during the pump test or at shutdown is only known to be expected because the app knows the phase. You see the phases as coloured bands on the Flight view timeline.</p>
+<p><strong>In brief.</strong> The app splits every flight into phases — pre-start, engine start, warm-up, taxi, takeoff roll, climb, cruise, descent, approach, landing roll, shutdown — from the RPM, airspeed, ground speed and altitude in the log, with nothing for you to label. Almost everything else depends on this: cylinder balance is measured in cruise, boost on the takeoff roll, and a reading that is <em>expected</em> to be out of range during the pump test or at shutdown is only known to be expected because the app knows the phase. You see the phases as coloured bands on the Flight view timeline.</p>
 </div>
 <h2 id="why-phases-come-first">Why phases come first<a class="headerlink" href="#why-phases-come-first" title="Permanent link">&para;</a></h2>
 <p>Engine readings only mean something in context. 47 psi of fuel pressure is above the manual's normal maximum: for twenty minutes of cruise that is worth knowing, for a second as the power changes it is what the manual allows. 0 volts at the end of a log is the master switch going off, not an electrical failure. EGT spread during the climb says little; during a settled cruise it says a lot.</p>
@@ -2240,7 +2240,7 @@
 </tr>
 <tr>
 <td><strong>Taxi</strong></td>
-<td>Moving on the ground. A run-up that drops back to idle without leaving the ground stays in taxi.</td>
+<td>Moving on the ground, out to the runway and back in after landing. A run-up that drops back to idle without leaving the ground stays in taxi.</td>
 </tr>
 <tr>
 <td><strong>Takeoff roll</strong></td>
@@ -2264,7 +2264,7 @@
 </tr>
 <tr>
 <td><strong>Landing roll</strong></td>
-<td>Back on the ground, slowing, RPM low.</td>
+<td>Back on the ground and slowing, until the aircraft is down to taxi speed.</td>
 </tr>
 <tr>
 <td><strong>Shutdown</strong></td>
@@ -2272,7 +2272,7 @@
 </tr>
 </tbody>
 </table>
-<p>Everything is read from the log's own channels — RPM, indicated airspeed, altitude, vertical speed — after a little smoothing so that a single noisy reading cannot flip a phase. Field elevation is taken from the altitude while stationary before takeoff, and re-read wherever the aircraft next touches down, so a flight that lands at a higher airfield than it left still ends correctly.</p>
+<p>Everything is read from the log's own channels — RPM, indicated airspeed, GPS ground speed, altitude, vertical speed — after a little smoothing so that a single noisy reading cannot flip a phase. Field elevation is taken from the altitude while stationary before takeoff, and re-read wherever the aircraft next touches down, so a flight that lands at a higher airfield than it left still ends correctly. The aircraft counts as back on the ground once both airspeed and ground speed are low, not when the power comes back: a taxi-in at taxi power is taxi, not descent or approach. A log without a ground-speed channel falls back to the RPM.</p>
 <p>The caption under the timeline chart lists how long the flight spent in each phase: <em>taxi 6m 0s · takeoff roll 14s · climb 1m 51s · cruise 7m 20s …</em> Hover the chart and the phase at the cursor is named.</p>
 <figure class="screenshot">
 <p><img alt="The timeline chart with phase bands and the phase-duration caption" class="screenshot" src="../../img/flight-timeline-phases.png" /></p>
