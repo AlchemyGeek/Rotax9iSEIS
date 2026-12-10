@@ -1,7 +1,7 @@
 # Spec 17 — Drive-Synced Workspaces
 
 **Project:** SlingologyEIS
-**Status:** v0.5 — the aircraft record and the aircraft's documents sync too (§15, owner, proposed — not built); the browser goes straight to the app's default Drive folder, the Picker only a fallback (§6). v0.4 — Q2 and Q3 built in the engine and the local server (`drive_delete_workspace`; revoked access turns sync off); a workspace deleted from Drive stops syncing elsewhere without touching local data. v0.3 — the owner decides Q2 and Q3. v0.2 — Session A built: the engine and the local-server host (Drive `LogSource`, sign-in and the shared token file, the Drive layout, link/pull/push/discover, conflicts), reached through the local server and the CLI; Settings, the browser and the Desktop/MCP wiring are later sessions (§14). Q1 closed; Q2 provisional. v0.1 — initial draft, capturing the owner's design decisions from a requirements discussion on cross-device sync via the pilot's own Google Drive (2026-12-10)
+**Status:** v0.6 — Session B built: the aircraft record and its documents sync (§15 as built in §16), and Settings → App's Google Drive panel; Q5 proposed (no cap, a preview). v0.5 — the aircraft record and the aircraft's documents sync too (§15, owner, proposed — not built); the browser goes straight to the app's default Drive folder, the Picker only a fallback (§6). v0.4 — Q2 and Q3 built in the engine and the local server (`drive_delete_workspace`; revoked access turns sync off); a workspace deleted from Drive stops syncing elsewhere without touching local data. v0.3 — the owner decides Q2 and Q3. v0.2 — Session A built: the engine and the local-server host (Drive `LogSource`, sign-in and the shared token file, the Drive layout, link/pull/push/discover, conflicts), reached through the local server and the CLI; Settings, the browser and the Desktop/MCP wiring are later sessions (§14). Q1 closed; Q2 provisional. v0.1 — initial draft, capturing the owner's design decisions from a requirements discussion on cross-device sync via the pilot's own Google Drive (2026-12-10)
 **Suggested repo path:** `docs/specs/17-drive-synced-workspaces.md`
 **Builds on:** Spec 02 (workspace layout, the reference-not-copy log model, export/import), Spec 04 (the `LogSource` abstraction, the three-host model), Spec 14 (Settings → App), Spec 16 (the Claude Desktop extension and MCP server, D17 *Move my workspace*)
 **Revises:** Spec 02 (a Drive-backed storage realization alongside disk and OPFS; the workspace registry gains an optional per-workspace sync link), Spec 04 (a third `LogSource` implementation, backed by the Drive API), Spec 14 (Settings → App gains a per-workspace *Sync with Google Drive* control), Spec 16 (the local server and the Desktop/MCP extension share one local auth token instead of authenticating separately)
@@ -18,6 +18,7 @@
 | 0.3 | **Q2 and Q3 decided** (owner, 2026-12-10). Q2: turning sync off never deletes the Drive copy; a separate action, *Delete from Google Drive*, removes the workspace's Drive folder and the pool logs no other synced workspace references, warning that other computers syncing it lose it (§4, §14.7). Q3: when Google reports the app's access revoked, sync is turned off for every synced workspace on that computer, as if the pilot had opted out; they sign in again and turn it on per workspace (§7, §14.3). Decisions only; the build is a later session. |
 | 0.4 | **Q2 and Q3 built** (2026-12-10), engine and local-server host, as §14.1, §14.7. Q2: a sixth operation, `drive_delete_workspace` (CLI `drive delete [--yes]`), reports what would go and, with `confirm`, moves the workspace's Drive folder and its unshared pool logs to Drive's trash; refused (`DRIVE_DELETE_REFUSED`) on a computer that reads that workspace's logs from Drive. Q3: Google refusing the refresh token answers `DRIVE_ACCESS_REVOKED` and turns sync off for every synced workspace on the computer, deleting the token. Found on the way and fixed: a pull or push that found the workspace's Drive copy gone (deleted here, elsewhere or by hand) would have treated every document as deleted in Drive and removed the unchanged local copies; it now turns sync off and changes nothing locally. `drive_status` reports why a workspace isn't synced (`unlinked.reason`). |
 | 0.5 | **Aircraft and documents; no Picker by default** (owner, 2026-12-10; proposed, not built). §15 (new): the aircraft record (Spec 16 D10: `aircraft.json` without `documents_dirs`, and `notes.md`) syncs whenever one of the aircraft's workspaces is synced; the aircraft's documents (Spec 16 D11, D20) sync under their own per-aircraft switch — copied to Drive, fetched on another computer only when opened, new and changed files both ways under §9's rules, a local deletion trashing Drive's copy only if Drive's is the one last seen. Spec 16 D11 changes with it (Spec 16 v1.20). §6: under `drive.file`, access to what the app created belongs to the Google Cloud project, not to one OAuth client, so the browser's Web client in the same project reaches the default `SlingologyEIS` folder directly after sign-in; the Picker is kept only as the fallback if a live check shows otherwise. |
+| 0.6 | **Session B — aircraft, documents, Settings** (2026-12-10). Built on `main`: the aircraft record travels with its synced workspaces (§15.1), the aircraft's documents under their own switch (§15.2–§15.3), Settings → App's Google Drive panel (Spec 14 v0.25) with sign-in from the page; five more server operations (§16.1). As built, with every call left to Code and where it differs from §15, in §16. |
 
 ---
 
@@ -123,7 +124,7 @@ Settings → App's existing data-location display (Spec 02 §5.8.1, Spec 14 §5.
 - **Q1.** Exact local token-store file location/format shared between the local server and the Desktop/MCP extension (§7) — Code's call, following this repo's existing local-state conventions. **Closed v0.2:** §14.3.
 - **Q2.** What happens to a workspace's existing Drive copy when the pilot turns sync off for it (§4) — left in place (orphaned but harmless under `drive.file`) or offered for deletion. Needs a decision before Settings' toggle ships. *v0.2: built provisionally as "left in place", nothing deleted (§14.7).* **Decided v0.3 (owner):** turning sync off never deletes. A separate *Delete from Google Drive* action removes the workspace's folder in Drive and every pool log no other synced workspace's Drive manifest references, after a warning that any other computer syncing the workspace loses it there (its local copy is untouched and it stops syncing). Built v0.4 (§14.7).
 - **Q3.** De-authorization/revocation flow — if the pilot revokes the app's Drive access (from their Google Account settings, outside the app), what the app should show on its next sync attempt. Not yet designed. **Decided v0.3 (owner):** treat it as the pilot opting out — on this computer, sync is turned off for every synced workspace (as `drive_unlink_workspace`: the Drive copy and this computer's sync record are kept, nothing deleted) and the dead token is removed; Settings shows signed out. The pilot signs in again and turns sync on per workspace, which resumes from the same Drive folder. "Revoked" means Google refusing the refresh token (`invalid_grant`); no token, offline, or a 401 that a refresh cures are not revocation. Note: Google also answers `invalid_grant` when a refresh token expires — after 7 days for a client still in *Testing* publishing status, or after six months unused — so before the consent screen is published to *Production*, testers will see sync turn off weekly. Built v0.4 (§14.7).
-- **Q5.** Aircraft documents (§15): whether a size cap per file or per aircraft is needed before upload (manuals run to tens of MB; Drive's own quota is the pilot's), and whether documents sync for aircraft whose workspaces aren't synced. Proposed answers in §15; to confirm in the session that builds it.
+- **Q5.** *(v0.6: proposed — no cap; the switch shows what this computer would upload, count and size, before it's turned on, §16.3. Owner to confirm.)* Aircraft documents (§15): whether a size cap per file or per aircraft is needed before upload (manuals run to tens of MB; Drive's own quota is the pilot's), and whether documents sync for aircraft whose workspaces aren't synced. Proposed answers in §15; to confirm in the session that builds it.
 - **Q4.** Whether a workspace's Drive manifest needs any representation for a referenced fingerprint whose local folder has since become unreachable (Spec 02 §5.5's missing-log-vs-unreachable-folder distinction) — likely "no change, the existing rescan/missing handling already covers it," but not yet confirmed against the Drive-specific discovery path.
 
 ## 14. Session A as built (v0.2)
@@ -264,4 +265,55 @@ Session A synced workspaces only. A pilot's data root also holds the **aircraft*
 - **Spec 02:** the registry's aircraft gains an optional sync link like a workspace's (`drive_sync`, §14.1 of Spec 02 v0.26), with `documents: true|false`; the aircraft's local sync record is `aircraft/<id>/drive_sync.json`, never exported.
 - **Spec 14:** Settings → App shows the documents switch beside each aircraft.
 - **Not changed:** the workspace export (Spec 02 §7) — documents still never go into an export.
+
+## 16. Session B as built (v0.6)
+
+Engine, local-server host and Settings → App, on `main`. Code: `slingology_eis/drive/docset.py` (the document rules for any folder of files), `aircraft_sync.py`, `documents_sync.py`; `investigations/documents.py` and `ops.py` for documents in Drive; `web/src/components/DrivePanel.tsx`. Tests: `tests/unit/test_drive_aircraft.py`, the sign-in test in `test_drive_sync.py`, `web/src/components/DrivePanel.test.tsx` — the stand-in Drive throughout.
+
+### 16.1 Operations
+
+| Operation | What it does |
+|---|---|
+| `drive_aircraft_documents` | The aircraft's documents switch: `enabled: true/false`, or the state; always with `preview` — what this computer would upload (count, bytes, folders). Turning it on needs one of the aircraft's workspaces synced (`DRIVE_NOT_LINKED`). |
+| `drive_delete_aircraft_documents` | Without `confirm`, how many documents would go; with it, the documents folder in Drive to Drive's trash and the switch off (it travels, so off everywhere). Nothing on any computer deleted. |
+| `drive_sign_in` | Settings' *Sign in with Google*: the consent flow in the server, in the background; answers `waiting` and the consent URL. |
+| `drive_sign_in_status` | `idle` / `waiting` / `done` / `failed` (with why), and the sign-in state. |
+| `drive_sign_out` | The token file goes; synced workspaces stay linked and wait for a sign-in. |
+
+All server-host only, under `features.drive_sync`. `drive_status` gains `aircraft`: its conflicts and pending changes (paths `aircraft/<file>`) and `documents` (switch, in Drive, fetched here, conflicts `documents/<name>`, pending). `take_drive` takes those paths too.
+
+### 16.2 The aircraft record (§15.1), as built
+
+- Synced as part of each synced workspace's pull and push — one listing of `SlingologyEIS/aircraft/<aircraft id>/` and nothing written when nothing changed, so an aircraft with several synced workspaces costs a listing per workspace sync, not a second write.
+- `aircraft.json` travels without `documents_dirs` **and without `workspaces`** (Code's call, against §15.1's "its `workspaces` list travels"): which workspaces belong to the aircraft on a computer is that computer's registry; carrying the list would make every computer with a different set of workspaces edit the same field, a conflict each time.
+- The Drive manifest names the workspace's `aircraft_id`; discovery adopts that aircraft under the same id, from Drive's record (the manifest's fields if an older push left none), before the registry's migration would otherwise invent one.
+- A record deleted in Drive is never deleted locally; an aircraft folder gone from Drive is made anew at the next sync, nothing local taken as deleted.
+
+### 16.3 The documents (§15.2–§15.3), as built
+
+- **The switch** is `documents_sync` in `aircraft.json` (Code's call, against §15.4's registry field): it travels with the record, so turning it on anywhere turns it on for every computer syncing the aircraft, and off the same way. Set only by `drive_aircraft_documents`, not by `aircraft_set`.
+- **Names:** each computer uploads the documents in the folders it chose, as `<folder name>/<path>` (folder names told apart as `documents_list` does). Another computer keeps Drive's in an EIS-owned folder **per name**, `aircraft/<id>/documents/<folder name>/`, listed beside its own folders, so a computer with Drive's documents only lists them under the same names as the computer they came from. A computer whose own folder has the same name as one in Drive treats those as its own.
+- **What goes up:** a document in one of this computer's own folders, and its extracted pages (`.index/<hash>.json`, derived) — computed here before upload; a document that can't be read here (a PDF without pypdf) goes without pages. A copy fetched from Drive never goes up.
+- **Down:** the pages at once (small); a document's bytes when a tool first reads it (`document_read`), checked against the hash recorded at upload, then kept. `documents_list` lists the rest from Drive with `in_drive: true` and their page counts.
+- **The pilot's own folders are read-only to EIS.** A change in Drive to a document that lives in one here is a conflict (the file stays; *Reload* isn't possible for it — the pilot replaces their file or the other computer's). A document removed from Drive by hand that still lives in a folder here goes up again. A deletion in Drive removes only a fetched copy, and only if unchanged.
+- **Q5 (proposed):** no size cap. Turning the switch on shows what this computer would upload (count and size) first; Drive's quota is the pilot's.
+- **The bench** (Spec 16 D14): its `documents_dirs` include the EIS-owned folders, so a document fetched by a tool is visible to `eis.Document`; one not fetched yet isn't (the worker can't fetch). Noted in Spec 16 v1.21.
+- **Switch off:** nothing more is uploaded or fetched; what was fetched stays readable. *Delete documents from Google Drive* trashes Drive's copies and turns the switch off everywhere.
+
+### 16.4 Settings → App (Spec 14 v0.25)
+
+As Spec 14 v0.25 describes. Sign-in from the page runs the CLI's flow in the server — the browser that opens is the system's, on the computer running the server, which for the local server is the pilot's own. Checked live in server mode with a throwaway data root and the stand-in Drive: link, the documents switch, the delete preview. Not shown where `drive_sync` is off: the browser build's capability is false.
+
+### 16.5 Not built, or different, and what Session B found
+
+- §15.4's registry field for the aircraft's link: not needed — the aircraft follows its workspaces (above).
+- The workspace's own sync code was not moved onto `docset.py`; the two follow the same rules and the same tests, and folding them together is a refactor for later.
+- Discovery from the page adds every workspace found, as the operation does; no per-workspace choice.
+- After discovery the page's workspace switcher shows the new workspaces on its next refresh.
+- Q4 (a referenced log whose folder became unreachable): nothing in Session B touched it; no new observation.
+
+### 16.6 Recommended next sessions
+
+1. **Desktop/MCP** (Spec 16): the extension's context with Drive on (`drive=False` today), the shared token, pull on open and push after writes; `documents_list`/`document_read` then fetch as on the server. Trim rules for any tool that reports sync state.
+2. **Browser** (Spec 04, §6 v0.5): the Web client in the same Cloud project, its first live check of the default folder, a JS `DriveBackend`, OPFS for fetched logs and documents, then the panel above with `drive_sync` on.
 
