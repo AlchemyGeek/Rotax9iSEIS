@@ -254,3 +254,69 @@ def test_takeoff_rows_pick_the_first_real_departure():
     assert takeoff_rows(df)["seg"].tolist() == list(range(25, 30))
     no_climb = df.assign(phase=["TAXI"] * 10 + ["TAKEOFF_ROLL"] * 5 + ["TAXI"] * (len(phases) - 15))
     assert takeoff_rows(no_climb)["seg"].tolist() == list(range(10, 15))   # fallback: all rows
+
+
+# ── BACKLOG S1: taxi-in at taxi power, and the landing roll's end ───────────
+# The on-ground test used "IAS < 30 kt and RPM < 2,000"; a taxi-in at taxi
+# power (about 2,500 rpm) failed it, so DESCENT/APPROACH ran on until the
+# shutdown, and LANDING_ROLL lasted until IAS < 5 kt, which many logs never
+# show while moving. With a GPS ground speed: IAS < 30 kt and ground speed
+# < 35 kt is on the ground, and the roll ends at taxi speed (< 20 kt).
+
+def _with_gs(df, gs=None):
+    """Ground speed = IAS (no wind), unless given."""
+    return df.assign(gnd_spd_kt=df["ias_kt"] if gs is None else gs)
+
+
+def _taxi_power_landing():
+    rows = []
+    _leg(rows, field_ft=100, dest_ft=100)
+    rows[-120:] = [(2500, 15, 100, 0)] * 120                     # taxi in at taxi power
+    rows += [(0, 0, 100, 0)] * 30                                # shutdown
+    return _frame_from(rows)
+
+
+def test_taxi_in_at_taxi_power_is_taxi_with_a_ground_speed():
+    ph = detect_phases(_with_gs(_taxi_power_landing()))["phase"].tolist()
+    taxi_in = ph[-150:-30]
+    assert ph[-1] == "SHUTDOWN"
+    assert not set(taxi_in[20:]) & {"DESCENT", "APPROACH", "CRUISE", "CLIMB", "LANDING_ROLL"}
+    assert taxi_in[-1] == "TAXI"
+
+
+def test_without_a_ground_speed_the_rpm_test_still_applies():
+    # No gnd_spd_kt column: the pre-S1 behaviour, kept as the fallback.
+    ph = detect_phases(_taxi_power_landing())["phase"].tolist()
+    assert "TAXI" not in ph[-150:-30]
+
+
+def test_landing_roll_ends_at_taxi_speed():
+    rows = []
+    _leg(rows, field_ft=100, dest_ft=100)
+    rows[-120:] = [(1800, 12, 100, 0)] * 120                    # rolling at 12 kt, IAS never below 5
+    df = _with_gs(_frame_from(rows))
+    ph = detect_phases(df)["phase"].tolist()
+    assert ph[-100:] == ["TAXI"] * 100
+
+
+def test_a_pitot_dropout_in_flight_is_not_a_landing():
+    rows = []
+    _leg(rows, field_ft=100, dest_ft=100)
+    i = next(k for k, r in enumerate(rows) if r[1] == 110) + 100
+    for k in range(60):                                          # IAS reads 0 for a minute in cruise
+        rows[i + k] = (1900, 0, rows[i][2], 0)
+    df = _frame_from(rows)
+    gs = df["ias_kt"].copy()
+    gs.iloc[90 + i: 90 + i + 60] = 110.0                         # the GPS still says 110 kt
+    ph = detect_phases(_with_gs(df, gs))["phase"].tolist()
+    assert not set(ph[90 + i: 90 + i + 60]) & {"TAXI", "SHUTDOWN", "LANDING_ROLL", "WARMUP"}
+
+
+def test_engine_out_glide_stays_airborne_with_a_ground_speed():
+    rows = []
+    _leg(rows, field_ft=100, dest_ft=100)
+    i = next(k for k, r in enumerate(rows) if r[1] == 110) + 200
+    for k in range(120):
+        rows[i + k] = (0, 70, rows[i][2] - k * 10, -600)
+    ph = detect_phases(_with_gs(_frame_from(rows)))["phase"].tolist()
+    assert not set(ph[90 + i: 90 + i + 120]) & {"TAXI", "SHUTDOWN", "LANDING_ROLL", "WARMUP"}

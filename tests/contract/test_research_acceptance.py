@@ -108,15 +108,18 @@ def slice_set(app):
     return app.call("build_slices", selection=app.selection, slice_rules=[FULL_POWER], channels=["rpm", "map_inhg"])
 
 
-# ── 1. The 98-slice set ────────────────────────────────────────────────────
+# ── 1. The Appendix A slice set (98 then, 96 from engine 1.2.3) ──────────
 
 def test_1_full_power_preset_gives_the_appendix_a_set(app, slice_set):
-    assert len(app.flights) == 60          # 121 logs; duplicates and non-flights out
-    assert slice_set["count"] == 98
-    assert slice_set["by_source"] == {"G3X": 84, "AXIS": 14}
+    # Appendix A: 60 flights, 98 slices. Engine 1.2.3 (BACKLOG S1) makes one
+    # flight a short flight once its taxi-in stops counting as airborne, so
+    # the same logs give 59 and 96.
+    assert len(app.flights) == 59          # 121 logs; duplicates and non-flights out
+    assert slice_set["count"] == 96
+    assert slice_set["by_source"] == {"G3X": 82, "AXIS": 14}
     long_blocks = [s for s in slice_set["slices"] if s["end_s"] - s["start_s"] >= 250]
     assert len(long_blocks) == 2 and all(s["context"]["source"] == "G3X" for s in long_blocks)
-    assert len({s["slice_id"] for s in slice_set["slices"]}) == 98
+    assert len({s["slice_id"] for s in slice_set["slices"]}) == 96
 
 
 # ── 2. 7.1 on rpm ──────────────────────────────────────────────────────────
@@ -124,9 +127,9 @@ def test_1_full_power_preset_gives_the_appendix_a_set(app, slice_set):
 def test_2_cycling_swing_and_recurrence(results):
     r = results["cycling"]
     sm = r["block"]["summary"]
-    assert sm["slices"] == 98 and sm["prominent"] >= 90
+    assert sm["slices"] == 96 and sm["prominent"] >= 88   # Appendix A: 98, ≥ 90 (engine 1.2.3, S1)
     assert sm["swing"][1] == 180
-    assert f"in {sm['prominent']} of 98 slices" in r["finding"]
+    assert f"in {sm['prominent']} of 96 slices" in r["finding"]
 
 
 def test_2_cycling_period_as_the_spec_states(results):
@@ -265,11 +268,14 @@ def test_11_windows_resolve_to_floors_and_scale_in_cruise(app, results):
 # Measured in Session A over the acceptance set (60 flights); recorded in
 # Spec 06 §5.2. (slices, flights with a slice, max per flight, median duration s)
 PRESET_MEASUREMENT = {
-    "full_power": (98, 59, 9, 54),
+    # Engine 1.2.3 (BACKLOG S1): the taxi-in no longer counts as airborne, so
+    # one flight is a short flight and drops out, and taxi time is TAXI.
+    # Appendix A was computed before: full power (98, 59, 9, 54).
+    "full_power": (96, 58, 9, 54),
     "governed_climb": (92, 48, 7, 126),
-    "stable_cruise": (108, 38, 10, 712),
-    "idle": (161, 59, 7, 95),
-    "warm_up": (44, 44, 1, 256),
+    "stable_cruise": (109, 38, 10, 710),
+    "idle": (229, 59, 8, 104),
+    "warm_up": (43, 43, 1, 253),
 }
 
 

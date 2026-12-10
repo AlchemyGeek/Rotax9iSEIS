@@ -156,8 +156,12 @@ def _estimate_field_elevation(df: pd.DataFrame) -> float:
 # Altitude-independent "back on the ground" test (detect_phases).
 _AIRBORNE_STATES = {Phase.CLIMB, Phase.CRUISE, Phase.DESCENT, Phase.APPROACH}
 _ON_GROUND_IAS_KT = 30
-_ON_GROUND_RPM = 2000
+_ON_GROUND_RPM = 2000        # only without a ground-speed reading (BACKLOG S1)
+_ON_GROUND_GS_KT = 35        # GPS ground speed: guards a pitot dropout in flight
 _ON_GROUND_DWELL_S = 10
+# LANDING_ROLL ends at taxi speed by GPS ground speed, held this long.
+_TAXI_GS_KT = 20
+_TAXI_GS_DWELL_S = 5
 
 
 def detect_phases(
@@ -221,6 +225,8 @@ def detect_phases(
     baro   = _smooth(df["baro_alt_ft"].fillna(0), window=5) if "baro_alt_ft" in df.columns else pd.Series(np.zeros(n))
     power  = _smooth(df["power_pct"].fillna(0),   window=5) if "power_pct" in df.columns else pd.Series(np.zeros(n))
     oil_t  = _smooth(df["oil_temp_f"].fillna(0),  window=11) if "oil_temp_f" in df.columns else pd.Series(np.zeros(n))
+    # GPS ground speed, NaN kept: a row without a fix falls back to the rpm test.
+    gnd_s  = _smooth(df["gnd_spd_kt"], window=5) if "gnd_spd_kt" in df.columns else pd.Series(np.full(n, np.nan))
 
     # AGL approximation (baro alt − field elevation). The field reference
     # starts at the departure field and moves to wherever the aircraft is
@@ -236,6 +242,8 @@ def detect_phases(
     # (see _ON_GROUND_* below). Separate from `dwell`, which the airborne
     # states already use for their own entry/exit timing.
     on_ground_s = 0
+    # Seconds in a row LANDING_ROLL has been at taxi speed (ground speed).
+    roll_slow_s = 0
 
     def transition(new_state, i):
         nonlocal state, dwell
@@ -252,6 +260,8 @@ def detect_phases(
         a = baro.iloc[i] - field_ref
         p = power.iloc[i]
         o = oil_t.iloc[i]
+        g = gnd_s.iloc[i]
+        has_gs = not pd.isna(g)
         dwell += 1
 
         # Back on the ground, whatever AGL says. The airborne states reach
@@ -265,7 +275,23 @@ def detect_phases(
         # glide keeps IAS up), so it means on the ground: the rollout is over,
         # so TAXI (whose exits handle takeoff and shutdown), and the field
         # reference resets to here so later AGL tests use this airport.
-        if state in _AIRBORNE_STATES and v < _ON_GROUND_IAS_KT and r < _ON_GROUND_RPM:
+        #
+        # S1: the rpm test missed a taxi-in at taxi power (about 2,500 rpm,
+        # above 2,000), so DESCENT/APPROACH ran on until shutdown. With a GPS
+        # ground speed the test is IAS and ground speed instead: below 30 kt
+        # indicated an aircraft can't be flying, and a ground speed under
+        # 35 kt rules out a pitot dropout in flight. Without a ground-speed
+        # reading the old rpm test still applies. An engine stopped on the
+        # ground (rpm < 500, same test) goes straight to SHUTDOWN instead of
+        # waiting out the dwell.
+        slow_on_ground = v < _ON_GROUND_IAS_KT and (g < _ON_GROUND_GS_KT if has_gs else r < _ON_GROUND_RPM)
+        if state in _AIRBORNE_STATES and slow_on_ground and r < 500:
+            on_ground_s = 0
+            field_ref = baro.iloc[i]
+            transition(Phase.SHUTDOWN, i)
+            phases[i] = state
+            continue
+        if state in _AIRBORNE_STATES and slow_on_ground:
             on_ground_s += 1
             if on_ground_s >= _ON_GROUND_DWELL_S:
                 field_ref = baro.iloc[i]
@@ -392,10 +418,15 @@ def detect_phases(
                 transition(Phase.DESCENT, i)
 
         elif state == Phase.LANDING_ROLL:
-            if v < 5 and r < 2500:
-                transition(Phase.TAXI, i)
-            elif r < 500:
+            # S1: the roll ends at taxi speed. IAS < 5 kt (with rpm < 2,500)
+            # never shows on many logs while the aircraft is still moving,
+            # so a ground speed held below taxi speed ends it too.
+            roll_slow_s = roll_slow_s + 1 if has_gs and g < _TAXI_GS_KT else 0
+            if r < 500:
                 transition(Phase.SHUTDOWN, i)
+            elif (v < 5 and r < 2500) or roll_slow_s >= _TAXI_GS_DWELL_S:
+                roll_slow_s = 0
+                transition(Phase.TAXI, i)
 
         elif state == Phase.SHUTDOWN:
             if r > 500:
