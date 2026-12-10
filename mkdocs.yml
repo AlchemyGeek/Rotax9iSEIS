@@ -119,6 +119,7 @@ nav:
       - Further reading: reference/further-reading.md
       - Investigations:
           - "Takeoff RPM/MAP oscillation (Oct 2026)": research/2026-10-takeoff-rpm-oscillation.md
+  - Privacy Policy: legal/privacy-policy.md
 
 extra:
   app_url: https://alchemygeek.github.io/Rotax9iSEIS/app/
