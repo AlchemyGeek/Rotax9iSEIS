@@ -98,6 +98,10 @@ def _normalise(doc: dict) -> dict:
     out["workspaces"] = [str(w) for w in (doc.get("workspaces") or [])]
     out["created"] = doc.get("created") or ""
     out["updated"] = doc.get("updated") or ""
+    if doc.get("documents_sync") is True:
+        # Spec 17 §15.2: the aircraft's documents sync with Drive. Set by the
+        # drive_aircraft_documents operation only; absent means off.
+        out["documents_sync"] = True
     return out
 
 

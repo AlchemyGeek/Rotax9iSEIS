@@ -308,12 +308,21 @@ def _with_aircraft(ws_dir: Path, b: DriveBackend, registry_path: Optional[Path],
     out["aircraft"] = {"aircraft_id": aid, "pulled": got["pull"]["pulled"],
                        "pushed": (got["push"] or {}).get("pushed", [])}
     out["conflicts"] = list(out.get("conflicts") or []) + [_as.TAKE_PREFIX + c for c in got["conflicts"]]
+    from . import documents_sync as _dd
+    if _dd.enabled(registry_path.parent, aid):
+        # §15.2: the aircraft's documents, under their own switch.
+        dtake = [t[len(_dd.TAKE_PREFIX):] for t in take_drive if t.startswith(_dd.TAKE_PREFIX)]
+        dg = _dd.sync(registry_path.parent, aid, b, take_drive=dtake, push=push)
+        out["documents"] = {"pulled": [r for r in dg["pull"]["pulled"] if not r.startswith(_dd.INDEX)],
+                            "pushed": [r for r in (dg["push"] or {}).get("pushed", []) if not r.startswith(_dd.INDEX)]}
+        out["conflicts"] += [_dd.TAKE_PREFIX + c for c in dg["conflicts"]]
     return out
 
 
 def _workspace_take(take_drive: Iterable[str]) -> list[str]:
     from .aircraft_sync import TAKE_PREFIX
-    return [t for t in take_drive if not t.startswith(TAKE_PREFIX)]
+    from .documents_sync import TAKE_PREFIX as DOCS
+    return [t for t in take_drive if not t.startswith((TAKE_PREFIX, DOCS))]
 
 
 def pull(ws_dir: Path, b: DriveBackend, registry_path: Optional[Path] = None, drive_wins: bool = False,

@@ -3419,7 +3419,9 @@ def op_drive_status(params: dict, ctx: dict) -> Any:
         if aid and out["workspace"]["linked"]:
             # §15.1: the aircraft travels with its synced workspaces.
             from .drive import aircraft_sync as _as
-            out["aircraft"] = _as.status(ctx["registry_path"].parent, aid)
+            from .drive import documents_sync as _dd
+            out["aircraft"] = {**_as.status(ctx["registry_path"].parent, aid),
+                               "documents": _dd.status(ctx["registry_path"].parent, aid)}
     return out
 
 
@@ -3478,6 +3480,74 @@ def op_drive_delete_workspace(params: dict, ctx: dict) -> Any:
         _drive_failed(ctx, ws_dir, e, "delete")
         raise _drive_rpc_error(e)
     return {**result, "status": _ds.status(ws_dir)}
+
+
+def _drive_aircraft_id(ctx: dict, params: dict) -> str:
+    from . import aircraft as _ac
+    aid = params.get("aircraft_id")
+    if aid:
+        _ac.load(ctx["registry_path"].parent, aid)
+        return aid
+    _require_active(ctx)
+    ac = _ac.of_workspace(ctx["registry_path"].parent, ctx["active_workspace_id"])
+    if ac is None:
+        raise RpcError("NOT_FOUND", "this workspace has no aircraft")
+    return ac["id"]
+
+
+def _drive_sync_aircraft_now(ctx: dict, aid: str) -> None:
+    from .drive import aircraft_sync as _as
+    from .drive import documents_sync as _dd
+    root = ctx["registry_path"].parent
+    b = _drive_backend(ctx)
+    try:
+        _as.sync(root, aid, b)
+        if _dd.enabled(root, aid):
+            _dd.sync(root, aid, b)
+    except Exception as e:  # noqa: BLE001
+        _drive_failed(ctx, None, e, "documents")
+        raise _drive_rpc_error(e)
+
+
+def op_drive_aircraft_documents(params: dict, ctx: dict) -> Any:
+    """Spec 17 §15.2: the aircraft's documents switch. `enabled` true/false
+    turns it on/off (it travels in the aircraft record); without it, the
+    state. Always with `preview`: what this computer would upload (Q5)."""
+    from . import aircraft as _ac
+    from .drive import documents_sync as _dd
+    from .drive import sync as _ds
+    root = ctx["registry_path"].parent
+    aid = _drive_aircraft_id(ctx, params)
+    if "enabled" in params:
+        on = params["enabled"] is True
+        if on:
+            linked = [w for w in _ac.load(root, aid)["workspaces"]
+                      if (ctx["workspaces_root"] / w).is_dir() and _ds.is_linked(ctx["workspaces_root"] / w)]
+            if not linked:
+                raise RpcError("DRIVE_NOT_LINKED", "turn sync on for one of this aircraft's workspaces first; "
+                                                   "its documents travel with its record")
+            _drive_backend(ctx)
+        _dd.set_enabled(root, aid, on)
+        _drive_sync_aircraft_now(ctx, aid)
+    return {"aircraft_id": aid, **_dd.status(root, aid), "preview": _dd.preview(root, aid)}
+
+
+def op_drive_delete_aircraft_documents(params: dict, ctx: dict) -> Any:
+    """Spec 17 §15.2: the aircraft's documents in Drive to Drive's trash and
+    the switch off (other computers follow at their next sync). Without
+    `confirm: true`, only what would go. Nothing on any computer is deleted."""
+    from .drive import documents_sync as _dd
+    root = ctx["registry_path"].parent
+    aid = _drive_aircraft_id(ctx, params)
+    b = _drive_backend(ctx)
+    try:
+        got = _dd.delete_from_drive(root, aid, b, confirm=params.get("confirm") is True)
+    except Exception as e:  # noqa: BLE001
+        _drive_failed(ctx, None, e, "delete")
+        raise _drive_rpc_error(e)
+    if got["deleted"]:
+        _drive_sync_aircraft_now(ctx, aid)        # the switch, off, goes to the others
+    return {"aircraft_id": aid, **got}
 
 
 def op_drive_discover_workspaces(params: dict, ctx: dict) -> Any:
@@ -3545,6 +3615,8 @@ _OPS: dict[str, Callable[[dict, dict], Any]] = {
     "drive_sync_workspace": op_drive_sync_workspace,
     "drive_discover_workspaces": op_drive_discover_workspaces,
     "drive_delete_workspace": op_drive_delete_workspace,
+    "drive_aircraft_documents": op_drive_aircraft_documents,
+    "drive_delete_aircraft_documents": op_drive_delete_aircraft_documents,
     "register_log_folder": op_register_log_folder,
     "get_storage_usage": op_get_storage_usage,
     "get_data_location": op_get_data_location,
@@ -3801,7 +3873,8 @@ _HOST_ONLY: dict[str, set] = {
                               "documents_list", "document_read",
                               # Spec 17 (Session A): Drive sync, local server and CLI.
                               "drive_status", "drive_link_workspace", "drive_unlink_workspace",
-                              "drive_sync_workspace", "drive_discover_workspaces", "drive_delete_workspace")
+                              "drive_sync_workspace", "drive_discover_workspaces", "drive_delete_workspace",
+                              "drive_aircraft_documents", "drive_delete_aircraft_documents")
 }
 
 

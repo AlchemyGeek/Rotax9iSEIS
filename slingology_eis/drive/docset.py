@@ -75,6 +75,15 @@ class DocSet:
         """Whether a deletion in Drive may delete the local file."""
         return True
 
+    def writable(self, rel: str) -> bool:
+        """Whether Drive's bytes may be written here (never into a folder
+        EIS only reads, §15.2): if not, a change in Drive is a conflict."""
+        return True
+
+    def pushable(self, rel: str) -> bool:
+        """Whether this computer's copy goes up (a mirror of Drive doesn't)."""
+        return True
+
     def whole(self, rel: str, data: bytes) -> bool:
         """JSON read mid-write doesn't parse; it waits for the next push."""
         if not rel.endswith(".json"):
@@ -111,8 +120,10 @@ def remote_files(b: DriveBackend, folder_id: str) -> dict:
     return out
 
 
-def _record(state: dict, rel: str, f, digest: Optional[str]) -> None:
+def _record(state: dict, rel: str, f, digest: Optional[str], mirror: bool = False) -> None:
     state["files"][rel] = {"id": f.id, "version": f.version, "sha256": digest}
+    if mirror:
+        state["files"][rel]["mirror"] = True
 
 
 def _add_conflict(state: dict, rel: str, f) -> None:
@@ -142,7 +153,8 @@ def pull(ds: DocSet, b: DriveBackend, state: dict, remote: Optional[dict] = None
         lbytes = ds.read(rel) if rel in local else None
         if lbytes is None and not fetch(rel):
             if seen is None or seen.get("version") != f.version:
-                state["files"][rel] = {"id": f.id, "version": f.version, "sha256": None, "lazy": True}
+                state["files"][rel] = {"id": f.id, "version": f.version, "sha256": None, "lazy": True,
+                                       "remote_sha256": (f.app_properties or {}).get(APP_SHA), "size": f.size}
             continue
         data = b.download(f.id)
         dsha = sha(ds.project(rel, data))
@@ -158,9 +170,12 @@ def pull(ds: DocSet, b: DriveBackend, state: dict, remote: Optional[dict] = None
         else:
             local_changed = lsha != seen.get("sha256")
         cls = local.get(rel) or "artifact"
+        if not ds.writable(rel):
+            _add_conflict(state, rel, f)      # never written here; the pilot's own file stays
+            continue
         if not local_changed or drive_wins or rel in take:
             ds.write(rel, data)
-            _record(state, rel, f, dsha)
+            _record(state, rel, f, dsha, mirror=not ds.pushable(rel))
             _clear_conflict(state, rel)
             out["pulled"].append(rel)
         elif cls == "derived":
@@ -191,7 +206,7 @@ def push(ds: DocSet, b: DriveBackend, state: dict, remote: Optional[dict] = None
     local = ds.files()
     conflicted = {c["path"] for c in state["conflicts"]}
     for rel, cls in local.items():
-        if rel in conflicted:
+        if rel in conflicted or not ds.pushable(rel):
             continue
         data = ds.read(rel)
         if data is None or not ds.whole(rel, data):
@@ -227,6 +242,10 @@ def push(ds: DocSet, b: DriveBackend, state: dict, remote: Optional[dict] = None
         seen = state["files"][rel]
         if seen.get("lazy"):
             continue                      # in Drive, never fetched here: not a local deletion
+        if seen.get("mirror"):
+            # A copy fetched from Drive, gone here: fetched again when opened.
+            state["files"][rel] = {**seen, "sha256": None, "lazy": True}
+            continue
         state["files"].pop(rel)
         r = remote.get(rel)
         if r is not None and r.version == seen.get("version"):
@@ -245,5 +264,7 @@ def pending(ds: DocSet, state: dict) -> list[str]:
         data = ds.read(rel)
         if data is not None and (state["files"].get(rel) or {}).get("sha256") != sha(data):
             out.append(rel)
-    out += [rel for rel, s in state["files"].items() if rel not in local and not s.get("lazy")]
+    out = [r for r in out if ds.pushable(r)]
+    out += [rel for rel, s in state["files"].items()
+            if rel not in local and not s.get("lazy") and not s.get("mirror")]
     return sorted(out)

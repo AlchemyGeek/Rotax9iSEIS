@@ -90,11 +90,16 @@ def _labels(dirs: list[str]) -> list[str]:
     return out
 
 
-def _walk(dirs: list[str]) -> tuple[list[dict], list[dict]]:
+def _walk(dirs: list[str], remote: Optional[dict] = None) -> tuple[list[dict], list[dict]]:
     """(files, folders): every PDF, Markdown, text, CSV and XLSX file under the
     folders, hidden ones skipped; a file's name is its path within its
-    folder, prefixed by the folder's label when there are several."""
+    folder, prefixed by the folder's label when there are several.
+
+    `remote` (Spec 17 §15.2): {folder path: [{rel, size, hash, fetch}]} —
+    documents in the pilot's Google Drive not fetched to that folder yet.
+    They list like the others (`in_drive: true`); opening one fetches it."""
     files, folders = [], []
+    remote = remote or {}
     labels = _labels(dirs)
     for d, label in zip(dirs, labels):
         base = Path(d)
@@ -111,6 +116,18 @@ def _walk(dirs: list[str]) -> tuple[list[dict], list[dict]]:
                 continue
             name = rel.as_posix() if len(dirs) == 1 else f"{label}/{rel.as_posix()}"
             files.append({"name": name, "path": p, "folder": str(base), "kind": kind})
+        for v in remote.get(str(base), ()):
+            p = base / v["rel"]
+            kind = SUFFIXES.get(p.suffix.lower())
+            if kind is None or p.is_file():
+                continue
+            name = v["rel"] if len(dirs) == 1 else f"{label}/{v['rel']}"
+            files.append({"name": name, "path": p, "folder": str(base), "kind": kind, "in_drive": True,
+                          "hash": v["hash"], "size": v.get("size"), "fetch": v["fetch"]})
+    if remote:
+        # Where a fetched copy would list: in its folder, in path order.
+        order = {str(Path(d)): i for i, d in enumerate(dirs)}
+        files.sort(key=lambda f: (order.get(f["folder"], 0), f["path"]))
     return files, folders
 
 
@@ -145,15 +162,17 @@ class _Index:
         self.dirty = True
         return h
 
-    def prune(self) -> int:
+    def prune(self, keep: frozenset = frozenset()) -> int:
         """Forget paths that are gone; drop the cache of every hash no
-        remaining path has. Returns how many cache entries were dropped."""
+        remaining path has (nor `keep`: documents in Drive not fetched
+        yet, whose pages came with them). Returns how many cache entries
+        were dropped."""
         if READ_ONLY:
             return 0
         for key in [k for k in self.paths if not Path(k).is_file()]:
             del self.paths[key]
             self.dirty = True
-        live = {v["hash"] for v in self.paths.values()}
+        live = {v["hash"] for v in self.paths.values()} | set(keep)
         dropped = 0
         if self.root.is_dir():
             for d in self.root.iterdir():
@@ -294,13 +313,15 @@ def _extract(p: Path, kind: str) -> list[dict]:
 def pages_of(index: _Index, f: dict) -> list[dict]:
     """A file's pages (a spreadsheet's sheets), from the cache when its
     hash has been indexed."""
-    h = index.hash_of(f["path"])
+    h = f["hash"] if f.get("in_drive") else index.hash_of(f["path"])
     cached = index.root / h / "pages.json"
     if cached.is_file():
         try:
             return json.loads(cached.read_text())["pages"]
         except (ValueError, KeyError):
             pass
+    if f.get("in_drive"):
+        raise DocumentError("NOT_FETCHED", "in Google Drive, not on this computer yet; reading it fetches it")
     pages = _extract(f["path"], f["kind"])
     if READ_ONLY:
         return pages
@@ -340,14 +361,17 @@ def pager() -> dict:
             "max_chars_per_read": MAX_CHARS_PER_READ}
 
 
-def list_documents(dirs: list[str], data_root: Path) -> dict:
+def list_documents(dirs: list[str], data_root: Path, remote: Optional[dict] = None) -> dict:
     if not dirs:
         return {"documents": [], "folders": [], "message": NO_FOLDER, "pager": pager()}
-    files, folders = _walk(dirs)
+    files, folders = _walk(dirs, remote)
     index = _Index(cache_root(data_root))
     out = []
     for f in files:
-        entry = {"name": f["name"], "folder": f["folder"], "kind": f["kind"], "size": f["path"].stat().st_size}
+        size = f["size"] if f.get("in_drive") else f["path"].stat().st_size
+        entry = {"name": f["name"], "folder": f["folder"], "kind": f["kind"], "size": size}
+        if f.get("in_drive"):
+            entry["in_drive"] = True
         if f["kind"] in SHEET_KINDS:
             out.extend(_sheet_entries(index, f, entry))
             continue
@@ -360,7 +384,7 @@ def list_documents(dirs: list[str], data_root: Path) -> dict:
             entry["pages"] = None
             entry["note"] = e.message
         out.append(entry)
-    index.prune()
+    index.prune(frozenset(f["hash"] for f in files if f.get("in_drive")))
     index.save()
     res = {"documents": out, "folders": folders, "pager": pager()}
     missing = [f["path"] for f in folders if not f["reachable"]]
@@ -430,17 +454,20 @@ def _sheet_entries(index: _Index, f: dict, base: dict) -> list[dict]:
     return out
 
 
-def _find_file(dirs: list[str], name: str) -> dict:
+def _find_file(dirs: list[str], name: str, remote: Optional[dict] = None) -> dict:
     if not isinstance(name, str) or not name.strip():
         raise DocumentError("BAD_PARAMS", "name a document (documents_list shows them)")
     if not dirs:
         raise DocumentError("NOT_FOUND", NO_FOLDER)
-    files, _ = _walk(dirs)
+    files, _ = _walk(dirs, remote)
     f = next((f for f in files if f["name"] == name), None)
     if f is None:
         f = next((f for f in files if f["name"].lower() == name.strip().lower()), None)
     if f is None:
         raise DocumentError("NOT_FOUND", f"no document {name!r}; documents_list shows what is there")
+    if f.get("in_drive"):
+        f["fetch"]()                      # Spec 17 §15.2: fetched on first read, then kept
+        f = {k: v for k, v in f.items() if k not in ("in_drive", "hash", "size", "fetch")}
     return f
 
 
@@ -513,8 +540,8 @@ def _read_sheet(f: dict, sheets: list[dict], sheet, page, pages, find) -> dict:
 
 
 def read_document(dirs: list[str], data_root: Path, name: str, page: int = 1, pages: int = 1,
-                  find: Optional[str] = None, sheet: Optional[str] = None) -> dict:
-    f = _find_file(dirs, name)
+                  find: Optional[str] = None, sheet: Optional[str] = None, remote: Optional[dict] = None) -> dict:
+    f = _find_file(dirs, name, remote)
     index = _Index(cache_root(data_root))
     all_pages = pages_of(index, f)
     index.save()

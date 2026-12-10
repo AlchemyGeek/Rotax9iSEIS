@@ -327,7 +327,7 @@ def eis_request(ctx: dict) -> dict:
     ac = _aircraft(ctx)
     return {"ws_dir": str(ctx["workspace_dir"]), "engine_cfg": engine_cfg, "engine_name": engine_name,
             "aircraft": _aircraft_for_bench(ctx), "assignments": H._assignments(ctx),
-            "documents_dirs": list(ac.get("documents_dirs") or []), "data_root": str(_root(ctx)),
+            "documents_dirs": _documents_dirs(ctx), "data_root": str(_root(ctx)),
             "notes": AC.read_notes(_root(ctx), ac["id"]) if ac.get("id") else ""}
 
 
@@ -760,8 +760,21 @@ def op_list_aircraft(params: dict, ctx: dict) -> Any:
     return [{**ac, "workspaces": _with_workspaces(ctx, ac)} for ac in AC.list_aircraft(_root(ctx))]
 
 
+def _documents_view(ctx: dict) -> tuple[list[str], dict]:
+    """The aircraft's documents folders, and (Spec 17 §15.2, local server)
+    the EIS-owned folders Drive's documents come into, with those in Drive
+    not fetched yet."""
+    ac = _aircraft(ctx)
+    dirs = list(ac.get("documents_dirs") or [])
+    if not ctx.get("drive") or not ac.get("id"):
+        return dirs, {}
+    from ..drive import documents_sync as _dd
+    extra, remote = _dd.remote_listing(_root(ctx), ac["id"], lambda: H._drive_backend(ctx))
+    return dirs + [d for d in extra if d not in dirs], remote
+
+
 def _documents_dirs(ctx: dict) -> list[str]:
-    return list(_aircraft(ctx).get("documents_dirs") or [])
+    return _documents_view(ctx)[0]
 
 
 def op_documents_list(params: dict, ctx: dict) -> Any:
@@ -771,7 +784,8 @@ def op_documents_list(params: dict, ctx: dict) -> Any:
     count and first rows (D20). No folder set: an empty list and the setting to use."""
     H._require_active(ctx)
     try:
-        out = DOC.list_documents(_documents_dirs(ctx), _root(ctx))
+        dirs, remote = _documents_view(ctx)
+        out = DOC.list_documents(dirs, _root(ctx), remote)
     except DOC.DocumentError as e:
         raise _err(e)
     legacy = ctx["workspace_dir"] / "documents"
@@ -789,10 +803,17 @@ def op_document_read(params: dict, ctx: dict) -> Any:
     columns, as found; no `find`."""
     H._require_active(ctx)
     try:
-        return DOC.read_document(_documents_dirs(ctx), _root(ctx), params.get("name"), page=params.get("page", 1),
-                                 pages=params.get("pages", 1), find=params.get("find"), sheet=params.get("sheet"))
+        dirs, remote = _documents_view(ctx)
+        return DOC.read_document(dirs, _root(ctx), params.get("name"), page=params.get("page", 1),
+                                 pages=params.get("pages", 1), find=params.get("find"), sheet=params.get("sheet"),
+                                 remote=remote)
     except DOC.DocumentError as e:
         raise _err(e)
+    except Exception as e:  # noqa: BLE001 — a fetch from Drive that failed
+        from ..drive.backend import DriveError
+        if isinstance(e, DriveError):
+            raise H._drive_rpc_error(e)
+        raise
 
 
 # ── The inbox (D5) ─────────────────────────────────────────────────────────
