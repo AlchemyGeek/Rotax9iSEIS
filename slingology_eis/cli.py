@@ -847,6 +847,41 @@ _LOCATION_SOURCE_TEXT = {
 }
 
 
+def cmd_drive_auth(args) -> int:
+    """Spec 17 §7: sign this machine in to Google Drive (once). The token
+    goes to the shared file the local server and the Claude Desktop
+    extension both read; nothing else is prompted for afterwards."""
+    from .drive import connect as _dc
+    from .drive import oauth as _oauth
+    from .drive.backend import DriveError
+    if args.forget:
+        gone = _oauth.TokenStore().forget()
+        print(f"Signed out on this machine ({_oauth.token_path()} {'removed' if gone else 'was not there'}). "
+              "Google still lists the app until you remove it from your Google Account.")
+        return 0
+
+    def show(url: str) -> None:
+        if not args.quiet:
+            print("Opening Google's sign-in page. If no browser opens, visit:\n  " + url, file=sys.stderr)
+
+    try:
+        st = _oauth.authorize(open_browser=(lambda u: None) if args.no_browser else None, on_url=show,
+                              timeout_s=args.timeout)
+        try:
+            _oauth.set_account(_dc.get_backend(written_by="cli").account())
+            st = _oauth.status()
+        except DriveError:
+            pass
+    except DriveError as e:
+        raise CliOperationError(str(e))
+    if args.json:
+        _print_json(st)
+    else:
+        who = f" as {st['account']}" if st.get("account") else ""
+        print(f"Signed in to Google Drive{who}. Token saved to {st['token_file']}.")
+    return 0
+
+
 def cmd_data_location(args) -> int:
     if args.action is None:
         loc = _data_location.resolve()
@@ -1310,6 +1345,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("action", nargs="?", choices=["set"], help="set: move your data to PATH, or use the data already there")
     p.add_argument("path", nargs="?", help="Folder for the data location")
     p.set_defaults(func=cmd_data_location)
+
+    p = sub.add_parser("drive-auth", parents=[common],
+                       help="Sign this machine in to Google Drive for workspace sync (Spec 17)")
+    p.add_argument("--forget", action="store_true", help="Sign out on this machine (deletes the local token)")
+    p.add_argument("--no-browser", action="store_true", help="Print the sign-in address instead of opening a browser")
+    p.add_argument("--timeout", type=float, default=300, help="Seconds to wait for sign-in (default 300)")
+    p.set_defaults(func=cmd_drive_auth)
 
     p = sub.add_parser("explain", parents=[common], help="Plain-text topic help (Spec 01 §8.8)")
     p.add_argument("topic_id", nargs="?", help="Topic id to explain (default: every applicable topic)")
