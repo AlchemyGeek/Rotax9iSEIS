@@ -18,7 +18,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import ssl
 import threading
 import urllib.error
 import urllib.parse
@@ -127,15 +126,16 @@ def _q_literal(s: str) -> str:
     return "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
-_SSL_CONTEXT: Optional[ssl.SSLContext] = None
+_SSL_CONTEXT = None
 
 
-def ssl_context() -> ssl.SSLContext:
+def ssl_context():
     """The TLS context for Google's endpoints: the system's CA certificates,
     or — where Python has none (the python.org macOS build until its
     "Install Certificates" step) — certifi's bundle, if installed."""
     global _SSL_CONTEXT
     if _SSL_CONTEXT is None:
+        import ssl   # here, not at import: Pyodide has no ssl, and loads this module (switching workspaces)
         ctx = ssl.create_default_context()
         if not ctx.cert_store_stats().get("x509_ca"):
             try:
