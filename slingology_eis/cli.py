@@ -883,7 +883,12 @@ def cmd_drive_auth(args) -> int:
 
 
 _DRIVE_OPS = {"status": "drive_status", "link": "drive_link_workspace", "unlink": "drive_unlink_workspace",
-              "sync": "drive_sync_workspace", "discover": "drive_discover_workspaces"}
+              "sync": "drive_sync_workspace", "discover": "drive_discover_workspaces",
+              "delete": "drive_delete_workspace"}
+
+_UNLINKED_WHY = {"pilot": "turned off here", "access_revoked": "turned off: Google no longer accepted this "
+                 "computer's sign-in", "deleted_in_drive": "turned off: its copy was deleted from Google Drive",
+                 "deleted_from_here": "turned off: its Drive copy was deleted from this computer"}
 
 
 def cmd_drive(args) -> int:
@@ -896,6 +901,8 @@ def cmd_drive(args) -> int:
     params: dict = {}
     if args.take_drive:
         params["take_drive"] = list(args.take_drive)
+    if args.action == "delete" and args.yes:
+        params["confirm"] = True
     reply = _host.reply({"op": _DRIVE_OPS[args.action], "request_id": "cli", "params": params}, ctx)
     if not reply["ok"]:
         raise CliOperationError(f"{reply['error']['code']}: {reply['error']['message']}")
@@ -911,7 +918,9 @@ def cmd_drive(args) -> int:
               + (f" [{a['backend']}]" if a.get("backend") != "google" else ""))
         w = r.get("workspace")
         if w:
+            why = (w.get("unlinked") or {}).get("reason")
             print(f"Workspace {w['workspace_id']}: {'synced' if w['linked'] else 'not synced'}"
+                  + (f" ({_UNLINKED_WHY.get(why, why)})" if why and not w["linked"] else "")
                   + (f", last pull {w['last_pull_at']}, last push {w['last_push_at']}" if w["linked"] else ""))
             if w["pending_changes"]:
                 print(f"  {len(w['pending_changes'])} change(s) not yet in Drive")
@@ -927,6 +936,20 @@ def cmd_drive(args) -> int:
             print("No synced workspaces in this Google Drive yet.")
     elif args.action == "unlink":
         print("Sync turned off for this workspace. Its copy in Google Drive is left in place.")
+    elif args.action == "delete":
+        if not r["in_drive"]:
+            print("This workspace has no copy in Google Drive.")
+        elif not r["deleted"]:
+            print(f"Would move to Google Drive's trash: this workspace's folder ({r['documents']} document(s)) and "
+                  f"{r['logs_to_trash']} log(s) no other synced workspace uses ({r['logs_kept_shared']} shared "
+                  "log(s) stay). Any other computer syncing this workspace stops syncing it and keeps its own "
+                  "copy. Nothing on this computer is deleted. Run again with --yes to delete.")
+        else:
+            print(f"Moved to Google Drive's trash: the workspace folder and {r['logs_to_trash']} log(s). Sync is "
+                  "off here; this computer's copy is untouched. Drive keeps trashed files for 30 days.")
+    elif r["sync"].get("drive_copy_deleted"):
+        print("This workspace's copy in Google Drive was deleted, so sync is turned off here. "
+              "Nothing on this computer was changed.")
     else:
         res = r["sync"]
         pull, push = res["pull"], res["push"]
@@ -1415,9 +1438,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("drive", parents=[common], help="Google Drive sync for a workspace (Spec 17)")
     p.add_argument("action", choices=sorted(_DRIVE_OPS),
                    help="status | link (turn sync on) | unlink (turn it off; the Drive copy stays) | "
-                        "sync (pull, then push) | discover (workspaces synced from your other machines)")
+                        "sync (pull, then push) | discover (workspaces synced from your other machines) | "
+                        "delete (move the workspace's Drive copy to Drive's trash; shows what first)")
     p.add_argument("--take-drive", action="append", metavar="PATH",
                    help="sync: reload a conflicted document from Drive (repeatable)")
+    p.add_argument("--yes", action="store_true", help="delete: do it (without it, only shows what would go)")
     p.set_defaults(func=cmd_drive)
 
     p = sub.add_parser("explain", parents=[common], help="Plain-text topic help (Spec 01 §8.8)")

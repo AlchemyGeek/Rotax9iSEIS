@@ -3230,6 +3230,7 @@ def op_forget_study_finding(params: dict, ctx: dict) -> Any:
 # session). Every Drive failure is reported, never fatal to the workspace.
 
 _DRIVE_ERRORS = (
+    ("DriveAccessRevoked", "DRIVE_ACCESS_REVOKED"), ("DriveDeleteRefused", "DRIVE_DELETE_REFUSED"),
     ("DriveNotConfigured", "DRIVE_NOT_CONFIGURED"), ("DriveNotAuthorized", "DRIVE_NOT_SIGNED_IN"),
     ("DriveUnavailable", "DRIVE_UNAVAILABLE"), ("DriveNotFound", "DRIVE_NOT_FOUND"), ("DriveError", "DRIVE_ERROR"),
 )
@@ -3242,6 +3243,34 @@ def _drive_rpc_error(e: Exception) -> "RpcError":
         if any(c.__name__ == name for c in type(e).__mro__):
             return RpcError(code, str(e))
     return RpcError("DRIVE_ERROR", str(e))
+
+
+def _drive_revoked(ctx: dict) -> None:
+    """Spec 17 Q3 (v0.3): Google refused this computer's sign-in — treat it
+    as the pilot opting out. The dead token goes; every synced workspace
+    here stops syncing (its Drive copy and its sync record are kept)."""
+    from .drive import oauth as _oa
+    from .drive import sync as _ds
+    pusher = ctx.get("drive_pusher")
+    if pusher is not None:
+        pusher.cancel()
+    try:
+        _oa.TokenStore().forget()
+    except OSError:
+        pass
+    for e in ws.load_registry(ctx["registry_path"]).workspaces:
+        d = ctx["workspaces_root"] / e.id
+        if d.is_dir() and _ds.is_linked(d):
+            _ds.unlink(d, ctx["registry_path"], reason="access_revoked")
+
+
+def _drive_failed(ctx: dict, ws_dir: Optional[Path], e: Exception, during: str) -> None:
+    from .drive import sync as _ds
+    from .drive.backend import DriveAccessRevoked
+    if ws_dir is not None and ws_dir.is_dir():
+        _ds.record_error(ws_dir, e, during)
+    if isinstance(e, DriveAccessRevoked):
+        _drive_revoked(ctx)
 
 
 def _drive_enabled(ctx: dict) -> bool:
@@ -3307,6 +3336,15 @@ class _DrivePusher:
             t.cancel()
             self._run(Path(k))
 
+    def cancel(self, ws_dir: Optional[Path] = None) -> None:
+        """Drop pending pushes without running them (sync turned off)."""
+        with self.lock:
+            keys = [str(ws_dir)] if ws_dir is not None else list(self.timers)
+            for k in keys:
+                t = self.timers.pop(k, None)
+                if t is not None:
+                    t.cancel()
+
     def _run(self, ws_dir: Path) -> None:
         with self.lock:
             self.timers.pop(str(ws_dir), None)
@@ -3324,7 +3362,7 @@ def _drive_push_quietly(ctx: dict, ws_dir: Path) -> Optional[dict]:
             out = _ds.sync(ws_dir, b, _sources(ctx), ctx["registry_path"])["push"]
         return out
     except Exception as e:  # noqa: BLE001 — offline or refused: the next push retries
-        _ds.record_error(ws_dir, e, "push")
+        _drive_failed(ctx, ws_dir, e, "push")
         return None
 
 
@@ -3337,7 +3375,7 @@ def _drive_pull_quietly(ctx: dict, ws_dir: Path) -> Optional[dict]:
     try:
         return _ds.pull(ws_dir, _drive_backend(ctx), ctx["registry_path"])
     except Exception as e:  # noqa: BLE001
-        _ds.record_error(ws_dir, e, "pull")
+        _drive_failed(ctx, ws_dir, e, "pull")
         return None
 
 
@@ -3388,13 +3426,14 @@ def op_drive_link_workspace(params: dict, ctx: dict) -> Any:
     try:
         result = _ds.link(ws_dir, b, ctx["registry_path"], _sources(ctx))
     except Exception as e:  # noqa: BLE001
-        _ds.record_error(ws_dir, e, "link")
+        _drive_failed(ctx, ws_dir, e, "link")
         raise _drive_rpc_error(e)
     return {"sync": result, "status": _ds.status(ws_dir)}
 
 
 def op_drive_unlink_workspace(params: dict, ctx: dict) -> Any:
-    """Turn sync off — provisional (Spec 17 Q2): the Drive copy is left in place."""
+    """Turn sync off (Spec 17 Q2): the Drive copy is never deleted by this;
+    `drive_delete_workspace` is the separate action that does."""
     from .drive import sync as _ds
     ws_dir = _drive_ws_dir(ctx, params)
     pusher = ctx.get("drive_pusher")
@@ -3414,9 +3453,26 @@ def op_drive_sync_workspace(params: dict, ctx: dict) -> Any:
     try:
         result = _ds.sync(ws_dir, b, _sources(ctx), ctx["registry_path"], take_drive=params.get("take_drive") or ())
     except Exception as e:  # noqa: BLE001
-        _ds.record_error(ws_dir, e, "sync")
+        _drive_failed(ctx, ws_dir, e, "sync")
         raise _drive_rpc_error(e)
     return {"sync": result, "conflicts": result["conflicts"], "status": _ds.status(ws_dir)}
+
+
+def op_drive_delete_workspace(params: dict, ctx: dict) -> Any:
+    """*Delete from Google Drive* (Spec 17 Q2, v0.3). Without `confirm: true`
+    it only reports what would go to Drive's trash."""
+    from .drive import sync as _ds
+    ws_dir = _drive_ws_dir(ctx, params)
+    b = _drive_backend(ctx)
+    confirm = params.get("confirm") is True
+    if confirm and ctx.get("drive_pusher") is not None:
+        ctx["drive_pusher"].cancel(ws_dir)
+    try:
+        result = _ds.delete_from_drive(ws_dir, b, ctx["registry_path"], confirm=confirm)
+    except Exception as e:  # noqa: BLE001
+        _drive_failed(ctx, ws_dir, e, "delete")
+        raise _drive_rpc_error(e)
+    return {**result, "status": _ds.status(ws_dir)}
 
 
 def op_drive_discover_workspaces(params: dict, ctx: dict) -> Any:
@@ -3427,6 +3483,7 @@ def op_drive_discover_workspaces(params: dict, ctx: dict) -> Any:
     try:
         found = _ds.discover(b, ctx["registry_path"], ctx["workspaces_root"])
     except Exception as e:  # noqa: BLE001
+        _drive_failed(ctx, None, e, "discover")
         raise _drive_rpc_error(e)
     if not ctx.get("active_workspace_id"):
         added = [w for w in found if w["status"] == "added"]
@@ -3482,6 +3539,7 @@ _OPS: dict[str, Callable[[dict, dict], Any]] = {
     "drive_unlink_workspace": op_drive_unlink_workspace,
     "drive_sync_workspace": op_drive_sync_workspace,
     "drive_discover_workspaces": op_drive_discover_workspaces,
+    "drive_delete_workspace": op_drive_delete_workspace,
     "register_log_folder": op_register_log_folder,
     "get_storage_usage": op_get_storage_usage,
     "get_data_location": op_get_data_location,
@@ -3738,7 +3796,7 @@ _HOST_ONLY: dict[str, set] = {
                               "documents_list", "document_read",
                               # Spec 17 (Session A): Drive sync, local server and CLI.
                               "drive_status", "drive_link_workspace", "drive_unlink_workspace",
-                              "drive_sync_workspace", "drive_discover_workspaces")
+                              "drive_sync_workspace", "drive_discover_workspaces", "drive_delete_workspace")
 }
 
 

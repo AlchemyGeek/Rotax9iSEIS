@@ -41,8 +41,14 @@ class DriveUnavailable(DriveError):
 
 
 class DriveNotAuthorized(DriveError):
-    """No usable token: never authorised on this machine, or access was
-    revoked (Spec 17 Q3)."""
+    """No usable token: never authorised on this machine, or Google no
+    longer accepts it."""
+
+
+class DriveAccessRevoked(DriveNotAuthorized):
+    """Google refused the refresh token (`invalid_grant`): the pilot removed
+    the app's access, or the grant expired. Spec 17 Q3 (v0.3): sync is
+    turned off on this computer."""
 
 
 class DriveNotFound(DriveError):
@@ -274,6 +280,7 @@ class FolderDriveBackend(DriveBackend):
         (self.folder / "blobs").mkdir(parents=True, exist_ok=True)
         self._account = account
         self.offline = False
+        self.revoked = False
         self.downloads: list[str] = []
         key = str(self.folder.resolve())
         with _FIXTURE_LOCKS_GUARD:
@@ -295,18 +302,34 @@ class FolderDriveBackend(DriveBackend):
     def _check(self) -> None:
         if self.offline:
             raise DriveUnavailable("Google Drive can't be reached (fixture offline)")
+        if getattr(self, "revoked", False):
+            raise DriveAccessRevoked("Google no longer accepts this computer's sign-in (fixture revoked); sync is "
+                                     "turned off here — sign in again with `slingology-eis drive-auth`.")
+
+    @staticmethod
+    def _in_trash(index: dict, d: dict) -> bool:
+        # As in Drive, what's inside a trashed folder is in the trash too.
+        seen = 0
+        while d is not None and seen < 64:
+            if d.get("trashed"):
+                return True
+            parents = d.get("parents") or []
+            d = index.get(parents[0]) if parents else None
+            seen += 1
+        return False
 
     def _file(self, index: dict, file_id: str) -> DriveFile:
         d = index.get(file_id)
-        if d is None or d.get("trashed"):
+        if d is None or self._in_trash(index, d):
             raise DriveNotFound(file_id)
         return DriveFile.from_api(d)
 
     def list_children(self, parent_id, name=None, folders_only=False):
         self._check()
         with self._lock:
-            out = [DriveFile.from_api(d) for d in self._load().values()
-                   if parent_id in (d.get("parents") or []) and not d.get("trashed")
+            index = self._load()
+            out = [DriveFile.from_api(d) for d in index.values()
+                   if parent_id in (d.get("parents") or []) and not self._in_trash(index, d)
                    and (name is None or d["name"] == name)
                    and (not folders_only or d.get("mimeType") == FOLDER_MIME)]
         return sorted(out, key=lambda f: (f.name, f.id))

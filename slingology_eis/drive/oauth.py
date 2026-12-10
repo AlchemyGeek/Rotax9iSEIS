@@ -49,7 +49,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .. import data_location
-from .backend import DriveError, DriveNotAuthorized, DriveUnavailable, ssl_context
+from .backend import DriveAccessRevoked, DriveError, DriveNotAuthorized, DriveUnavailable, ssl_context
 
 SCOPE = "https://www.googleapis.com/auth/drive.file"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -188,8 +188,9 @@ def _post_form(url: str, fields: dict) -> dict:
     except urllib.error.HTTPError as e:
         detail = e.read()[:500].decode("utf-8", "replace")
         if e.code in (400, 401) and "invalid_grant" in detail:
-            raise DriveNotAuthorized("Google no longer accepts this machine's sign-in (revoked or expired); "
-                                     "sign in again with `slingology-eis drive-auth`.") from e
+            raise DriveAccessRevoked("Google no longer accepts this computer's sign-in (access removed, or "
+                                     "the sign-in expired). Sync has been turned off here; sign in again "
+                                     "with `slingology-eis drive-auth` and turn it on per workspace.") from e
         raise DriveError(f"Google's token endpoint answered {e.code}: {detail}") from e
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         raise DriveUnavailable(f"Google can't be reached: {e}") from e

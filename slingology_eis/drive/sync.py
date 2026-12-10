@@ -63,7 +63,8 @@ from ..loader import source_key as _source_key
 from ..log_sources import DISK, run_now
 from .backend import DriveBackend, DriveError, DriveNotFound
 from .layout import STATE_FILE, Layout, find_folder, forget_layouts, layout, pool_id, referenced_keys  # noqa: F401
-from .source import APP_FILENAME, APP_KIND, APP_SOURCE_KEY, DRIVE_FOLDER_NAME, drive_folder_id, pool_entry
+from .source import (APP_FILENAME, APP_KIND, APP_SOURCE_KEY, DRIVE_FOLDER_NAME, DRIVE_FOLDER_PREFIX, drive_folder_id,
+                     pool_entry)
 
 DRIVE_MANIFEST = "manifest.json"
 MANIFEST_FORMAT = "eis-drive-workspace"
@@ -300,6 +301,12 @@ def pull(ws_dir: Path, b: DriveBackend, registry_path: Optional[Path] = None, dr
         take = set(take_drive)
 
         mf = remote.pop(DRIVE_MANIFEST, None)
+        if mf is None and state.get("manifest"):
+            # The workspace was deleted from Drive (Q2's Delete from Google
+            # Drive, elsewhere, or by hand): stop syncing, change nothing here.
+            _unlink_locked(ws_dir, registry_path, "deleted_in_drive")
+            out["drive_copy_deleted"] = True
+            return out
         removed_fids: set[str] = set()
         if mf is not None and (state.get("manifest") or {}).get("version") != mf.version:
             man = json.loads(b.download(mf.id))
@@ -405,9 +412,12 @@ def push(ws_dir: Path, b: DriveBackend, sources: Callable = DISK, registry_path:
         folder = state["folder_id"]
         out = {"pushed": [], "deleted_in_drive": [], "conflicts": [], "logs_uploaded": 0, "logs_pending": [],
                "manifest_conflict": False}
-        out["logs_uploaded"], out["logs_pending"] = _upload_logs(ws_dir, b, lay, sources)
-
         remote = _remote_files(b, folder)
+        if DRIVE_MANIFEST not in remote and state.get("manifest"):
+            _unlink_locked(ws_dir, registry_path, "deleted_in_drive")
+            out["drive_copy_deleted"] = True
+            return out
+        out["logs_uploaded"], out["logs_pending"] = _upload_logs(ws_dir, b, lay, sources)
         local = local_docs(ws_dir)
         conflicted = {c["path"] for c in state["conflicts"]}
         for rel, cls in local.items():
@@ -508,6 +518,8 @@ def sync(ws_dir: Path, b: DriveBackend, sources: Callable = DISK, registry_path:
     """Pull, then push; if another machine changed the flights in between,
     pull and push once more."""
     pulled = pull(ws_dir, b, registry_path, take_drive=take_drive)
+    if pulled.get("drive_copy_deleted"):
+        return {"pull": pulled, "push": None, "conflicts": [], "drive_copy_deleted": True}
     pushed = push(ws_dir, b, sources, registry_path)
     if pushed["manifest_conflict"]:
         again = pull(ws_dir, b, registry_path)
@@ -538,23 +550,95 @@ def link(ws_dir: Path, b: DriveBackend, registry_path: Path, sources: Callable =
         state = load_state(ws_dir)
         if state.get("folder_id") != folder.id:
             state = {**_empty_state(), "keys": state.get("keys") or []}
-        state.update(linked=True, folder_id=folder.id, linked_at=state.get("linked_at") or _now())
+        state.update(linked=True, folder_id=folder.id, linked_at=state.get("linked_at") or _now(), unlinked=None)
         save_state(ws_dir, state)
         _set_registry_link(registry_path, m.id, {"folder_id": folder.id, "linked_at": state["linked_at"]})
     return sync(ws_dir, b, sources, registry_path)
 
 
-def unlink(ws_dir: Path, registry_path: Path) -> dict:
-    """Turn sync off (provisional, Spec 17 Q2): nothing more is pulled or
-    pushed; the Drive copy is left as it is. The record of what was synced
-    stays, so logs already reached through Drive can still be read, and
-    turning sync back on resumes from it."""
-    with workspace_lock(ws_dir):
-        state = load_state(ws_dir)
-        state["linked"] = False
-        save_state(ws_dir, state)
+UNLINK_REASONS = ("pilot", "access_revoked", "deleted_in_drive", "deleted_from_here")
+
+
+def _unlink_locked(ws_dir: Path, registry_path: Optional[Path], reason: str) -> None:
+    state = load_state(ws_dir)
+    state["linked"] = False
+    state["unlinked"] = {"reason": reason, "at": _now()}
+    save_state(ws_dir, state)
+    if registry_path is not None:
         _set_registry_link(registry_path, ws.load_manifest(ws_dir).id, None)
-    return {"linked": False, "drive_copy": "left in place"}
+
+
+def unlink(ws_dir: Path, registry_path: Path, reason: str = "pilot") -> dict:
+    """Turn sync off (Spec 17 Q2, v0.3): nothing more is pulled or pushed;
+    the Drive copy is never deleted by this. The record of what was synced
+    stays, so logs already reached through Drive can still be read, and
+    turning sync back on resumes from it. `reason`: the pilot, Google
+    refusing the sign-in (Q3), or the Drive copy deleted."""
+    assert reason in UNLINK_REASONS, reason
+    with workspace_lock(ws_dir):
+        _unlink_locked(ws_dir, registry_path, reason)
+    return {"linked": False, "drive_copy": "left in place", "reason": reason}
+
+
+class DriveDeleteRefused(DriveError):
+    """Deleting the Drive copy would leave this computer's flights without logs."""
+
+
+def _workspace_folder(b: DriveBackend, ws_dir: Path):
+    state = load_state(ws_dir)
+    lay = layout(b, create=False)
+    if lay is None:
+        return None, None
+    wid = ws.load_manifest(ws_dir).id
+    for f in b.list_children(lay.workspaces_id, folders_only=True):
+        if f.id == state.get("folder_id") or f.name == wid:
+            return lay, f
+    return lay, None
+
+
+def delete_from_drive(ws_dir: Path, b: DriveBackend, registry_path: Path, confirm: bool = False) -> dict:
+    """Spec 17 Q2 (v0.3): *Delete from Google Drive* — the workspace's Drive
+    folder and every pool log no other synced workspace references go to
+    Drive's trash. Without `confirm`, says what would go and changes
+    nothing. This computer's copy is untouched and stops syncing; another
+    computer syncing the workspace stops at its next sync, keeping its own.
+    Refused where this computer reads the workspace's logs from Drive."""
+    with workspace_lock(ws_dir):
+        m = ws.load_manifest(ws_dir)
+        if any(str(getattr(lf, "folder_id", None) or "").startswith(DRIVE_FOLDER_PREFIX) for lf in m.log_folders):
+            raise DriveDeleteRefused(
+                "This computer reads this workspace's logs from Google Drive, so deleting the Drive copy would "
+                "leave its flights without logs. Delete it from a computer that has the logs in a folder.")
+        lay, folder = _workspace_folder(b, ws_dir)
+        if folder is None:
+            return {"deleted": False, "in_drive": False, "documents": 0, "logs_to_trash": 0, "logs_kept_shared": 0}
+        remote = _remote_files(b, folder.id)
+        mine: set[str] = set(load_state(ws_dir).get("keys") or [])
+        mf = remote.get(DRIVE_MANIFEST)
+        if mf is not None:
+            mine |= _manifest_keys(json.loads(b.download(mf.id)))
+        others: set[str] = set()
+        for f in b.list_children(lay.workspaces_id, folders_only=True):
+            if f.id == folder.id:
+                continue
+            omf = _remote_files(b, f.id).get(DRIVE_MANIFEST)
+            if omf is not None:
+                others |= _manifest_keys(json.loads(b.download(omf.id)))
+        pool = _pool(b, lay)
+        trash_logs = sorted(k for k in mine - others if k in pool)
+        plan = {"in_drive": True, "documents": len(remote), "logs_to_trash": len(trash_logs),
+                "logs_kept_shared": len((mine & others) & set(pool))}
+        if not confirm:
+            return {"deleted": False, **plan}
+        b.trash(folder.id)
+        for k in trash_logs:
+            b.trash(pool[k].id)
+        state = load_state(ws_dir)
+        state.update(linked=False, unlinked={"reason": "deleted_from_here", "at": _now()}, folder_id=None,
+                     files={}, manifest=None, conflicts=[], flights_seen=[])
+        save_state(ws_dir, state)
+        _set_registry_link(registry_path, m.id, None)
+        return {"deleted": True, **plan}
 
 
 def discover(b: DriveBackend, registry_path: Path, workspaces_root: Path) -> list[dict]:
@@ -633,5 +717,6 @@ def status(ws_dir: Path) -> dict:
     return {"linked": linked, "folder_id": state.get("folder_id"), "linked_at": state.get("linked_at"),
             "last_pull_at": state.get("last_pull_at"), "last_push_at": state.get("last_push_at"),
             "last_error": state.get("last_error"), "conflicts": state.get("conflicts") or [],
+            "unlinked": None if linked else state.get("unlinked"),
             "pending_changes": pending_changes(ws_dir) if linked else [],
             "logs_referenced": len(state.get("keys") or [])}

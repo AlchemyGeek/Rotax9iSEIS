@@ -118,3 +118,21 @@ def test_tls_context_has_ca_certificates():
     # Certificates" step; Google's endpoints are then verified with certifi's.
     from slingology_eis.drive.backend import ssl_context
     assert ssl_context().cert_store_stats().get("x509_ca", 0) > 0
+
+
+def test_google_refusing_the_refresh_token_is_revocation():
+    import io
+    import urllib.error
+    from slingology_eis.drive.backend import DriveAccessRevoked
+
+    def refused(req, timeout=None, context=None):
+        raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {},
+                                     io.BytesIO(b'{"error": "invalid_grant", "error_description": "Token has been '
+                                                b'expired or revoked."}'))
+    client = oauth.ClientConfig("cid.apps", "secret", "test")
+    store = oauth.TokenStore()
+    store.save({"refresh_token": "r", "access_token": "old", "expires_at": 0, "client_id": "cid.apps"})
+    import unittest.mock
+    with unittest.mock.patch("urllib.request.urlopen", refused):
+        with pytest.raises(DriveAccessRevoked):
+            oauth.access_token(store, client)

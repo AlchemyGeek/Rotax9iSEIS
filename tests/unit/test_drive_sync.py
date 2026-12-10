@@ -27,7 +27,7 @@ from .test_server import _serve, rpc  # noqa: F401
 
 def _logs_folder(tmp_path: Path, days=(1, 2, 3)) -> Path:
     folder = tmp_path / "pilot-logs"
-    folder.mkdir(exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
     for d in days:
         (folder / f"log_202601{d:02d}_120000_TEST.csv").write_bytes(_flight(d))
     return folder
@@ -298,7 +298,7 @@ def test_derived_documents_never_conflict(drive, machines, tmp_path):
     assert st["conflicts"] == [] and "fleet/analysis.json" in st["sync"]["push"]["pushed"]
 
 
-# ── Turning sync off (provisional, Spec 17 Q2) ──────────────────────────────
+# ── Turning sync off (Spec 17 Q2) ───────────────────────────────────────────
 
 def test_unlink_stops_syncing_and_leaves_the_drive_copy(drive, machines, tmp_path):
     a = machines("a")
@@ -314,6 +314,137 @@ def test_unlink_stops_syncing_and_leaves_the_drive_copy(drive, machines, tmp_pat
     # Back on: the same folder, resumed.
     a.call("drive_link_workspace")
     assert len(drive.list_children(ds.layout(drive).workspaces_id)) == 1
+
+
+# ── Revoked access turns sync off (Spec 17 Q3, v0.3) ────────────────────────
+
+def test_revoked_access_turns_sync_off_everywhere_on_this_computer(drive, machines, tmp_path):
+    a = machines("a")
+    first = _a_with_flights(a, _logs_folder(tmp_path))
+    a.call("drive_link_workspace")
+    second = a.call("create_workspace", {"name": "N2", "engine_model": "916iS"})["id"]
+    a.call("add_log_folder", {"path": str(_logs_folder(tmp_path / "two", (4,)))})
+    a.call("scan_workspace", {})
+    a.call("drive_link_workspace")
+    with a.active():
+        oauth.TokenStore().save({"refresh_token": "r", "access_token": "x", "client_id": "c"})
+    in_drive = {f.name for f in drive.list_children(ds.layout(drive).workspaces_id)}
+
+    drive.revoked = True
+    got = a.reply("drive_sync_workspace")
+    assert got["error"]["code"] == "DRIVE_ACCESS_REVOKED" and "drive-auth" in got["error"]["message"]
+    for wid in (first, second):
+        st = a.call("drive_status", {"workspace_id": wid})["workspace"]
+        assert st["linked"] is False and st["unlinked"]["reason"] == "access_revoked"
+    assert all("drive_sync" not in w for w in a.call("list_workspaces"))
+    with a.active():
+        assert oauth.TokenStore().load() is None                     # the dead token is gone
+    drive.revoked = False
+    assert {f.name for f in drive.list_children(ds.layout(drive).workspaces_id)} == in_drive   # nothing deleted
+
+    # Signed in again, the pilot turns sync on per workspace: the same folder, resumed.
+    on = a.call("drive_link_workspace", {"workspace_id": first})
+    assert on["status"]["linked"] is True and on["status"]["unlinked"] is None
+    assert len(drive.list_children(ds.layout(drive).workspaces_id)) == 2
+
+
+def test_a_background_push_that_finds_access_revoked_turns_sync_off(drive, machines, tmp_path):
+    a = machines("a")
+    _a_with_flights(a, _logs_folder(tmp_path))
+    a.call("drive_link_workspace")
+    _filter(a, 3)                                            # a change waiting to be pushed
+    drive.revoked = True
+    a.ctx["drive_pusher"].touch(a.ws_dir)
+    a.flush()
+    st = a.call("drive_status")["workspace"]
+    assert st["linked"] is False and st["unlinked"]["reason"] == "access_revoked"
+    assert st["last_error"]["kind"] == "DriveAccessRevoked"
+
+
+def test_no_token_or_offline_is_not_revocation(drive, machines, tmp_path):
+    a = machines("a")
+    _a_with_flights(a, _logs_folder(tmp_path))
+    a.call("drive_link_workspace")
+    drive.offline = True
+    assert a.reply("drive_sync_workspace")["error"]["code"] == "DRIVE_UNAVAILABLE"
+    drive.offline = False
+    from slingology_eis.drive.backend import DriveNotAuthorized
+
+    def unsigned():
+        raise DriveNotAuthorized("This machine isn't signed in to Google Drive; run `slingology-eis drive-auth`.")
+    connect.set_backend_factory(unsigned)
+    try:
+        assert a.reply("drive_sync_workspace")["error"]["code"] == "DRIVE_NOT_SIGNED_IN"
+    finally:
+        connect.set_backend_factory(lambda: drive)
+    assert a.call("drive_status")["workspace"]["linked"] is True
+
+
+# ── Delete from Google Drive (Spec 17 Q2, v0.3) ─────────────────────────────
+
+def test_delete_from_drive_shows_first_then_trashes_only_what_no_other_workspace_uses(drive, machines, tmp_path):
+    a = machines("a")
+    logs = _logs_folder(tmp_path)
+    first = _a_with_flights(a, logs)
+    a.call("drive_link_workspace")
+    # A second synced workspace shares one of the logs.
+    other = tmp_path / "other-logs"
+    other.mkdir()
+    (other / "log_20260101_120000_TEST.csv").write_bytes((logs / "log_20260101_120000_TEST.csv").read_bytes())
+    second = a.call("create_workspace", {"name": "N2", "engine_model": "916iS"})["id"]
+    a.call("add_log_folder", {"path": str(other)})
+    a.call("scan_workspace", {})
+    a.call("drive_link_workspace")
+    b = machines("b")
+    b.call("drive_discover_workspaces")
+    b.call("switch_workspace", {"workspace_id": first})
+    lay = ds.layout(drive)
+    pool_before = _pool_file_ids(drive, lay)
+    assert len(pool_before) == 3
+
+    # B reads this workspace's logs from Drive: deleting there is refused.
+    refused = b.reply("drive_delete_workspace", {"confirm": True})
+    assert refused["error"]["code"] == "DRIVE_DELETE_REFUSED"
+
+    plan = a.call("drive_delete_workspace", {"workspace_id": first})
+    assert plan["deleted"] is False and plan["in_drive"] is True
+    assert plan["logs_to_trash"] == 2 and plan["logs_kept_shared"] == 1 and plan["documents"] > 0
+    assert _pool_file_ids(drive, lay) == pool_before                       # nothing changed yet
+    assert a.call("drive_status", {"workspace_id": first})["workspace"]["linked"] is True
+
+    done = a.call("drive_delete_workspace", {"workspace_id": first, "confirm": True})
+    assert done["deleted"] is True and done["status"]["unlinked"]["reason"] == "deleted_from_here"
+    assert len(_pool_file_ids(drive, lay)) == 1
+    names = [w["workspace_id"] for w in a.call("drive_discover_workspaces")["workspaces"]]
+    assert names == [second]
+    a.call("switch_workspace", {"workspace_id": first})
+    assert len(a.call("list_flights_with_status")["rows"]) == 3              # this computer's copy untouched
+
+    # B, still syncing it, stops at its next sync and keeps everything.
+    flights_b = sorted(ws.list_flight_ids(b.ws_dir))
+    docs_b = {p.name for p in b.ws_dir.rglob("*") if p.is_file()}
+    got = b.call("drive_sync_workspace")
+    assert got["sync"]["drive_copy_deleted"] is True
+    assert got["status"]["linked"] is False and got["status"]["unlinked"]["reason"] == "deleted_in_drive"
+    assert sorted(ws.list_flight_ids(b.ws_dir)) == flights_b
+    assert {p.name for p in b.ws_dir.rglob("*") if p.is_file()} == docs_b
+
+    # Turning sync on again on A makes a fresh Drive copy.
+    again = a.call("drive_link_workspace", {"workspace_id": first})
+    assert again["sync"]["push"]["logs_uploaded"] == 2 and again["status"]["linked"] is True
+
+
+def test_a_push_never_writes_into_a_deleted_workspace_folder(drive, machines, tmp_path):
+    a = machines("a")
+    _a_with_flights(a, _logs_folder(tmp_path))
+    a.call("drive_link_workspace")
+    folder = drive.list_children(ds.layout(drive).workspaces_id)[0]
+    drive.trash(folder.id)                                  # deleted by hand in Drive
+    _filter(a, 5)
+    with a.active():
+        out = ds.push(a.ws_dir, drive, a.ctx["log_sources"], a.ctx["registry_path"])
+    assert out["drive_copy_deleted"] is True and out["pushed"] == []
+    assert a.call("drive_status")["workspace"]["unlinked"]["reason"] == "deleted_in_drive"
 
 
 # ── Capabilities and the operations through each transport ─────────────────
