@@ -12,11 +12,13 @@ license = { file = "LICENSE.md" }
 dependencies = [
     "pandas>=2.0",
     "numpy>=1.24",
+    "certifi",
 ]
 
-# Housekeeping (Spec 04 finding 1): only pandas and numpy are actually
-# imported anywhere in slingology_eis/ or notebooks/ — everything else
-# requirements.txt used to list unconditionally is optional tooling.
+# Housekeeping (Spec 04 finding 1): only pandas, numpy and certifi (the
+# Drive sync TLS fallback, Spec 17 §14.9a) are actually imported anywhere in
+# slingology_eis/ or notebooks/ — everything else requirements.txt used to
+# list unconditionally is optional tooling.
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
