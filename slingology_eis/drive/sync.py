@@ -235,7 +235,7 @@ def build_manifest(ws_dir: Path, registry_path: Optional[Path] = None) -> dict:
         flights.append({"flight_id": fid, "imports": imports})
     out = {"format": MANIFEST_FORMAT, "version": MANIFEST_VERSION,
            "workspace": {"id": m.id, "name": m.name, "engine_model": m.engine_model,
-                         "primary_tail_number": m.primary_tail_number},
+                         "primary_tail_number": m.primary_tail_number, "aircraft_id": _aircraft_of(ws_dir, registry_path)},
            "flights": flights}
     if registry_path is not None:
         from .. import aircraft as _aircraft
@@ -288,8 +288,51 @@ def _clear_conflict(state: dict, rel: str) -> None:
     state["conflicts"] = [c for c in state["conflicts"] if c["path"] != rel]
 
 
+def _aircraft_of(ws_dir: Path, registry_path: Optional[Path]) -> Optional[str]:
+    if registry_path is None:
+        return None
+    wid = ws.load_manifest(ws_dir).id
+    e = next((e for e in ws.load_registry(registry_path).workspaces if e.id == wid), None)
+    return e.aircraft_id if e is not None else None
+
+
+def _with_aircraft(ws_dir: Path, b: DriveBackend, registry_path: Optional[Path], out: dict,
+                   take_drive: Iterable[str], push: bool) -> dict:
+    """§15.1: a synced workspace's pull and push carry its aircraft along."""
+    from . import aircraft_sync as _as
+    aid = _aircraft_of(ws_dir, registry_path)
+    if aid is None or out.get("drive_copy_deleted") or not is_linked(ws_dir):
+        return out
+    take = [t[len(_as.TAKE_PREFIX):] for t in take_drive if t.startswith(_as.TAKE_PREFIX)]
+    got = _as.sync(registry_path.parent, aid, b, take_drive=take, push=push)
+    out["aircraft"] = {"aircraft_id": aid, "pulled": got["pull"]["pulled"],
+                       "pushed": (got["push"] or {}).get("pushed", [])}
+    out["conflicts"] = list(out.get("conflicts") or []) + [_as.TAKE_PREFIX + c for c in got["conflicts"]]
+    return out
+
+
+def _workspace_take(take_drive: Iterable[str]) -> list[str]:
+    from .aircraft_sync import TAKE_PREFIX
+    return [t for t in take_drive if not t.startswith(TAKE_PREFIX)]
+
+
 def pull(ws_dir: Path, b: DriveBackend, registry_path: Optional[Path] = None, drive_wins: bool = False,
          take_drive: Iterable[str] = ()) -> dict:
+    take_drive = list(take_drive)
+    out = _pull(ws_dir, b, registry_path, drive_wins, _workspace_take(take_drive))
+    return _with_aircraft(ws_dir, b, registry_path, out, take_drive, push=False)
+
+
+def push(ws_dir: Path, b: DriveBackend, sources: Callable = DISK, registry_path: Optional[Path] = None) -> dict:
+    """Send this machine's changes (§8: after a write, debounced; on close;
+    in Sync now), refusing any that would overwrite a change made elsewhere;
+    then the workspace's aircraft (§15.1)."""
+    out = _push(ws_dir, b, sources, registry_path)
+    return _with_aircraft(ws_dir, b, registry_path, out, (), push=True)
+
+
+def _pull(ws_dir: Path, b: DriveBackend, registry_path: Optional[Path] = None, drive_wins: bool = False,
+          take_drive: Iterable[str] = ()) -> dict:
     """Bring Drive's changes in (§8: on open, on switch, in Sync now).
     `drive_wins` (first pull of a workspace found on Drive) and `take_drive`
     (the pilot reloading conflicted paths) take Drive's copy over a local one."""
@@ -403,9 +446,7 @@ def _upload_logs(ws_dir: Path, b: DriveBackend, lay: Layout, sources: Callable) 
     return uploaded, pending
 
 
-def push(ws_dir: Path, b: DriveBackend, sources: Callable = DISK, registry_path: Optional[Path] = None) -> dict:
-    """Send this machine's changes (§8: after a write, debounced; on close;
-    in Sync now), refusing any that would overwrite a change made elsewhere."""
+def _push(ws_dir: Path, b: DriveBackend, sources: Callable = DISK, registry_path: Optional[Path] = None) -> dict:
     with workspace_lock(ws_dir):
         state = load_state(ws_dir)
         lay = layout(b)
@@ -700,8 +741,16 @@ def _adopt(b: DriveBackend, registry_path: Path, workspaces_root: Path, folder_i
     ws.save_registry(registry_path, registry)
     from .. import aircraft as _aircraft
     root = registry_path.parent
-    _aircraft.ensure(root)
-    ac = _aircraft.for_new_workspace(root, info["engine_model"], None, man.get("aircraft") or None)
+    if info.get("aircraft_id"):
+        # §15.1: the same aircraft, Drive's record (the manifest's fields if
+        # an older push left none) — adopted before `ensure`, which would
+        # otherwise invent one for the new workspace.
+        from . import aircraft_sync as _as
+        ac = _as.adopt(root, info["aircraft_id"], b, man.get("aircraft"), info["engine_model"])
+        _aircraft.ensure(root)
+    else:
+        _aircraft.ensure(root)
+        ac = _aircraft.for_new_workspace(root, info["engine_model"], None, man.get("aircraft") or None)
     _aircraft.assign(root, wid, ac["id"])
     save_state(ws_dir, {**_empty_state(), "linked": True, "folder_id": folder_id, "linked_at": now})
     pull(ws_dir, b, registry_path, drive_wins=True)

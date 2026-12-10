@@ -18,7 +18,7 @@ import pytest
 from slingology_eis import data_location, host
 from slingology_eis import workspace as ws
 from slingology_eis import workspace_export as wx
-from slingology_eis.drive import connect
+from slingology_eis.drive import aircraft_sync, connect
 from slingology_eis.drive import layout as ds
 from slingology_eis.drive.backend import FolderDriveBackend
 from slingology_eis.drive.source import APP_FILENAME, APP_KIND, APP_SOURCE_KEY, POOL_FOLDER_ID, DriveLogSource
@@ -37,9 +37,11 @@ def drive(tmp_path):
     b = FolderDriveBackend(tmp_path / "drive")
     connect.set_backend_factory(lambda: b)
     ds.forget_layouts()
+    aircraft_sync.forget_roots()
     yield b
     connect.set_backend_factory(None)
     ds.forget_layouts()
+    aircraft_sync.forget_roots()
 
 
 class Machine:

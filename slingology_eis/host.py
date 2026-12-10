@@ -3410,11 +3410,16 @@ def op_drive_status(params: dict, ctx: dict) -> Any:
         auth = _dc.auth_status()
     except DriveError as e:
         auth = {"backend": _dc.backend_kind(), "configured": True, "signed_in": False, "error": str(e)}
-    out = {"auth": auth, "workspace": None}
+    out = {"auth": auth, "workspace": None, "aircraft": None}
     wid = params.get("workspace_id") or ctx.get("active_workspace_id")
     if wid:
         ws_dir = _drive_ws_dir(ctx, {"workspace_id": wid})
         out["workspace"] = {"workspace_id": wid, **_ds.status(ws_dir)}
+        aid = _ds._aircraft_of(ws_dir, ctx["registry_path"])
+        if aid and out["workspace"]["linked"]:
+            # §15.1: the aircraft travels with its synced workspaces.
+            from .drive import aircraft_sync as _as
+            out["aircraft"] = _as.status(ctx["registry_path"].parent, aid)
     return out
 
 

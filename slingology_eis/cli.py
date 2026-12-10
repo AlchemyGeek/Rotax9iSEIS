@@ -929,6 +929,13 @@ def cmd_drive(args) -> int:
                       f"`slingology-eis drive sync --take-drive {c['path']}`")
             if w.get("last_error"):
                 print(f"  last error ({w['last_error']['during']}): {w['last_error']['message']}")
+        ac = r.get("aircraft")
+        if ac:
+            print(f"Aircraft {ac['aircraft_id']}: travels with this workspace"
+                  + (f", {len(ac['pending_changes'])} change(s) not yet in Drive" if ac["pending_changes"] else ""))
+            for c in ac["conflicts"]:
+                print(f"  conflict: {c['path']} changed on another machine — reload it with "
+                      f"`slingology-eis drive sync --take-drive {c['path']}`")
     elif args.action == "discover":
         for w in r["workspaces"]:
             print(f"{w['workspace_id']}  {w['name']}  ({w['engine_model']}, {w['flight_count']} flights)  {w['status']}")
