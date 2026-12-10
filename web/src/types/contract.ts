@@ -1016,6 +1016,9 @@ export type DataLocationSource = "environment" | "chosen" | "default";
 export interface DataLocation {
   path: string;
   source: DataLocationSource;
+  // For "chosen": in the pages, or in the Claude Desktop extension's
+  // *EIS data folder* setting (Spec 02 v0.28; whichever changed last).
+  chosen_by?: "app" | "extension";
   missing: boolean;
   workspace_count: number | null;
   default_path: string;

@@ -14,7 +14,9 @@ const client = getEngineClient();
 
 const SOURCE_TEXT: Record<DataLocation["source"], (loc: DataLocation) => string> = {
   default: () => "Default location",
-  chosen: () => "Chosen by you",
+  chosen: (loc) => loc.chosen_by === "extension"
+    ? "Chosen in the Claude Desktop extension's settings (EIS data folder). You can change it here too; whichever you change last is used."
+    : "Chosen by you",
   environment: (loc) => `Set by the environment (${loc.env_var})`,
 };
 

@@ -147,8 +147,9 @@ def manifest(version: str) -> dict:
         "user_config": {
             "data_root": {
                 "type": "directory", "title": "EIS data folder",
-                "description": "Where EIS keeps its workspaces. Leave empty to use the one the EIS pages use "
-                               "(set in the pages under Settings → App).",
+                "description": "Where EIS keeps its workspaces. Setting or changing it here makes EIS use that "
+                               "folder; the EIS pages (Settings → App) can still change it, and whichever you "
+                               "change last is used. Leave empty to keep the one the pages use.",
                 "required": False,
             },
             "aircraft": {

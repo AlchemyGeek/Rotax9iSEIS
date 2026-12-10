@@ -12,7 +12,8 @@ Resolution, first match wins, in every context:
 
 1. `SLINGOLOGY_EIS_HOME` — fixed by the environment (Docker, scripts).
 2. `location.json` in the per-user configuration folder — chosen by the
-   pilot. Outside the data root (the root can't record where it is) and
+   pilot, in the pages or in the Claude Desktop extension's *EIS data
+   folder* setting (Spec 02 v0.28: whichever was changed last). Outside the data root (the root can't record where it is) and
    outside ~/SlingologyEIS (whose existence is a step in the defaults).
 3. The §5.8 defaults: ~/SlingologyEIS if it exists, else a git
    checkout's data/, else ~/SlingologyEIS.
@@ -100,14 +101,16 @@ def default_root() -> Path:
     return _PACKAGED_HOME
 
 
-def _read_location_file() -> Optional[Path]:
+def _read_location_file() -> Optional[tuple[Path, str]]:
+    """(the chosen root, who chose it: "app" or "extension")."""
     f = location_file()
     if not f.is_file():
         return None
     try:
         raw = json.loads(f.read_text())
-        return Path(raw["data_root"]).expanduser()
-    except (OSError, ValueError, KeyError, TypeError):
+        by = raw.get("chosen_by")
+        return Path(raw["data_root"]).expanduser(), (by if by in ("app", "extension") else "app")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None   # unreadable pointer: as if none had been chosen
 
 
@@ -116,19 +119,24 @@ class Resolved:
     root: Path
     source: str            # "environment" | "chosen" | "default"
     missing: bool = False
+    chosen_by: Optional[str] = None   # for "chosen": "app" (the pages) or "extension"
 
     def to_dict(self) -> dict:
-        return {"path": str(self.root), "source": self.source, "missing": self.missing}
+        out = {"path": str(self.root), "source": self.source, "missing": self.missing}
+        if self.source == "chosen":
+            out["chosen_by"] = self.chosen_by or "app"
+        return out
 
 
 def resolve() -> Resolved:
     env = os.environ.get(ENV_VAR)
     if env:
         return Resolved(Path(env).expanduser(), "environment")
-    chosen = _read_location_file()
-    if chosen is not None:
+    got = _read_location_file()
+    if got is not None:
+        chosen, by = got
         reachable = chosen.is_dir() and os.access(chosen, os.R_OK | os.W_OK)
-        return Resolved(chosen, "chosen", missing=not reachable)
+        return Resolved(chosen, "chosen", missing=not reachable, chosen_by=by)
     return Resolved(default_root(), "default")
 
 
@@ -236,7 +244,7 @@ def _refused(target: Path, code: str, reason: str) -> dict:
 
 # ── Changing it ──────────────────────────────────────────────────────────────
 
-def _write_location(root: Path) -> None:
+def _write_location(root: Path, by: str = "app") -> None:
     """Point at `root`; pointing at the default removes the file instead."""
     f = location_file()
     if root == Path(os.path.realpath(default_root())):
@@ -244,9 +252,42 @@ def _write_location(root: Path) -> None:
         return
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"version": 1, "data_root": str(root),
+    tmp.write_text(json.dumps({"version": 1, "data_root": str(root), "chosen_by": by,
                                "set_at": datetime.now(timezone.utc).isoformat()}, indent=2))
     tmp.replace(f)
+
+
+# ── The Claude Desktop extension's setting (Spec 02 v0.28, Spec 16) ─────────
+
+EXTENSION_FILE = "extension_data_root.json"
+
+
+def adopt_extension_setting(value: Optional[str]) -> bool:
+    """The extension's *EIS data folder*, at each start: a starting value,
+    not a lock. A value the pilot set (or changed) in Claude Desktop since
+    the last start becomes the chosen location — pointing there, as *use an
+    existing folder* does, nothing moved; a value unchanged since then
+    leaves whatever the pages chose afterwards. Empty: nothing to adopt.
+    Returns whether the choice changed."""
+    record = config_dir() / EXTENSION_FILE
+    try:
+        last = json.loads(record.read_text()).get("data_root")
+    except (OSError, ValueError, AttributeError):
+        last = None
+    if not value:
+        if last is not None:
+            record.unlink(missing_ok=True)   # cleared in Desktop: the pages' choice stands
+        return False
+    root = Path(os.path.realpath(Path(value).expanduser()))
+    if last == str(root):
+        return False
+    _write_location(root, by="extension")
+    record.parent.mkdir(parents=True, exist_ok=True)
+    tmp = record.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"version": 1, "data_root": str(root),
+                               "applied_at": datetime.now(timezone.utc).isoformat()}, indent=2))
+    tmp.replace(record)
+    return True
 
 
 def _check_copy(src: Path, dst: Path, files: list[Path]) -> None:

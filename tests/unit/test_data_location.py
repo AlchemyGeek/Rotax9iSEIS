@@ -251,3 +251,42 @@ def test_cli_missing_location_is_a_usage_error(home, tmp_path, capsys):
     _choose(tmp_path / "unplugged")
     assert main(["workspace", "list"]) == 2
     assert "can't be reached" in capsys.readouterr().err
+
+
+# ── The Claude Desktop extension's setting (Spec 02 v0.28) ──────────────────
+
+def test_extension_setting_is_a_starting_value_not_a_lock(home, tmp_path):
+    """Adopted as the chosen location when it changes; the pages can change it afterwards."""
+    a, b, c = tmp_path / "a", tmp_path / "b", tmp_path / "c"
+    for d in (a, b, c):
+        d.mkdir()
+    assert dl.adopt_extension_setting(str(a)) is True
+    r = dl.resolve()
+    assert (r.root, r.source, r.to_dict()["chosen_by"]) == (a.resolve(), "chosen", "extension")
+
+    _choose(b)                                    # the pages choose another folder
+    assert dl.adopt_extension_setting(str(a)) is False   # same setting at the next start: the pages' choice stands
+    assert (dl.resolve().root, dl.resolve().to_dict()["chosen_by"]) == (b, "app")
+
+    assert dl.adopt_extension_setting(str(c)) is True     # changed in Claude Desktop: it wins again
+    assert dl.resolve().root == c.resolve()
+
+    assert dl.adopt_extension_setting(None) is False      # cleared in Desktop: nothing changes here
+    assert dl.resolve().root == c.resolve()
+    assert dl.adopt_extension_setting(str(c)) is True     # set again after clearing: adopted again
+
+
+def test_extension_setting_never_moves_anything(home, tmp_path):
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    dl.adopt_extension_setting(str(target))
+    assert (home / "registry.json").is_file() and not (target / "registry.json").exists()
+
+
+def test_environment_still_overrides_the_extension_setting(home, tmp_path, monkeypatch):
+    target = tmp_path / "ext"
+    target.mkdir()
+    dl.adopt_extension_setting(str(target))
+    monkeypatch.setenv(dl.ENV_VAR, str(tmp_path / "env"))
+    assert dl.resolve().source == "environment"
+

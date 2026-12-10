@@ -97,6 +97,14 @@ describe("DataLocationPanel", () => {
     expect(sessionStorage.getItem("eis.dataLocationOutcome")).toBeNull();
   });
 
+  it("a folder set in the Claude Desktop extension says so and can still be changed here", async () => {
+    state.loc = { ...LOC, path: "/Users/pilot/src/eis/data", source: "chosen", chosen_by: "extension" };
+    render(<DataLocationPanel panelStyle={PANEL} titleStyle={PANEL} />);
+    expect(await screen.findByText(/Chosen in the Claude Desktop extension's settings/)).toBeTruthy();
+    expect(screen.getByText("Change…")).toBeTruthy();
+    expect(screen.getByText("Use default location")).toBeTruthy();
+  });
+
   it("Use default location runs the same flow against the default folder", async () => {
     state.loc = { ...LOC, path: "/Volumes/Drive/EIS", source: "chosen" };
     state.assessments.default = { action: "use_existing", path: LOC.path, workspace_count: 2, bytes: null, reason: null, code: null };

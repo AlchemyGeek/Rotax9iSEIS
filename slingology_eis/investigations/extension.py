@@ -12,12 +12,13 @@ Desktop stops it. The user configuration arrives as Desktop substitutes it:
 a setting left empty is an empty string (or, in some Desktop versions, the
 placeholder itself), and a multiple-directory setting expands into one
 argument per folder — so everything after --log-folders is a folder. An
-empty data root means the one the pages use (Spec 02 §5.8.1); an empty
+empty data root means the one the pages use (Spec 02 §5.8.1); a data root
+given is adopted as the chosen location when it changed since the last
+start, so the pages can still change it (Spec 02 v0.28); an empty
 aircraft means the registry's only one, else the most recently opened (D10).
 """
 from __future__ import annotations
 
-import os
 import sys
 from typing import Optional
 
@@ -61,8 +62,12 @@ def translate(argv: list[str]) -> tuple[Optional[str], list[str]]:
 
 def main(argv: Optional[list[str]] = None) -> int:
     data_root, args = translate(sys.argv[1:] if argv is None else argv)
-    if data_root:
-        os.environ["SLINGOLOGY_EIS_HOME"] = os.path.expanduser(data_root)
+    # The EIS data folder setting is a starting value, not a lock (Spec 02
+    # v0.28): adopted as the pilot's choice when it changed since the last
+    # start, so Settings → App can still move or switch the data folder.
+    # SLINGOLOGY_EIS_HOME, if set, still overrides both (tests, scripts).
+    from .. import data_location
+    data_location.adopt_extension_setting(data_root)
     from ..cli import main as cli_main
     return cli_main(args)
 

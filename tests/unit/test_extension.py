@@ -75,6 +75,11 @@ def _run_entry(home: Path, port: int, extra: list[str]) -> tuple[list[dict], str
             {"jsonrpc": "2.0", "id": 4, "method": "prompts/get", "params": {"name": "nope"}}]
     env = {**os.environ, "PYTHONPATH": str(ROOT)}
     env.pop("SLINGOLOGY_EIS_HOME", None)
+    # The entry adopts --data-root into the per-user config folder (Spec 02
+    # v0.28): give the child its own HOME so it never writes the real one.
+    child_home = home.parent / "child-home"
+    (child_home / "SlingologyEIS").mkdir(parents=True, exist_ok=True)
+    env["HOME"] = str(child_home)
     p = subprocess.Popen([sys.executable, "-m", "slingology_eis.investigations.extension", "--data-root", str(home),
                           "--aircraft", "", "--port", str(port), *extra],
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)

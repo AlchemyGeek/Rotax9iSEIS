@@ -978,7 +978,9 @@ def cmd_data_location(args) -> int:
             _print_json(loc.to_dict())
         else:
             missing = " — can't be reached" if loc.missing else ""
-            print(f"{loc.root}  ({_LOCATION_SOURCE_TEXT[loc.source]}){missing}")
+            source = ("chosen in the Claude Desktop extension's settings" if loc.chosen_by == "extension"
+                      else _LOCATION_SOURCE_TEXT[loc.source])
+            print(f"{loc.root}  ({source}){missing}")
         return 0
     if not args.path:
         raise CliUsageError("data-location set needs a folder path.")
