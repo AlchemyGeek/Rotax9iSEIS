@@ -1114,8 +1114,56 @@ export interface HostCapabilities {
     bench?: boolean; // Spec 16 D3/D8 — runs notebook code (server host only)
     move_workspace?: boolean; // Spec 16 D17 — the website offers Move my workspace (browser host only)
     documents?: boolean; // Spec 16 D11 — reads the aircraft's documents folders (server host only)
+    drive_sync?: boolean; // Spec 17 — sync with the pilot's Google Drive (server host only, for now)
   };
 }
+
+// Spec 17 §14, §15 — Google Drive sync, as `drive_status` and friends answer.
+export interface DriveConflict { path: string; drive_version?: number; drive_modified?: string; found_at?: string }
+export type DriveUnlinkReason = "pilot" | "access_revoked" | "deleted_in_drive" | "deleted_from_here";
+export interface DriveAuth {
+  backend: "google" | "fixture" | "installed";
+  configured: boolean;
+  signed_in: boolean;
+  account?: string | null;
+  token_file?: string | null;
+  error?: string;
+}
+export interface DriveWorkspaceStatus {
+  workspace_id: string;
+  linked: boolean;
+  last_pull_at?: string | null;
+  last_push_at?: string | null;
+  last_error?: { during: string; kind: string; message: string; at: string } | null;
+  conflicts: DriveConflict[];
+  pending_changes: string[];
+  unlinked?: { reason: DriveUnlinkReason; at: string } | null;
+}
+export interface DriveDocumentsStatus {
+  enabled: boolean;
+  in_drive: number;
+  fetched: number;
+  conflicts: DriveConflict[];
+  pending_changes: string[];
+}
+export interface DriveAircraftStatus {
+  aircraft_id: string;
+  conflicts: DriveConflict[];
+  pending_changes: string[];
+  documents: DriveDocumentsStatus;
+}
+export interface DriveStatus {
+  auth: DriveAuth;
+  workspace: DriveWorkspaceStatus | null;
+  aircraft: DriveAircraftStatus | null;
+}
+export interface DriveSignIn { state: "idle" | "waiting" | "done" | "failed"; url?: string; error?: string; auth: DriveAuth | null }
+export interface DriveDeletePlan { deleted: boolean; in_drive: boolean; documents: number; logs_to_trash?: number; logs_kept_shared?: number }
+export interface DriveDocumentsSwitch extends DriveDocumentsStatus {
+  aircraft_id: string;
+  preview: { documents: number; bytes: number; folders: string[] };
+}
+export interface DriveDiscovered { workspace_id: string; name: string; engine_model: string; flight_count: number; status: "added" | "linked" | "known" | "unsupported"; reason?: string }
 
 // Spec 14 v0.16 §5.2.1 — the data root's size, measured by the host.
 export interface StorageUsage {

@@ -7,6 +7,7 @@ last_view; opt-in only; turning sync off leaves the Drive copy; the
 operations through in-process and HTTP. No Google credentials anywhere.
 """
 import json
+import threading
 import time
 from pathlib import Path
 
@@ -503,3 +504,33 @@ def test_the_browser_host_has_no_drive_sync(isolated_packaged_home):
                            deliver_file=lambda p, n: str(p))
     assert host.dispatch("get_capabilities", {}, ctx)["features"]["drive_sync"] is False
     assert host.reply({"op": "drive_status", "params": {}}, ctx)["error"]["code"] == "UNSUPPORTED_IN_HOST"
+
+
+# ── Sign-in from the page (Spec 17 §7, Session B) ───────────────────────────
+
+def test_sign_in_from_the_page_and_sign_out(isolated_packaged_home, monkeypatch, tmp_path):
+    import urllib.parse
+    import urllib.request
+    connect.set_backend_factory(None)
+    monkeypatch.delenv(connect.ENV_FIXTURE, raising=False)
+    monkeypatch.setenv(oauth.ENV_CLIENT_ID, "cid.apps")
+    monkeypatch.setenv(oauth.ENV_CLIENT_SECRET, "secret")
+    import functools
+    monkeypatch.setattr(oauth, "authorize", functools.partial(oauth.authorize, post=lambda url, fields: {
+        "access_token": "a", "refresh_token": "r", "expires_in": 3600, "scope": oauth.SCOPE}))
+    ctx = host.new_context(log_sources=DISK, emit_progress=lambda s, u: None, deliver_file=lambda p, n: str(p))
+
+    def browser(url):          # the pilot approving: Google redirects to the loopback
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
+        urllib.request.urlopen(f"{q['redirect_uri']}/?code=c&state={q['state']}", timeout=5).read()
+    ctx["drive_open_browser"] = lambda url: threading.Thread(target=browser, args=(url,), daemon=True).start()
+
+    started = host.dispatch("drive_sign_in", {"timeout_s": 10}, ctx)
+    assert started["state"] in ("waiting", "done") and started["url"].startswith(oauth.AUTH_URL)
+    deadline = time.time() + 10
+    while host.dispatch("drive_sign_in_status", {}, ctx)["state"] == "waiting" and time.time() < deadline:
+        time.sleep(0.05)
+    st = host.dispatch("drive_sign_in_status", {}, ctx)
+    assert st["state"] == "done" and st["auth"]["signed_in"] is True
+    assert host.dispatch("drive_sign_out", {}, ctx)["signed_out"] is True
+    assert host.dispatch("drive_sign_in_status", {}, ctx)["auth"]["signed_in"] is False

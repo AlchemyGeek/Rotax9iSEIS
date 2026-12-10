@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { NavShell, FEEDBACK_URL } from "../components/NavShell";
 import { InlineHelp } from "../components/InlineHelp";
 import { DataLocationPanel } from "../components/DataLocation";
+import { DrivePanel } from "../components/DrivePanel";
 import { StoragePanel } from "../components/StoragePanel";
 import { AircraftSettings } from "../components/settings/AircraftSettings";
 import { ResearchSettings } from "../components/settings/ResearchSettings";
@@ -1041,6 +1042,9 @@ export function Settings() {
             ) : (
               <DataLocationPanel panelStyle={PANEL_STYLE} titleStyle={PANEL_TITLE_STYLE} />
             )}
+
+            {/* Spec 17 — Google Drive sync; only where the host offers it. */}
+            {caps?.features.drive_sync && <DrivePanel panelStyle={PANEL_STYLE} titleStyle={PANEL_TITLE_STYLE} />}
 
             <div style={PANEL_STYLE}>
               <div style={{ ...PANEL_TITLE_STYLE, marginBottom: 4 }}>Chart presets</div>

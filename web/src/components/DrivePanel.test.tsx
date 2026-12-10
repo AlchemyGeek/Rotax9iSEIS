@@ -1,0 +1,136 @@
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { DrivePanel } from "./DrivePanel";
+import type { DriveAuth, DriveDocumentsSwitch, DriveStatus, DriveWorkspaceStatus } from "../types/contract";
+
+// Spec 17 §14–§15, Spec 14 Settings → App — the Google Drive panel's states.
+
+const AUTH_IN: DriveAuth = { backend: "google", configured: true, signed_in: true, account: "pilot@example.invalid" };
+const WS: DriveWorkspaceStatus = {
+  workspace_id: "ws_1", linked: true, last_pull_at: "2026-12-10T10:00:00+00:00", last_push_at: "2026-12-10T10:05:00+00:00",
+  last_error: null, conflicts: [], pending_changes: [], unlinked: null,
+};
+const DOCS: DriveDocumentsSwitch = {
+  aircraft_id: "ac_1", enabled: false, in_drive: 0, fetched: 0, conflicts: [], pending_changes: [],
+  preview: { documents: 3, bytes: 3 * 1024 * 1024, folders: ["/Users/pilot/Manuals"] },
+};
+
+const state = {
+  status: null as DriveStatus | null,
+  docs: DOCS,
+  calls: [] as { op: string; params: Record<string, unknown> }[],
+  signIn: [] as string[],
+};
+
+vi.mock("../lib/engineClient", () => ({
+  getEngineClient: () => ({
+    drive: async (op: string, params: Record<string, unknown> = {}) => {
+      state.calls.push({ op, params });
+      switch (op) {
+        case "drive_status":
+          return state.status;
+        case "drive_aircraft_documents":
+          return state.docs;
+        case "drive_sign_in":
+          return { state: state.signIn.shift() ?? "waiting", url: "https://accounts.google.com/o/oauth2/v2/auth?x", auth: null };
+        case "drive_sign_in_status":
+          return { state: state.signIn.shift() ?? "done", auth: AUTH_IN };
+        case "drive_delete_workspace":
+          return params.confirm ? { deleted: true, in_drive: true, documents: 9, logs_to_trash: 2, logs_kept_shared: 1 }
+            : { deleted: false, in_drive: true, documents: 9, logs_to_trash: 2, logs_kept_shared: 1 };
+        default:
+          return {};
+      }
+    },
+  }),
+}));
+
+const PANEL = {};
+
+function ops() {
+  return state.calls.map((c) => c.op).filter((o) => o !== "drive_status" && o !== "drive_aircraft_documents");
+}
+
+describe("DrivePanel", () => {
+  beforeEach(() => {
+    state.status = { auth: AUTH_IN, workspace: { ...WS }, aircraft: null };
+    state.docs = { ...DOCS };
+    state.calls = [];
+    state.signIn = [];
+  });
+
+  it("says plainly when no Google client is configured", async () => {
+    state.status = { auth: { backend: "google", configured: false, signed_in: false }, workspace: null, aircraft: null };
+    render(<DrivePanel panelStyle={PANEL} titleStyle={PANEL} />);
+    expect(await screen.findByText(/isn't set up on this computer/)).toBeTruthy();
+    expect(screen.queryByText("Sign in with Google")).toBeNull();
+  });
+
+  it("signs in from the page and polls until the browser is done", async () => {
+    state.status = { auth: { backend: "google", configured: true, signed_in: false }, workspace: null, aircraft: null };
+    render(<DrivePanel panelStyle={PANEL} titleStyle={PANEL} />);
+    fireEvent.click(await screen.findByText("Sign in with Google"));
+    expect(await screen.findByText(/Finish signing in in your browser/)).toBeTruthy();
+    state.status = { auth: AUTH_IN, workspace: { ...WS }, aircraft: null };
+    expect(await screen.findByText(/pilot@example.invalid/, {}, { timeout: 3000 })).toBeTruthy();
+    expect(ops()).toEqual(["drive_sign_in", "drive_sign_in_status"]);
+  });
+
+  it("shows a synced workspace with pending changes, and Sync now", async () => {
+    state.status!.workspace = { ...WS, pending_changes: ["filters.json", "journal.json"] };
+    render(<DrivePanel panelStyle={PANEL} titleStyle={PANEL} />);
+    expect(await screen.findByText(/2 changes not in Drive yet/)).toBeTruthy();
+    expect((screen.getByLabelText("Sync this workspace with Google Drive") as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByText("Sync now"));
+    await waitFor(() => expect(ops()).toEqual(["drive_sync_workspace"]));
+  });
+
+  it.each([
+    ["pilot", /still there; turning sync on again/],
+    ["access_revoked", /no longer accepted this computer's sign-in/],
+    ["deleted_in_drive", /copy was deleted from Google Drive\. Nothing/],
+    ["deleted_from_here", /makes a fresh copy/],
+  ] as const)("says why sync is off (%s)", async (reason, text) => {
+    state.status!.workspace = { ...WS, linked: false, unlinked: { reason, at: "2026-12-10T10:00:00+00:00" } };
+    render(<DrivePanel panelStyle={PANEL} titleStyle={PANEL} />);
+    expect(await screen.findByText(text)).toBeTruthy();
+  });
+
+  it("turning sync on links the workspace", async () => {
+    state.status!.workspace = { ...WS, linked: false };
+    render(<DrivePanel panelStyle={PANEL} titleStyle={PANEL} />);
+    fireEvent.click(await screen.findByLabelText("Sync this workspace with Google Drive"));
+    await waitFor(() => expect(ops()).toEqual(["drive_link_workspace"]));
+  });
+
+  it("a conflict names the thing and reloads Drive's copy", async () => {
+    state.status!.workspace = { ...WS, conflicts: [{ path: "filters.json", drive_version: 4 }] };
+    state.status!.aircraft = { aircraft_id: "ac_1", conflicts: [{ path: "aircraft/notes.md" }], pending_changes: [],
+      documents: { enabled: false, in_drive: 0, fetched: 0, conflicts: [], pending_changes: [] } };
+    render(<DrivePanel panelStyle={PANEL} titleStyle={PANEL} />);
+    expect(await screen.findByText("The aircraft's notes")).toBeTruthy();
+    const reload = screen.getAllByText("Reload from Google Drive");
+    expect(reload).toHaveLength(2);
+    fireEvent.click(reload[1]);
+    await waitFor(() => expect(state.calls.find((c) => c.op === "drive_sync_workspace")?.params).toEqual({ take_drive: ["aircraft/notes.md"] }));
+  });
+
+  it("delete from Drive shows what would go before anything is deleted", async () => {
+    render(<DrivePanel panelStyle={PANEL} titleStyle={PANEL} />);
+    fireEvent.click(await screen.findByText("Delete from Google Drive…"));
+    expect(await screen.findByText(/9 documents and 2 logs no other synced workspace uses/)).toBeTruthy();
+    expect(screen.getByText(/keep their own copy\. Nothing on this computer is deleted/)).toBeTruthy();
+    expect(state.calls.filter((c) => c.op === "drive_delete_workspace").map((c) => c.params)).toEqual([{}]);
+    fireEvent.click(screen.getByText("Delete from Google Drive"));
+    await waitFor(() => expect(state.calls.filter((c) => c.op === "drive_delete_workspace").map((c) => c.params)).toEqual([{}, { confirm: true }]));
+  });
+
+  it("the documents switch shows what this computer would upload first", async () => {
+    state.status!.aircraft = { aircraft_id: "ac_1", conflicts: [], pending_changes: [],
+      documents: { enabled: false, in_drive: 0, fetched: 0, conflicts: [], pending_changes: [] } };
+    render(<DrivePanel panelStyle={PANEL} titleStyle={PANEL} />);
+    expect(await screen.findByText(/3 documents, 3\.0 MB/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Also sync this aircraft's documents"));
+    await waitFor(() => expect(state.calls.some((c) => c.op === "drive_aircraft_documents" && c.params.enabled === true)).toBe(true));
+  });
+});

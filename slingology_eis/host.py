@@ -31,6 +31,7 @@ from __future__ import annotations
 import inspect
 import sys
 import threading
+import time
 import json
 import re
 import uuid
@@ -3550,6 +3551,89 @@ def op_drive_delete_aircraft_documents(params: dict, ctx: dict) -> Any:
     return {"aircraft_id": aid, **got}
 
 
+_SIGNIN: dict = {"state": "idle"}
+_SIGNIN_LOCK = threading.Lock()
+
+
+def _signin_view() -> dict:
+    with _SIGNIN_LOCK:
+        return {k: v for k, v in _SIGNIN.items() if k in ("state", "url", "error", "started_at")}
+
+
+def op_drive_sign_in(params: dict, ctx: dict) -> Any:
+    """Settings → App's *Sign in* (Spec 17 §7, Session B): the consent flow
+    the CLI's drive-auth runs, started from the page — the server opens
+    the system browser and waits on its loopback listener in the
+    background; the page polls `drive_sign_in_status`. Answers with the
+    consent URL too, should no browser open."""
+    from .drive import connect as _dc
+    from .drive import oauth as _oa
+    from .drive.backend import DriveError
+    if _dc.backend_kind() != "google":
+        return {"state": "done", "auth": _dc.auth_status()}
+    try:
+        _oa.load_client_config()
+    except DriveError as e:
+        raise _drive_rpc_error(e)
+    with _SIGNIN_LOCK:
+        if _SIGNIN.get("state") == "waiting":
+            return {**_signin_view_locked(), "auth": None}
+        _SIGNIN.clear()
+        _SIGNIN.update(state="waiting", started_at=time.time())
+    url_ready = threading.Event()
+
+    def on_url(url: str) -> None:
+        with _SIGNIN_LOCK:
+            _SIGNIN["url"] = url
+        url_ready.set()
+
+    def run() -> None:
+        try:
+            _oa.authorize(open_browser=ctx.get("drive_open_browser"), timeout_s=float(params.get("timeout_s") or 300),
+                          written_by=ctx.get("drive_written_by", "server"), on_url=on_url)
+            outcome = {"state": "done"}
+        except Exception as e:  # noqa: BLE001 — timed out, refused, Google unreachable
+            outcome = {"state": "failed", "error": str(e)}
+        with _SIGNIN_LOCK:
+            _SIGNIN.update(outcome)
+        url_ready.set()
+
+    threading.Thread(target=run, daemon=True).start()
+    url_ready.wait(5)
+    return {**_signin_view(), "auth": None}
+
+
+def _signin_view_locked() -> dict:
+    return {k: v for k, v in _SIGNIN.items() if k in ("state", "url", "error", "started_at")}
+
+
+def op_drive_sign_in_status(params: dict, ctx: dict) -> Any:
+    """Where the page's sign-in is: idle, waiting (for the pilot in the
+    browser), done or failed (with why)."""
+    from .drive import connect as _dc
+    from .drive.backend import DriveError
+    view = _signin_view()
+    try:
+        auth = _dc.auth_status()
+    except DriveError as e:
+        auth = {"backend": _dc.backend_kind(), "configured": True, "signed_in": False, "error": str(e)}
+    return {**view, "auth": auth}
+
+
+def op_drive_sign_out(params: dict, ctx: dict) -> Any:
+    """Sign out on this computer: the token file goes. Synced workspaces stay
+    linked; their syncs wait for a sign-in (DRIVE_NOT_SIGNED_IN)."""
+    from .drive import oauth as _oa
+    pusher = ctx.get("drive_pusher")
+    if pusher is not None:
+        pusher.cancel()
+    removed = _oa.TokenStore().forget()
+    with _SIGNIN_LOCK:
+        _SIGNIN.clear()
+        _SIGNIN["state"] = "idle"
+    return {"signed_out": removed}
+
+
 def op_drive_discover_workspaces(params: dict, ctx: dict) -> Any:
     """Every synced workspace in this Drive (§10); ones new to this machine
     join the registry with their documents, no logs."""
@@ -3616,6 +3700,9 @@ _OPS: dict[str, Callable[[dict, dict], Any]] = {
     "drive_discover_workspaces": op_drive_discover_workspaces,
     "drive_delete_workspace": op_drive_delete_workspace,
     "drive_aircraft_documents": op_drive_aircraft_documents,
+    "drive_sign_in": op_drive_sign_in,
+    "drive_sign_in_status": op_drive_sign_in_status,
+    "drive_sign_out": op_drive_sign_out,
     "drive_delete_aircraft_documents": op_drive_delete_aircraft_documents,
     "register_log_folder": op_register_log_folder,
     "get_storage_usage": op_get_storage_usage,
@@ -3874,7 +3961,8 @@ _HOST_ONLY: dict[str, set] = {
                               # Spec 17 (Session A): Drive sync, local server and CLI.
                               "drive_status", "drive_link_workspace", "drive_unlink_workspace",
                               "drive_sync_workspace", "drive_discover_workspaces", "drive_delete_workspace",
-                              "drive_aircraft_documents", "drive_delete_aircraft_documents")
+                              "drive_aircraft_documents", "drive_delete_aircraft_documents",
+                              "drive_sign_in", "drive_sign_in_status", "drive_sign_out")
 }
 
 

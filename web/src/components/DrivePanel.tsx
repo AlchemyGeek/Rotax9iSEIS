@@ -1,0 +1,317 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
+import { getEngineClient } from "../lib/engineClient";
+import { DISCOVERED_TEXT, UNLINKED_TEXT, conflictLabel, formatBytes, plural, whenText } from "../lib/drive";
+import type {
+  DriveConflict, DriveDeletePlan, DriveDiscovered, DriveDocumentsSwitch, DriveSignIn, DriveStatus,
+} from "../types/contract";
+
+// Spec 17 §14–§15, Spec 14 (Settings → App) — sync with the pilot's Google
+// Drive: sign-in, the workspace's switch, conflicts, the aircraft's
+// documents, and workspaces found in Drive. Rendered only where
+// features.drive_sync is on (the caller gates on the capability).
+
+const client = getEngineClient();
+
+const BUTTON: CSSProperties = { fontSize: 11, padding: "5px 10px", borderRadius: 6, background: "transparent", border: "1px solid var(--border)", color: "var(--text-secondary)", cursor: "pointer" };
+const PRIMARY: CSSProperties = { ...BUTTON, background: "var(--brand)", border: "none", color: "var(--on-brand)", fontWeight: 600 };
+const DANGER: CSSProperties = { ...BUTTON, color: "var(--severity-limit)", borderColor: "var(--severity-limit)" };
+const NOTE: CSSProperties = { fontSize: 11, color: "var(--text-tertiary)", marginTop: 6 };
+const ROW: CSSProperties = { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 8 };
+const SUB: CSSProperties = { fontSize: 11, fontWeight: 700, letterSpacing: 0.5, color: "var(--text-tertiary)", marginTop: 16, marginBottom: 6 };
+
+function message(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+function Conflicts({ items, busy, onReload }: { items: DriveConflict[]; busy: boolean; onReload: (path: string) => void }) {
+  if (!items.length) return null;
+  return (
+    <div role="alert" style={{ marginTop: 10, padding: 10, borderRadius: 6, border: "1px solid var(--severity-warning)" }}>
+      {items.map((c) => (
+        <div key={c.path} style={{ fontSize: 12, marginBottom: 6 }}>
+          <div><strong>{conflictLabel(c.path)}</strong> was changed on another computer while you changed it here.</div>
+          <div style={NOTE}>Your copy is kept and Google Drive keeps theirs; neither is overwritten. Reloading takes Drive's copy — redo your change afterwards.</div>
+          <button type="button" style={{ ...BUTTON, marginTop: 6 }} disabled={busy} onClick={() => onReload(c.path)}>
+            Reload from Google Drive
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperties; titleStyle: CSSProperties }) {
+  const [status, setStatus] = useState<DriveStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [signIn, setSignIn] = useState<DriveSignIn | null>(null);
+  const [plan, setPlan] = useState<DriveDeletePlan | null>(null);
+  const [docs, setDocs] = useState<DriveDocumentsSwitch | null>(null);
+  const [docsPlan, setDocsPlan] = useState<DriveDeletePlan | null>(null);
+  const [found, setFound] = useState<DriveDiscovered[] | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const polling = useRef<number | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      const st = await client.drive<DriveStatus>("drive_status");
+      setStatus(st);
+      setError(null);
+      if (st.aircraft) setDocs(await client.drive<DriveDocumentsSwitch>("drive_aircraft_documents"));
+      else setDocs(null);
+    } catch (e) {
+      setError(message(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    return () => {
+      if (polling.current !== null) window.clearInterval(polling.current);
+    };
+  }, [refresh]);
+
+  const run = async (what: () => Promise<unknown>, done?: string) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      await what();
+      if (done) setNote(done);
+      setError(null);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+      await refresh();
+    }
+  };
+
+  const stopPolling = () => {
+    if (polling.current !== null) window.clearInterval(polling.current);
+    polling.current = null;
+  };
+
+  const startSignIn = async () => {
+    setError(null);
+    try {
+      const got = await client.drive<DriveSignIn>("drive_sign_in");
+      setSignIn(got);
+      if (got.state !== "waiting") {
+        await refresh();
+        return;
+      }
+      stopPolling();
+      polling.current = window.setInterval(async () => {
+        try {
+          const st = await client.drive<DriveSignIn>("drive_sign_in_status");
+          setSignIn(st);
+          if (st.state !== "waiting") {
+            stopPolling();
+            await refresh();
+          }
+        } catch (e) {
+          stopPolling();
+          setError(message(e));
+        }
+      }, 1000);
+    } catch (e) {
+      setError(message(e));
+    }
+  };
+
+  const auth = status?.auth;
+  const ws = status?.workspace ?? null;
+  const ac = status?.aircraft ?? null;
+
+  return (
+    <div style={panelStyle} data-testid="drive-panel">
+      <div style={{ ...titleStyle, marginBottom: 4 }}>Google Drive</div>
+      <div style={{ fontSize: 11, color: "var(--text-tertiary)", marginBottom: 12 }}>
+        Keep a workspace in step between your computers through your own Google Drive. Sync is off until you turn it on for a workspace; your logs stay where they are, and Drive gets one copy of each.
+      </div>
+
+      {error && <div role="alert" style={{ fontSize: 12, color: "var(--severity-limit)", marginBottom: 8 }}>{error}</div>}
+      {note && <div role="status" style={{ fontSize: 11, color: "var(--text-secondary)", marginBottom: 8 }}>{note}</div>}
+
+      {!status && !error && <div style={NOTE}>Checking…</div>}
+
+      {auth && !auth.configured && (
+        <div style={{ fontSize: 12 }}>
+          Google Drive isn't set up on this computer: no Google sign-in client was found. {auth.error ?? ""}
+        </div>
+      )}
+
+      {auth && auth.configured && !auth.signed_in && (
+        <div>
+          <div style={{ fontSize: 12 }}>Not signed in to Google Drive on this computer.</div>
+          {signIn?.state === "waiting" ? (
+            <div style={NOTE}>
+              Finish signing in in your browser.{" "}
+              {signIn.url && <a href={signIn.url} target="_blank" rel="noreferrer">Open Google's sign-in page</a>}{" "}
+              <button type="button" style={BUTTON} onClick={() => { stopPolling(); setSignIn(null); }}>Cancel</button>
+            </div>
+          ) : (
+            <div style={ROW}>
+              <button type="button" style={PRIMARY} onClick={() => void startSignIn()}>Sign in with Google</button>
+            </div>
+          )}
+          {signIn?.state === "failed" && <div role="alert" style={{ ...NOTE, color: "var(--severity-limit)" }}>{signIn.error}</div>}
+          <div style={NOTE}>EIS asks only for the files it creates in your Drive; it can't see anything else there.</div>
+        </div>
+      )}
+
+      {auth && auth.signed_in && (
+        <div style={ROW}>
+          <span style={{ fontSize: 12 }}>
+            Signed in{auth.account ? <> as <strong>{auth.account}</strong></> : null}.
+            {auth.backend === "fixture" && " (a test folder standing in for Google Drive)"}
+          </span>
+          {auth.backend === "google" && (
+            <button type="button" style={BUTTON} disabled={busy} onClick={() => void run(() => client.drive("drive_sign_out"), "Signed out on this computer.")}>
+              Sign out
+            </button>
+          )}
+        </div>
+      )}
+
+      {auth?.signed_in && ws && (
+        <>
+          <div style={SUB}>THIS WORKSPACE</div>
+          <label style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 8 }}>
+            <input
+              type="checkbox"
+              checked={ws.linked}
+              disabled={busy}
+              onChange={(e) => void run(
+                () => client.drive(e.target.checked ? "drive_link_workspace" : "drive_unlink_workspace"),
+                e.target.checked ? "Sync is on for this workspace." : "Sync is off. The copy in Google Drive is still there.",
+              )}
+            />
+            Sync this workspace with Google Drive
+          </label>
+          {ws.linked ? (
+            <>
+              <div style={NOTE}>
+                Last synced {whenText(ws.last_push_at ?? ws.last_pull_at)}.
+                {ws.pending_changes.length > 0 && ` ${plural(ws.pending_changes.length, "change")} not in Drive yet.`}
+              </div>
+              {ws.last_error && <div style={{ ...NOTE, color: "var(--severity-limit)" }}>Last attempt failed: {ws.last_error.message}</div>}
+              <div style={ROW}>
+                <button type="button" style={BUTTON} disabled={busy} onClick={() => void run(() => client.drive("drive_sync_workspace"), "Synced.")}>
+                  Sync now
+                </button>
+              </div>
+            </>
+          ) : (
+            ws.unlinked && <div style={NOTE}>{UNLINKED_TEXT[ws.unlinked.reason]}</div>
+          )}
+          <Conflicts
+            items={[...ws.conflicts, ...(ac?.conflicts ?? []), ...(ac?.documents.conflicts ?? [])]}
+            busy={busy}
+            onReload={(path) => void run(() => client.drive("drive_sync_workspace", { take_drive: [path] }), "Reloaded from Google Drive.")}
+          />
+          {plan ? (
+            <div role="dialog" aria-label="Delete from Google Drive" style={{ marginTop: 10, fontSize: 12 }}>
+              {plan.in_drive ? (
+                <>
+                  <div>
+                    Move this workspace's copy in Google Drive to Drive's trash: {plural(plan.documents, "document")} and {plural(plan.logs_to_trash ?? 0, "log")} no other synced workspace uses
+                    {(plan.logs_kept_shared ?? 0) > 0 && ` (${plural(plan.logs_kept_shared ?? 0, "shared log")} stay)`}.
+                  </div>
+                  <div style={NOTE}>Other computers that sync this workspace stop syncing it and keep their own copy. Nothing on this computer is deleted. Drive keeps trashed files for 30 days.</div>
+                  <div style={ROW}>
+                    <button type="button" style={DANGER} disabled={busy} onClick={() => void run(async () => { await client.drive("drive_delete_workspace", { confirm: true }); setPlan(null); }, "Deleted from Google Drive. Sync is off here.")}>
+                      Delete from Google Drive
+                    </button>
+                    <button type="button" style={BUTTON} onClick={() => setPlan(null)}>Cancel</button>
+                  </div>
+                </>
+              ) : (
+                <div>This workspace has no copy in Google Drive. <button type="button" style={BUTTON} onClick={() => setPlan(null)}>OK</button></div>
+              )}
+            </div>
+          ) : (
+            <div style={ROW}>
+              <button type="button" style={BUTTON} disabled={busy} onClick={() => void run(async () => setPlan(await client.drive<DriveDeletePlan>("drive_delete_workspace")))}>
+                Delete from Google Drive…
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {auth?.signed_in && ac && docs && (
+        <>
+          <div style={SUB}>THIS AIRCRAFT</div>
+          <div style={NOTE}>The aircraft's details and notes travel with its synced workspaces.</div>
+          <label style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
+            <input
+              type="checkbox"
+              checked={docs.enabled}
+              disabled={busy}
+              onChange={(e) => void run(() => client.drive("drive_aircraft_documents", { enabled: e.target.checked }))}
+            />
+            Also sync this aircraft's documents
+          </label>
+          {!docs.enabled ? (
+            <div style={NOTE}>
+              From this computer: {plural(docs.preview.documents, "document")}, {formatBytes(docs.preview.bytes)}
+              {docs.preview.folders.length === 0 && " (no documents folders set — Settings → Aircraft)"}. Other computers fetch a document the first time it's opened. EIS never changes the folders you chose.
+            </div>
+          ) : (
+            <>
+              <div style={NOTE}>
+                {plural(docs.in_drive, "document")} in Google Drive, {docs.fetched} on this computer.
+                {docs.pending_changes.length > 0 && ` ${plural(docs.pending_changes.length, "change")} not in Drive yet.`}
+              </div>
+              {docsPlan ? (
+                <div role="dialog" aria-label="Delete documents from Google Drive" style={{ marginTop: 8, fontSize: 12 }}>
+                  <div>Move this aircraft's {plural(docsPlan.documents, "document")} in Google Drive to Drive's trash and turn document sync off on every computer.</div>
+                  <div style={NOTE}>Nothing on any computer is deleted; what other computers already fetched stays readable there.</div>
+                  <div style={ROW}>
+                    <button type="button" style={DANGER} disabled={busy} onClick={() => void run(async () => { await client.drive("drive_delete_aircraft_documents", { confirm: true }); setDocsPlan(null); }, "The documents were deleted from Google Drive.")}>
+                      Delete documents from Google Drive
+                    </button>
+                    <button type="button" style={BUTTON} onClick={() => setDocsPlan(null)}>Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <div style={ROW}>
+                  <button type="button" style={BUTTON} disabled={busy} onClick={() => void run(async () => setDocsPlan(await client.drive<DriveDeletePlan>("drive_delete_aircraft_documents")))}>
+                    Delete documents from Google Drive…
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </>
+      )}
+
+      {auth?.signed_in && (
+        <>
+          <div style={SUB}>WORKSPACES IN YOUR GOOGLE DRIVE</div>
+          <div style={NOTE}>Workspaces synced from your other computers. Ones not on this computer are added with their flights and analyses; a log is fetched only when you open its flight.</div>
+          <div style={ROW}>
+            <button type="button" style={BUTTON} disabled={busy} onClick={() => void run(async () => setFound((await client.drive<{ workspaces: DriveDiscovered[] }>("drive_discover_workspaces")).workspaces))}>
+              Find workspaces in Google Drive
+            </button>
+          </div>
+          {found && (
+            found.length === 0 ? (
+              <div style={NOTE}>No synced workspaces in this Google Drive yet.</div>
+            ) : (
+              <ul style={{ fontSize: 12, paddingLeft: 18, marginTop: 8 }}>
+                {found.map((w) => (
+                  <li key={w.workspace_id}>
+                    <strong>{w.name}</strong> — {plural(w.flight_count, "flight")} · {DISCOVERED_TEXT[w.status]}{w.reason ? ` (${w.reason})` : ""}
+                  </li>
+                ))}
+              </ul>
+            )
+          )}
+        </>
+      )}
+    </div>
+  );
+}

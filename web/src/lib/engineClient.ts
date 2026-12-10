@@ -214,6 +214,9 @@ export interface EngineClient {
   getScanProgress(): Promise<ScanProgress>;
   // Spec 02 v0.10 §5.8.1 / Spec 14 v0.12 §5.2 — the data location.
   // `target` is a folder path, or { default: true } for the default folder.
+  // Spec 17 — Google Drive sync: the drive_* operations, gated by
+  // features.drive_sync (the browser host answers UNSUPPORTED_IN_HOST).
+  drive<T>(op: DriveOp, params?: Record<string, unknown>): Promise<T>;
   getDataLocation(): Promise<DataLocation>;
   assessDataLocation(target: DataLocationTarget): Promise<DataLocationAssessment>;
   changeDataLocation(target: DataLocationTarget): Promise<DataLocationChange>;
@@ -337,6 +340,11 @@ export type DataLocationTarget = string | { default: true };
 function locationParams(target: DataLocationTarget) {
   return typeof target === "string" ? { path: target } : { default: true };
 }
+
+export type DriveOp =
+  | "drive_status" | "drive_link_workspace" | "drive_unlink_workspace" | "drive_sync_workspace"
+  | "drive_discover_workspaces" | "drive_delete_workspace" | "drive_aircraft_documents"
+  | "drive_delete_aircraft_documents" | "drive_sign_in" | "drive_sign_in_status" | "drive_sign_out";
 
 let nextRequestId = 1;
 
@@ -669,6 +677,10 @@ export class LocalServerClient implements EngineClient {
 
   getScanProgress() {
     return this.rpc<ScanProgress>("get_scan_progress", {});
+  }
+
+  drive<T>(op: DriveOp, params: Record<string, unknown> = {}) {
+    return this.rpc<T>(op, params);
   }
 
   getDataLocation() {
