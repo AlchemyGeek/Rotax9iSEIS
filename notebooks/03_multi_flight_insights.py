@@ -293,7 +293,7 @@ def main():
     print("  cruise_nmpg depends heavily on density altitude, so a single trend")
     print("  blended across all conditions can look misleading (a real engine")
     print("  trend and seasonal/altitude variation are easy to confuse). Trended")
-    print("  separately per DA band instead — see research paper §9.\n")
+    print("  separately per DA band instead — see research paper §6.2.\n")
     da_trends = trend_stratified(metrics, "cruise_nmpg", x="engine_hours", band_column="da_band")
     if da_trends:
         for band in ["low", "moderate", "high", "very_high"]:
@@ -305,7 +305,7 @@ def main():
     subsection("EGT spread — by OAT band")
     print("  Thermal metrics depend on outside air temperature, not just density")
     print("  altitude (ambient air is also the cooling medium) — see research")
-    print("  paper §9. Trended separately per OAT band:\n")
+    print("  paper §6.2. Trended separately per OAT band:\n")
     oat_trends = trend_stratified(metrics, "egt_spread_mean_f", x="engine_hours", band_column="oat_band")
     if oat_trends:
         for band in ["cold", "mild", "warm", "hot"]:

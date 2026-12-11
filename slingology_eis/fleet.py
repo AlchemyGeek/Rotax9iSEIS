@@ -40,7 +40,7 @@ from .climb import climb_thermal_profile, VS_BUCKETS
 MIN_FLIGHTS_FOR_CONFIDENCE = 10
 
 # Density altitude bands (ft) for stratifying performance-type comparisons
-# (MAP, power, efficiency). Per the research paper §9: DA is the correct
+# (MAP, power, efficiency). Per the research paper §6.2: DA is the correct
 # single normalising variable for parameters driven by air density, since
 # two flights at the same DA present the engine with the same amount of
 # oxygen for combustion regardless of how that DA was reached.
@@ -52,7 +52,7 @@ DA_BANDS = [
 ]
 
 # OAT bands (°C) for stratifying thermal-type comparisons (EGT, oil,
-# coolant). Per the research paper §9: DA alone is NOT sufficient for
+# coolant). Per the research paper §6.2: DA alone is NOT sufficient for
 # these, because ambient air is simultaneously the cooling medium — two
 # flights at equal DA (one hot-and-high, one cold-and-low) can have very
 # different cooling margins despite identical air density.
@@ -391,7 +391,7 @@ def baseline_stratified(
     Compute a separate baseline() per band (DA or OAT) instead of one
     blended number across all conditions.
 
-    Per the research paper §9: use band_column="da_band" for
+    Per the research paper §6.2: use band_column="da_band" for
     performance-type metrics (cruise_nmpg, etc.) and band_column=
     "oat_band" for thermal-type metrics (egt_spread_mean_f, oil/coolant
     temps, etc.) — DA alone doesn't capture cooling margin since ambient

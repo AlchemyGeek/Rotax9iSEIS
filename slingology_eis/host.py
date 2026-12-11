@@ -611,7 +611,7 @@ def op_get_engine_limits(params: dict, ctx: dict) -> Any:
         # Spec 14 v0.13 §5: the engine version in effect (its What's new
         # page, Spec 13, isn't generated yet).
         "engine_version": __version__,
-        # Spec 14 §5.1 Stratification panel — research-paper §9 constants
+        # Spec 14 §5.1 Stratification panel — research-paper §6.2 constants
         # (fleet.py DA_BANDS/OAT_BANDS), read-only; not engine-specific but
         # bundled here so Settings loads them in the same round trip.
         "band_edges": {
