@@ -56,15 +56,23 @@ export function AircraftSettings() {
   }
   useEffect(() => { void load(); }, []);
 
-  async function run(what: string, fn: () => Promise<AircraftView>) {
+  // The documents folders save as they change: Add and Remove each write the list.
+  async function saveDirs(next: string[], what: string, clearInput = false) {
+    const ok = await run(what, () => client.aircraftSet({ aircraft_id: view!.aircraft.id, aircraft: { documents_dirs: next } }));
+    if (ok && clearInput) setNewDir("");          // a refused path stays in the box to fix
+  }
+
+  async function run(what: string, fn: () => Promise<AircraftView>): Promise<boolean> {
     setError(null);
     setSaved(null);
     try {
       take(await fn());
       setAll(await client.listAircraft());
       setSaved(what);
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      return false;
     }
   }
 
@@ -129,16 +137,17 @@ export function AircraftSettings() {
         {dirs.map((d) => (
           <div key={d} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, marginBottom: 4 }}>
             <span className="mono">{d}</span>
-            {docsHere && <button type="button" style={{ ...BUTTON, fontSize: 11, padding: "2px 8px" }} onClick={() => setDirs(dirs.filter((x) => x !== d))}>Remove</button>}
+            {docsHere && <button type="button" style={{ ...BUTTON, fontSize: 11, padding: "2px 8px" }}
+              onClick={() => void saveDirs(dirs.filter((x) => x !== d), "Folder removed.")}>Remove</button>}
           </div>
         ))}
         {docsHere && (
           <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
             <input aria-label="Add a documents folder" placeholder="/Users/you/Aircraft/Manuals" value={newDir} onChange={(e) => setNewDir(e.target.value)}
               style={{ ...INPUT, width: 420 }} />
-            <button type="button" style={BUTTON} disabled={!newDir.trim()} onClick={() => { setDirs([...dirs, newDir.trim()]); setNewDir(""); }}>Add</button>
-            <button type="button" style={BUTTON} data-testid="documents-save" disabled={JSON.stringify(dirs) === JSON.stringify(ac.documents_dirs ?? [])}
-              onClick={() => void run("Documents folders saved.", () => client.aircraftSet({ aircraft_id: ac.id, aircraft: { documents_dirs: dirs } }))}>Save folders</button>
+            {/* Add and Remove save at once — no separate Save (owner, Dec 11 2026). */}
+            <button type="button" style={BUTTON} disabled={!newDir.trim()}
+              onClick={() => void saveDirs(dirs.includes(newDir.trim()) ? dirs : [...dirs, newDir.trim()], "Folder added.", true)}>Add</button>
           </div>
         )}
       </div>

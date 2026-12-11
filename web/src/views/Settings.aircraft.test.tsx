@@ -99,9 +99,12 @@ describe("Settings → Aircraft", () => {
     const docs = await screen.findByTestId("aircraft-documents");
     expect(docs.textContent).toContain("/manuals");
     fireEvent.change(within(docs).getByLabelText("Add a documents folder"), { target: { value: "/bulletins" } });
-    fireEvent.click(within(docs).getByText("Add"));
-    fireEvent.click(within(docs).getByTestId("documents-save"));
+    fireEvent.click(within(docs).getByText("Add"));                       // saves at once: no separate Save
     await waitFor(() => expect(state.calls.find((c) => c.op === "aircraft_set")?.params).toMatchObject({ aircraft: { documents_dirs: ["/manuals", "/bulletins"] } }));
+    expect(within(docs).queryByText("Save folders")).toBeNull();
+    state.calls = [];
+    fireEvent.click(within(await screen.findByTestId("aircraft-documents")).getAllByText("Remove")[0]);
+    await waitFor(() => expect(state.calls.find((c) => c.op === "aircraft_set")?.params).toMatchObject({ aircraft: { documents_dirs: ["/bulletins"] } }));
   });
 
   it("without features.documents the folders are read-only and say why", async () => {

@@ -28,7 +28,7 @@ If you already keep a maintenance log as a spreadsheet, you don't need to copy i
 
 ## 3. Documents folders
 
-On your computer, keep your copies of the Operators Manual, the service bulletins and the propeller and controller manuals in a folder (PDF, Markdown or text; subfolders are fine). Under **Documents folders**, type the folder's full path — e.g. `/Users/you/Aircraft/Manuals` — **Add**, then **Save folders**.
+On your computer, keep your copies of the Operators Manual, the service bulletins and the propeller and controller manuals in a folder (PDF, Markdown or text; subfolders are fine). Under **Documents folders**, type the folder's full path — e.g. `/Users/you/Aircraft/Manuals` — and **Add**. It is saved at once; **Remove** takes a folder off the list the same way.
 
 EIS reads them in place: nothing is copied into EIS, and nothing leaves your computer unless you turn on [document sync with Google Drive](drive-sync.md#6-the-aircrafts-manuals-and-records). Claude lists them, searches them for a phrase and reads the pages it needs, citing the page in the notebook. A changed file is re-read the next time it is used.
 
