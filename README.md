@@ -431,7 +431,7 @@ weather band; `06_phase_regression.py` is the snapshot tool above. The `notebook
 
 ## Research paper
 
-`docs/ROTAX 91XiS Engine Data Analytics.md` (Edition 0.4) records the analytical methodology,
+`docs/ROTAX 91XiS Engine Data Analytics.md` (Edition 0.5) records the analytical methodology,
 findings, open questions and design decisions behind the toolkit. It is also published on the
 documentation site: https://alchemygeek.github.io/Rotax9iSEIS/reference/research-paper/
 

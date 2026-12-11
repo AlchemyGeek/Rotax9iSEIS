@@ -1,7 +1,7 @@
 # SlingologyEIS — Backlog
 
 Last updated: December 11, 2026 (backlog review after 1.2.4)
-Toolkit version: 1.2.4 (engine 1.2.4) · Research paper: Edition 0.4 (draft for review)
+Toolkit version: 1.2.4 (engine 1.2.4) · Research paper: Edition 0.5 (draft for review)
 
 Open work, organised by the spec or area that owns it. Everything completed is in
 [CHANGELOG.md](CHANGELOG.md); this file no longer carries struck-through history.
