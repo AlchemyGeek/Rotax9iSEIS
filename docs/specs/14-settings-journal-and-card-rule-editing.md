@@ -114,7 +114,7 @@ Presented as what the engine is compared against, grouped by metric, with contro
 | Comparison | global `outlier_z_threshold` (default 2.0), per-metric overrides where set; `n_min` shown per trigger, read-only (it lives in `rules/active.json` and is edited on the topic card, §7.3); disabled topics listed and marked *disabled*, not hidden (v0.6) | `outlier_z_threshold` editable; "reset to shipped" |
 | Window | recent window — last 10 engine hours with ≥ 5 flights, capped at 15 (Spec 12) | editable within Spec 12's bounds |
 | Reference per metric | rolling or **pinned** at a date/engine-hour, with the pin's reason (Spec 12) | pin / unpin per metric; Spec 09 filters keep their own frozen reference, shown read-only here with a link to the filter in Journal |
-| Stratification | which metrics stratify by DA band, which by OAT band, and the band edges | read-only in v1 (bands are research-paper §9 constants) |
+| Stratification | which metrics stratify by DA band, which by OAT band, and the band edges | read-only in v1 (bands are research-paper §6.2 constants) |
 | Models | fitted models — takeoff MAP vs PA/OAT: R², n, residual SD, last refit | refit; link to the Trends residual panel (Spec 12 v0.3) |
 
 What is **not** here: baseline values as the page's main content (they are on cards and Trends); per-topic rule editing (§7.2); limit filter management and drift (Journal, §6).

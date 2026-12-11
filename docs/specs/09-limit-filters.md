@@ -315,7 +315,7 @@ The catalogue entry's `label` is `<label> (max continuous block)`, its `note` th
 
 ### 6.5 Stratification
 
-New optional per-limit field `stratify_by: "oat_band" | "da_band" | null`, used for the §5 metrics. Defaults follow the research paper §9 convention already used by `BASELINE_METRIC_DEFS`:
+New optional per-limit field `stratify_by: "oat_band" | "da_band" | null`, used for the §5 metrics. Defaults follow the research paper §6.2 convention already used by `BASELINE_METRIC_DEFS`:
 
 | Limits | Default |
 |---|---|

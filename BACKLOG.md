@@ -281,7 +281,7 @@ rework the characterization tests that run them live.
 ## Descoped, intentionally
 
 - **Fuel-flow calibration against pump receipts** — full-to-full refuelling already gives true
-  consumption (CHANGELOG 0.6.0, paper §6.2).
+  consumption (CHANGELOG 0.6.0, paper §7.7).
 - **Community data aggregation** — out of scope; sharing (U4) is between pilots, not a pool.
 - **Maintenance-interval tracking (100-hr / annual)** — those metrics are engine-health
   observables; interval bookkeeping isn't this tool's job.
