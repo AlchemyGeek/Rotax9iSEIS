@@ -242,13 +242,13 @@ No parameters.
 
 ## `documents_list`
 
-The aircraft's documents — the Operators Manual, service bulletins, manuals, notes — read in place from the folders the owner named (Settings → Aircraft → Documents folders; subfolders included): name, folder, kind, pages, first line. Records — a CSV or XLSX file, such as a maintenance log or an equipment list — are listed one entry per sheet: its columns (the first row, as found), row count and first 3 rows. With no folder set it says so.
+The aircraft's documents — the Operators Manual, service bulletins, manuals, notes — read in place from the folders the owner named (Settings → Aircraft → Documents folders; subfolders included): name, folder, kind, pages, first line. Records — a CSV or XLSX file, such as a maintenance log or an equipment list — are listed one entry per sheet: its columns (the first row, as found), row count and first 3 rows. With no folder set it says so. When the owner syncs the aircraft's documents through Google Drive, the ones from another computer are listed too, marked in_drive: true until first read.
 
 No parameters.
 
 ## `document_read`
 
-Pages of one document (at most 3 at a time), or the pages where a phrase occurs (find: case-insensitive, accents ignored, with snippets). Never a whole manual. Examples: {"name": "Bulletins/APL-SB-23.pdf", "find": "hunting"}, {"name": "om.md", "page": 5, "pages": 2}. A sheet: up to 50 rows a page below its columns (fewer on a wide sheet: a page stays under 12,000 characters), each row's cells as found, with the sheet rows it holds; name a workbook's sheet: {"name": "Records/mx.xlsx", "sheet": "Log", "page": 2}. No find on a sheet. EIS doesn't say which column is a date or what a row means — that is yours to read.
+Pages of one document (at most 3 at a time), or the pages where a phrase occurs (find: case-insensitive, accents ignored, with snippets). Never a whole manual. Examples: {"name": "Bulletins/APL-SB-23.pdf", "find": "hunting"}, {"name": "om.md", "page": 5, "pages": 2}. A sheet: up to 50 rows a page below its columns (fewer on a wide sheet: a page stays under 12,000 characters), each row's cells as found, with the sheet rows it holds; name a workbook's sheet: {"name": "Records/mx.xlsx", "sheet": "Log", "page": 2}. No find on a sheet. EIS doesn't say which column is a date or what a row means — that is yours to read. A document marked in_drive is fetched from the owner's Google Drive on first read (a moment longer), then kept on this computer.
 
 | Parameter | Type | |
 |---|---|---|

@@ -38,6 +38,10 @@ from typing import Any, Optional
 from .. import __version__
 from . import mcp_tools as T
 
+# Spec 17 §16.7: how often the tools look in Drive for another computer's
+# changes to the workspace they have open (the first call always does).
+PULL_EVERY_S = 300.0
+
 SUPPORTED_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 LATEST = SUPPORTED_VERSIONS[0]
 
@@ -67,10 +71,14 @@ class Server:
         self.aircraft_arg = aircraft_arg
         self.use_workspace: Optional[str] = None
         self.aircraft_error: Optional[str] = None
-        # Spec 17: the extension's Drive wiring (shared token, pull/push) is a
-        # later session; until then its context has no Drive folders or pushes.
+        # Spec 17 §16.7 (Session C): Drive as on the local server — the token
+        # the pages (or `slingology-eis drive-auth`) wrote, a pull when the
+        # tools open a synced workspace, a debounced push after a tool writes.
         self.ctx = ctx if ctx is not None else H.new_context(log_sources=DISK, host="server",
-                                                             workspace_arg=workspace_arg, drive=False)
+                                                             workspace_arg=workspace_arg)
+        if self.ctx.get("drive"):
+            self.ctx["drive_written_by"] = "extension"
+        self._pulled: dict[str, float] = {}
         self.lock = threading.Lock()
         self.pending_folders: list[str] = []
         self._linked: set[str] = set()
@@ -140,7 +148,24 @@ class Server:
         ws_id = self.ctx.get("active_workspace_id")
         if ws_id and self.pending_folders and ws_id not in self._linked:
             self._link_folders(ws_id)
+        if ws_id:
+            self._pull_if_due(ws_id)
         return ws_id
+
+    def _pull_if_due(self, ws_id: str) -> None:
+        """Spec 17 §8 for a process that lives as long as Claude Desktop: pull
+        when the tools first open a synced workspace, and again once
+        PULL_EVERY_S has passed, so another computer's changes arrive within
+        a conversation without a Drive round trip on every call. Never
+        required: offline, the tools read what is here."""
+        if not self.ctx.get("drive"):
+            return
+        now = time.monotonic()
+        last = self._pulled.get(ws_id)
+        if last is not None and now - last < PULL_EVERY_S:
+            return
+        self._pulled[ws_id] = now
+        self.H._drive_pull_quietly(self.ctx, self.ctx["workspace_dir"])
 
     def _link_folders(self, ws_id: str) -> None:
         """The extension's configured log folders (§7), linked to the workspace
@@ -350,5 +375,10 @@ def main(*, workspace_arg: Optional[str] = None, aircraft_arg: Optional[str] = N
         threading.Thread(target=_serve_pages, args=(workspace_arg, port), daemon=True, name="eis-http").start()
     server = Server(workspace_arg=workspace_arg, aircraft_arg=aircraft_arg)
     server.pending_folders = [d for d in (log_folders or []) if d and d.strip()]
-    serve_stdio(server, sys.stdin, proto)
+    try:
+        serve_stdio(server, sys.stdin, proto)
+    finally:
+        # Spec 17 §8: Claude Desktop closing the connection is closing the
+        # app — a tool's write still waiting for its debounced push goes now.
+        server.H.drive_on_close(server.ctx)
     return 0

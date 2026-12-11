@@ -915,7 +915,8 @@ TOOLS: list[Tool] = [
          "the folders the owner named (Settings → Aircraft → Documents folders; subfolders included): name, folder, "
          "kind, pages, first line. Records — a CSV or XLSX file, such as a maintenance log or an equipment list — are "
          "listed one entry per sheet: its columns (the first row, as found), row count and first 3 rows. With no "
-         "folder set it says so.",
+         "folder set it says so. When the owner syncs the aircraft's documents through Google Drive, the ones from "
+         "another computer are listed too, marked in_drive: true until first read.",
          {}, run_documents_list, ops=("documents_list",)),
     Tool("document_read", "Read a document",
          "Pages of one document (at most 3 at a time), or the pages where a phrase occurs (find: case-insensitive, "
@@ -924,7 +925,8 @@ TOOLS: list[Tool] = [
          "columns (fewer on a wide sheet: a page stays under 12,000 characters), each row's cells as found, with the "
          "sheet rows it holds; name a workbook's sheet: "
          "{\"name\": \"Records/mx.xlsx\", \"sheet\": \"Log\", \"page\": 2}. No find on a sheet. EIS doesn't say which "
-         "column is a date or what a row means — that is yours to read.",
+         "column is a date or what a row means — that is yours to read. A document marked in_drive is fetched from "
+         "the owner's Google Drive on first read (a moment longer), then kept on this computer.",
          {"name": _S, "page": {"type": "integer", "minimum": 1}, "pages": {"type": "integer", "minimum": 1, "maximum": 3},
           "find": _S, "sheet": _S}, run_document_read, required=("name",), ops=("document_read",)),
     Tool("events_list", "Events across flights",

@@ -3934,7 +3934,8 @@ def new_context(*, log_sources, host: str = "server", logs_dir: Optional[Path] =
                  "emit_progress": emit_progress, "deliver_file": deliver_file or _no_delivery}
     if drive and host == "server" and sys.platform not in ("emscripten", "wasi"):
         # Spec 17: a workspace's Drive folder is one more kind of log folder.
-        # (`drive=False`: the MCP server, until its Drive wiring — a later session.)
+        # The local server, the CLI and the extension's MCP server alike
+        # (Spec 17 §16.7); `drive=False` is for a context that must never sync.
         ref = {"ctx": ctx}
         ctx["drive"] = True
         ctx["drive_ref"] = ref
