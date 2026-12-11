@@ -118,6 +118,8 @@
 
 **Reference row** — In Compare, the row you pin. Every other row then shows its difference from it (Δ period, Δ swing, Δ correlation), and the chart marks it. Saved with the study.
 
+**Synced workspace** — A workspace you turned Google Drive sync on for: a copy is kept in your own Google Drive and every computer you use it on stays up to date. Off for every workspace until you turn it on. See [Use a workspace on more than one computer](../walkthroughs/drive-sync.md).
+
 **Slice rule** — Conditions on channels, a minimum duration, a merge gap and an optional phase, which together cut slices from every flight.
 
 **Slice set** — All the slices a rule produces over a selection of flights. What every question is asked of.

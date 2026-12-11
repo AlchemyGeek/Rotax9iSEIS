@@ -6,7 +6,7 @@
 
 Open **[SlingologyEIS](https://alchemygeek.github.io/Rotax9iSEIS/app/)** in your browser. The first time, the page sets up the analysis engine — about 30 MB, downloaded once and kept by your browser — and shows its progress. Later visits take a few seconds, and work without a network: the app starts from the copy your browser kept. When a new version is published, the next visit with a network picks it up and says *Updated to version …* once.
 
-Everything the app does from here on happens inside your browser, on your computer. Your logs are read from your own folders and never uploaded; the results are kept by your browser, on this device. There is no account and no server holding your data.
+Everything the app does from here on happens inside your browser, on your computer. Your logs are read from your own folders and never uploaded (unless you turn on [Google Drive sync](drive-sync.md), which copies them to your own Drive); the results are kept by your browser, on this device. There is no account and no server holding your data.
 
 !!! note "Prefer to run it yourself?"
     The same app can run as a small program on your own computer instead, with the workspace kept in an ordinary folder. See [Running the app on your own computer](#running-the-app-on-your-own-computer) at the end of this page. Everything else in this guide is the same either way.
@@ -68,7 +68,7 @@ Your reference needs about ten flights before it can say what is *usual* for you
 
 ## 7. Keep a copy
 
-Your workspace lives in your browser's storage for this site. That survives closing the tab, restarting the browser and app updates — but it is gone if you clear the site's data, and a browser short of disk space — or Safari, after a long time without a visit — may clear it on its own. *Settings → App → Storage* shows how much space the app uses and whether the browser has agreed to keep it. **Export workspace…** on the same page writes a single file that restores everything; make one once your first analysis is done, and again after you have made decisions you would not want to redo. The [export and import](export-import.md) walkthrough has the details.
+Your workspace lives in your browser's storage for this site. That survives closing the tab, restarting the browser and app updates — but it is gone if you clear the site's data, and a browser short of disk space — or Safari, after a long time without a visit — may clear it on its own. *Settings → App → Storage* shows how much space the app uses and whether the browser has agreed to keep it. **Export workspace…** on the same page writes a single file that restores everything; make one once your first analysis is done, and again after you have made decisions you would not want to redo. The [export and import](export-import.md) walkthrough has the details. A workspace you [sync with Google Drive](drive-sync.md) also has a copy in your own Drive, and **Find workspaces in Google Drive** brings it back.
 
 **Next:** [Reading your first flight](first-flight.md). To understand what just happened, [Logs, flights and workspaces](../concepts/logs-flights-workspaces.md).
 

@@ -75,8 +75,9 @@ The workspace name is yours. The one you were last using reopens when you start 
 | Your logs | Wherever you keep them. Never copied or modified. (Logs that arrived inside an imported workspace are the one exception: the app keeps its own copy of those, with that workspace.) |
 | Workspaces and their results | In your browser's private storage for the site — on this device, in this browser. *Settings → App → Storage* shows the space used and whether the browser has agreed to keep it; **Delete all data** there empties it. It survives restarts and app updates, but not clearing the site's data, so keep a [workspace export](sharing-a-workspace.md) as your backup. Derived from your logs; safe to delete and rebuild. |
 | …when you run the app on your own computer | A data folder (`~/SlingologyEIS` by default, shown and changeable under *Settings → App → Data location*). Back it up like any other folder. |
+| …when you turn on Google Drive sync | A copy in a `SlingologyEIS` folder in your own Google Drive, besides the copy on each computer: the workspace, its analyses and decisions, and each log once. Only for the workspaces you turn it on for. |
 
-A workspace belongs to the browser it was made in. To use it in another browser or on another computer, export it there and import it here — the export carries every decision you made, and the logs if you ask.
+A workspace belongs to the browser or computer it was made in. To keep it up to date on your other computers, [sync it with your own Google Drive](../walkthroughs/drive-sync.md). To give it to someone else, export it and they import it — the export carries every decision you made, and the logs if you ask.
 
 ---
 

@@ -1,6 +1,6 @@
 # SlingologyEIS — Rotax iS Engine Analytics
 
-**Version 1.2.2** (engine 1.2.0) — check yours with `slingology-eis --version`.
+**Version 1.2.4** (engine 1.2.4) — check yours with `slingology-eis --version`.
 
 Free, open-source engine health analytics for Rotax iS FADEC-controlled aircraft engines
 (912iS, 915iS, 916iS), built for how these engines actually work rather than retrofitted
@@ -11,7 +11,8 @@ behaves. The rules come from Rotax; the expectations come from your own flight h
 what to accept.
 
 It runs in three ways over the same engine, and every way your logs stay in your own folders —
-read where they are, never copied or uploaded:
+read where they are, never copied or uploaded unless you turn on Google Drive sync, which copies
+them to your own Drive:
 
 - **In your browser**, from https://alchemygeek.github.io/Rotax9iSEIS/app/ — nothing to install. The analysis runs inside the
   browser (Python under Pyodide, in a Web Worker) and your workspace lives in the browser's own
@@ -24,7 +25,12 @@ read where they are, never copied or uploaded:
   investigation as a notebook; the EIS pages run at `127.0.0.1:8420` while Desktop is open. See
   *Investigations* below.
 
-**Status:** 1.2.2 lets Claude read your **maintenance records** in an investigation: a maintenance
+**Status:** 1.2.4 adds **Google Drive sync**: turn it on for a workspace and it stays up to date
+on every computer and browser you use — the app in the browser, the local server and the Claude
+Desktop extension — through a `SlingologyEIS` folder in your own Google Drive. Off until you turn
+it on for each workspace; EIS sees only the files it creates there. It also labels the taxi-in
+after landing as taxi rather than descent or landing roll, and names the take-off power time limit
+as the 912iS manual does; existing flights are offered re-analysis once. 1.2.2 let Claude read your **maintenance records** in an investigation: a maintenance
 log or equipment list kept as a CSV or Excel file in your documents folders is read in place,
 sheet by sheet, and cited by row, so a pattern can be set beside the work done on the aircraft.
 No re-analysis. 1.2.1 added the **Events** page — every occurrence of each Operators Manual limit
@@ -217,6 +223,19 @@ pseudonym and blanks the position, nav and radio columns; the dialog shows where
 still name the aircraft. The recipient uses *Import workspace…* (or the workspace switcher) on the
 file as is and gets a new workspace with your flights and decisions.
 
+## Your workspace on more than one computer
+
+Settings → App → *Google Drive*: *Sign in with Google*, then *Sync this workspace with Google
+Drive*. On your other computer, sign in with the same account and *Find workspaces in Google
+Drive*: the workspace arrives with its flights, analyses and decisions, and each log is fetched
+the first time its flight is opened. Changes go both ways automatically (*Sync now* when you
+leave one computer for another); an edit made on two computers at once is kept both ways and
+never overwritten. With the app running on your computer, the aircraft's documents can sync too.
+The browser's sign-in lasts about an hour; on your own computer one sign-in is shared by the
+local server and the Claude Desktop extension. Sync is for one pilot's own computers — to give a
+workspace to someone else, export it. See *Use a workspace on more than one computer* on the
+documentation site; the design is Spec 17 (`docs/specs/17-drive-synced-workspaces.md`).
+
 ## Where things are stored
 
 | What | Where | Yours? |
@@ -225,6 +244,7 @@ file as is and gets a new workspace with your flights and decisions.
 | Workspaces (derived results), browser mode | The browser's origin private file system for the site, same layout as below; Settings → App → *Storage* | Derived; export before clearing site data |
 | Workspaces (derived results), server mode | The *data location*: `~/SlingologyEIS/` by default (`data/` in a git checkout), holding `registry.json`, app settings and `workspaces/<id>/`. Change it from Settings → App or `slingology-eis data-location set PATH`; the choice is kept in a per-user `location.json`, and `SLINGOLOGY_EIS_HOME` overrides it | Derived; safe to delete and rebuild |
 | Aircraft record and notes | `aircraft/<id>/` in the data location (`aircraft.json`, `notes.md`); documents folders are paths to your own folders, read in place, with an index cache under `cache/documents/` | Yours; the cache is derived |
+| Synced workspaces (opt-in) | `SlingologyEIS/` in your own Google Drive: `workspaces/<id>/` (documents and analyses), `logs/<fingerprint>.csv` (each log once), `aircraft/<id>/` (record, notes and, if turned on, documents). The sign-in token is `google_drive_token.json` in the per-user configuration folder, never in the data location; logs fetched from Drive are kept under `cache/drive_logs/` | Yours; a mirror of what is on your computers |
 | Investigation notebooks | `workspaces/<id>/studies/<id>/notebook.ipynb` + `files/` — standard Jupyter notebooks | Yours; carried by export |
 | Default engine for the CLI | `config.json` (`"engine"`) | Edit freely |
 | Insight trigger rules (shipped defaults) | `insight_rules.json`; each workspace keeps its own edited copy | Edit in the app, on the topic card |
@@ -284,6 +304,8 @@ a not-yet-implemented command.
 | `data-location [set PATH]` | Show where workspaces are kept and how that was decided, or move them. |
 | `export-workspace [--include-logs] [--anonymise] [--out DIR]` | Export a workspace to share: its settings and decisions, optionally with its logs in one zip. |
 | `import-workspace PATH [--name N] [--logs FOLDER] [--yes]` | Import an export as a new workspace, match its flights to the logs, and analyse after confirming. |
+| `drive-auth [--no-browser] [--forget]` | Sign this computer in to Google Drive for sync (or out, with `--forget`). |
+| `drive {status\|link\|unlink\|sync\|discover\|delete} [--take-drive PATH] [--yes]` | Google Drive sync for a workspace: turn it on or off, sync now, find workspaces synced from your other computers, or move a workspace's Drive copy to Drive's trash (shows what first; `--yes` to do it). |
 
 ```bash
 slingology-eis engines

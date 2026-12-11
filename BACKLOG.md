@@ -1,7 +1,7 @@
 # SlingologyEIS — Backlog
 
-Last updated: November 30, 2026 (1.2.2: maintenance records as documents, Spec 16 D20)
-Toolkit version: 1.2.2 (engine 1.2.0) · Research paper: Edition 0.4 (draft for review)
+Last updated: December 10, 2026 (1.2.4: Google Drive sync, Spec 17)
+Toolkit version: 1.2.4 (engine 1.2.4) · Research paper: Edition 0.4 (draft for review)
 
 Open work, organised by the spec or area that owns it. Everything completed is in
 [CHANGELOG.md](CHANGELOG.md); this file no longer carries struck-through history.
@@ -26,11 +26,14 @@ assessed).
 A one-command option (Docker, Synology) for users who want the server mode without a Python
 setup. The browser mode's static site already runs on any static host.
 
-### P3. A browser-mode workspace on more than one device
-**Type:** design
-A browser-mode workspace lives in one browser on one device. Moving it is *Export all* →
-*Import*; there is no sync. Decide whether that stays the answer (it keeps the no-service
-promise) or whether an optional user-owned sync (a folder the user controls) is worth designing.
+### P3. Google Drive sync — after 1.2.4
+**Type:** release/design · **Owner:** Spec 17 (§13, §16)
+Sync shipped in 1.2.4 (Spec 17), replacing the old question of how a browser workspace reaches a
+second device. Open: move the Google consent screen from *Testing* to *Production* (verification
+with the published privacy policy) — until then only listed test accounts can sign in and their
+sign-in lapses every 7 days; Q4 (a referenced log whose folder became unreachable); whether the
+log pool should ever drop logs; cache eviction if a fleet workspace makes kept logs large; the
+bench sees a Drive document only once a tool has fetched it.
 
 ### P4. Time-based engine instead of rows-as-seconds
 **Type:** code · **Owner:** Spec 01 §6.5 (decision 1)
@@ -259,15 +262,6 @@ the panel ever shows a crossing. Decide when Trends next changes.
 ---
 
 ## 7. Phase detection and signal quality
-
-### S1. In-flight labels persisting through taxi-in and the engine cut
-**Type:** code · **Owner:** CLAUDE.md regression rule
-After landing, `DESCENT`/`APPROACH` can run through the taxi-in (taxi power is above the
-on-ground test's 2,000 rpm) and `LANDING_ROLL` only leaves on IAS < 5 kt, which some logs never
-show at rest, so an in-flight label can outlast the engine cut. The ENGINE ECU classifier works
-around it (engine-state rule); exceedance phase windows and airborne-time metrics inherit it.
-Likely fix: an on-ground test independent of rpm (ground speed) and a `SHUTDOWN` transition from
-any phase when rpm stops. Snapshot before and after.
 
 ### S2. Touch-and-go detection
 **Type:** code

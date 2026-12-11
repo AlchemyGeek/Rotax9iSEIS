@@ -43,6 +43,8 @@ These are the limits the app checks every flight against, taken from each engine
 | EGT split (low fuel flow) | ≤ 932°F below 3 L/h | ≤ 932°F below 3 L/h | — |
 | Time at takeoff power | ≤ 300 s above 5,500 rpm or 100 % power; close call within 60 s | ≤ 300 s above 5,500 rpm or 100 % power; close call within 60 s | ≤ 300 s above 5,500 rpm or 100 % power; close call within 60 s |
 
+The time-at-takeoff-power limit is named **Overboost** on the 915iS and 916iS, and **Take-off power time limit** on the 912iS, which has no turbocharger. The figures are the same.
+
 ## When each limit is checked
 
 Phase suppression and minimum durations for the 916iS profile. Other engines use the same rules unless noted in the app.

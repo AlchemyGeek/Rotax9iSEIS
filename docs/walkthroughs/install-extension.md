@@ -33,7 +33,7 @@ Claude Desktop shows the extension's settings during the install, and later unde
 
 | Setting | Leave empty to… | Set it when… |
 |---|---|---|
-| **EIS data folder** | use the folder the EIS pages use (Settings → App → Data location) | you keep EIS's data somewhere specific, e.g. on another disk |
+| **EIS data folder** | use the folder the EIS pages use (Settings → App → Data location) | you keep EIS's data somewhere specific, e.g. on another disk. It is a starting point: changing the folder later in Settings → App works too, and whichever you changed last is used. Nothing is moved when the extension picks it up. |
 | **Aircraft** | use your only aircraft, or the one you opened last | you have more than one aircraft in EIS |
 | **Log folders** | link folders later, from the EIS pages | you want your log folders linked to the aircraft's workspace from the start |
 

@@ -61,7 +61,7 @@ The scan never puts anything on a flight's cards, and a single odd flight is not
 - **No verdicts.** A notebook says what the data did, how big, how often, compared with what; it never says *fault* or *abnormal* without the reference beside it. The judgement is yours, with the Operators Manual and the people who built the parts.
 - **Traceable.** Every claim in a notebook comes from a measurement, a code cell's output, or a cited document — or it is labelled a hypothesis. The code is there to read.
 - **Your marks are yours.** A mark holds a flight, a window, the channels shown and your sentence. EIS adds nothing to it; Claude reads it as what you saw, not as a finding.
-- **Private.** Logs never leave your computer. What travels is what Claude asked the instrument for, inside your own conversation.
+- **Private.** Logs never leave your computer, except to your own Google Drive if you turn on [sync](../walkthroughs/drive-sync.md). What travels is what Claude asked the instrument for, inside your own conversation.
 - **Fenced on a Mac — and only there.** On a Mac, macOS itself fences in the code Claude runs on your computer: it can't reach the internet, start other programs, or change any file outside its own study folder. That fence exists only on a Mac, and the macOS tool it uses is one Apple has deprecated, though it still works today; on Windows and Linux only EIS's own, weaker check applies. On every computer the code can *read* any file you can, and what it reads can end up in your conversation with Claude.
 
 ## What to do with this

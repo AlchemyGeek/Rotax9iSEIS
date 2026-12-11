@@ -32,7 +32,9 @@ If you do turn it on:
   Drive files, never your email, calendar, contacts, or anything else in your Google Account.
 - **What we store there.** Only your own workspace manifests and artifacts (baselines, models,
   insight rules, your journal, your studies), plus copies of the flight logs those workspaces
-  reference, deduplicated in a folder in your own Drive. This is a mirror of data that already
+  reference, deduplicated in a folder in your own Drive; the details and notes of the aircraft
+  those workspaces belong to; and, only if you also turn on document sync for an aircraft, copies
+  of the manuals and records in that aircraft's documents folders. This is a mirror of data that already
   exists on your computer — it exists in Drive only so your other devices can read it.
 - **Who can see it.** Only you. SlingologyEIS does not have a server account of its own with
   access to your Drive; every read and write happens directly between the app running on your

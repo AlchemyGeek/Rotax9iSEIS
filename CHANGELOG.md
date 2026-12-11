@@ -15,6 +15,93 @@ flights whose stored result predates the running engine. Web-only changes don't 
 
 ---
 
+## 1.2.4 — unreleased
+
+**Google Drive sync: a workspace on every computer you use** (Spec 17 v0.1–v0.9; Spec 14 v0.24–v0.26,
+Spec 02 v0.26–v0.28, Spec 04 v1.3, Spec 16 v1.19–v1.23), and two fixes to the analysis.
+
+**Existing workspaces:** the engine version moves from 1.2.0 to **1.2.4** (1.2.3: phases; 1.2.4:
+the take-off power time limit's name), so the next Sync offers to re-analyse every stored flight.
+Say yes once. No exceedance changes on the 127 test logs.
+
+### Google Drive sync (Spec 17)
+
+- **Opt-in, per workspace.** Settings → App gains a **Google Drive** panel: *Sign in with Google*,
+  then *Sync this workspace with Google Drive*. Never on by itself — not for a new workspace, an
+  imported one or one received with *Move my workspace*. Drive is a mirror of what is on each
+  computer, never a second master; the app never needs Drive to open or use a workspace, and
+  offline changes go at the next sync.
+- **Scope `drive.file`**, one OAuth client project for every runtime: EIS sees only the files it
+  creates, in one default `SlingologyEIS/` folder that every computer and browser goes straight to
+  after sign-in — no folder picker (§6, live-checked from the browser's client, §16.8).
+- **Sign-in.** On the local server and in the Claude Desktop extension, one sign-in per computer,
+  shared through `google_drive_token.json` in the per-user configuration folder (refreshed under a
+  lock, written atomically, mode 0600). In the browser, Google's own sign-in window; the sign-in
+  lasts about an hour and the panel offers *Sign in again*, changes waiting meanwhile.
+- **What travels:** the workspace's carried documents (settings without the window's last view,
+  filters, Journal, annotations, notebooks) as conflict-checked artifacts; the analyses as derived
+  documents (last writer wins), so another computer shows the workspace without reading a log; each
+  log once, in a pool keyed by content fingerprint. The workspace's local folders, sources and
+  caches stay on each computer.
+- **When:** a pull when a synced workspace opens or is switched to (and at server start, in the
+  background); a push 5 s after the last write, when switching away and when the server stops;
+  *Sync now*. The extension pulls when its tools open a workspace and every 5 minutes after, and
+  pushes after a tool writes. The panel shows what a sync is doing while it runs and what it did
+  (*Synced at 14:05: sent 3 changes, received 1 change*).
+- **Another computer:** *Find workspaces in Google Drive* adds each synced workspace with its
+  flights, analyses and decisions and no log; a flight's log is fetched when the flight is opened,
+  checked against its fingerprint and kept (no eviction). Flights added or removed on one computer
+  follow on the others.
+- **Conflicts:** the same document changed on two computers is never overwritten either way: the
+  write is refused, both copies are kept, and the panel names it with *Reload from Google Drive*.
+  No merge.
+- **The aircraft** (§15): its details and notes travel with any of its synced workspaces. Its
+  documents (manuals, records) sync under their own switch, off by default, with a preview of what
+  would upload; fetched on another computer the first time a tool reads one; the pilot's own
+  documents folders are never written. No size cap (Q5). Server and extension only.
+- **Turning it off** leaves the Drive copy; *Delete from Google Drive…* shows what would go, then
+  moves the workspace's copy and its unshared logs to Drive's trash (Q2). Removing EIS's access in
+  the Google account turns sync off for every workspace on that computer, nothing deleted (Q3). A
+  Drive copy deleted elsewhere turns sync off here without touching local data.
+- **CLI:** `slingology-eis drive-auth [--no-browser] [--forget]` and
+  `slingology-eis drive {status|link|unlink|sync|discover|delete}`.
+- **Dependencies:** `certifi` (Google's TLS on a Python with no CA certificates of its own, such as
+  the python.org macOS build).
+- **Privacy policy** published on the documentation site, as Google requires for its sign-in.
+
+### Analysis
+
+- **Taxi-in after landing is TAXI** (engine 1.2.3; BACKLOG S1). An airborne phase or the landing
+  roll now ends on indicated airspeed and GPS ground speed rather than rpm; the landing roll ends
+  after 5 s below 20 kt, and an engine stop from an airborne state goes straight to shutdown.
+  Without a ground-speed channel the rpm test still applies. Over 127 logs, 57 change (about
+  16,800 rows, mostly landing roll → taxi); no exceedance changes; ground rows labelled descent or
+  approach: 8 flights → 0; two multi-leg logs now have their second legs. Research acceptance
+  (Spec 06 v1.2): 59 flights and 96 full-power slices; period and swing unchanged.
+- **The take-off power time limit is named by the engine profile** (engine 1.2.4; Spec 09 v0.27).
+  The 912iS says *Take-off power time limit* with no boost wording; the 915iS and 916iS keep
+  *Overboost*. Everywhere the name appears — the limits table, events, the filter charts, Trends.
+  The OM figures and the limit's id are unchanged; stored filters and Journal entries need no
+  migration.
+
+### Investigations
+
+- **The extension's data folder is a starting value, not a lock** (Spec 02 v0.28, Spec 16 v1.22).
+  With Claude Desktop's *EIS data folder* set, Settings → App offered no way to change the folder.
+  Now the extension adopts its setting only when it is new or changed since the last start; a
+  change made in the pages afterwards stands. Nothing is moved by adopting. Takes effect with the
+  next extension build.
+
+### Documentation
+
+New walkthrough *Use a workspace on more than one computer*; the first-workspace walkthrough, the
+home page, *Logs, flights and workspaces*, export and import, documents, the settings reference,
+the glossary and the privacy policy mention sync. *Install the extension* describes the data
+folder setting as a starting point; the OM limits page names the take-off power time limit per
+engine; *Phases of flight* describes ground speed and the taxi-in.
+
+---
+
 ## 1.2.2 — November 30, 2026
 
 **Maintenance and equipment records are documents too** (Spec 16 v1.15–v1.17, D20). Claude can now
