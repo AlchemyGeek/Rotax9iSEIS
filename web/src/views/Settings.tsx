@@ -7,7 +7,7 @@ import { DrivePanel } from "../components/DrivePanel";
 import { StoragePanel } from "../components/StoragePanel";
 import { AircraftSettings } from "../components/settings/AircraftSettings";
 import { ResearchSettings } from "../components/settings/ResearchSettings";
-import { useCapabilities } from "../lib/capabilities";
+import { RUNTIME_TEXT, runtimeOf, useCapabilities } from "../lib/capabilities";
 import { MoveWorkspaceBanner } from "../components/MoveWorkspace";
 import { ImportWorkspaceDialog } from "../components/ImportWorkspaceDialog";
 import { UnpinConfirmDialog } from "../components/PinDialogs";
@@ -536,10 +536,10 @@ export function Settings() {
                 </div>
               )}
               {caps && (
-                // Spec 04 §9.8: the About line names the host.
+                // Spec 04 §9.8 / Spec 14 v0.27: the About line names the app running.
                 <div style={ROW_STYLE} data-testid="engine-host">
                   <span style={{ color: "var(--text-secondary)" }}>Runs</span>
-                  <span style={{ color: "var(--text-primary)" }}>{caps.host === "browser" ? "in this browser" : "on the local server"}</span>
+                  <span style={{ color: "var(--text-primary)", textAlign: "right" }}>{RUNTIME_TEXT[runtimeOf(caps)]}</span>
                 </div>
               )}
               {engineLimits.engine_version && (
@@ -967,6 +967,12 @@ export function Settings() {
                 {/* Spec 15 §10: About — the build running, and where to report on it. */}
                 <div data-testid="app-about" style={{ borderTop: "1px solid var(--border-subtle)", marginTop: 14, paddingTop: 12 }}>
                   <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: 0.4, textTransform: "uppercase", color: "var(--text-tertiary)", marginBottom: 8 }}>About</div>
+                  {caps && (
+                    <div style={ROW_STYLE} data-testid="app-runtime">
+                      <span style={{ color: "var(--text-secondary)" }}>Runs</span>
+                      <span style={{ color: "var(--text-primary)", textAlign: "right" }}>{RUNTIME_TEXT[runtimeOf(caps)]}</span>
+                    </div>
+                  )}
                   <div style={ROW_STYLE} data-testid="app-build">
                     <span style={{ color: "var(--text-secondary)" }}>This build</span>
                     <span className="mono" style={{ color: "var(--text-primary)" }}

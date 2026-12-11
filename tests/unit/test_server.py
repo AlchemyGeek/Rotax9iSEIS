@@ -2259,6 +2259,8 @@ def test_get_capabilities(server):
     caps = d["result"]
     from slingology_eis import __version__
     assert caps["host"] == "server" and caps["engine_version"] == __version__ and caps["host_version"] == __version__
+    # Spec 14 v0.27: `slingology-eis serve` says it is the local server.
+    assert caps["runtime"] == "local_server"
     assert caps["features"] == {"data_location": True, "add_folder_by_path": True, "choose_folder": False,
                                 "persistent_storage_status": False, "download_url": True, "folder_watching": False,
                                 "research": True, "investigations": True, "documents": True,
@@ -2267,7 +2269,7 @@ def test_get_capabilities(server):
                                 # Spec 16 S6: a server host under Pyodide has no worker processes.
                                 "bench": not isinstance(server, NodeHost),
                                 # Spec 17: Drive sync needs the server's own network access.
-                                "drive_sync": not isinstance(server, NodeHost)}
+                                "drive_sync": not isinstance(server, NodeHost), "drive_browser_sign_in": False}
 
 
 def test_dispatcher_errors_have_distinct_codes(registry_server):
@@ -2346,3 +2348,16 @@ def test_the_server_answers_runtime_json_for_itself(tmp_path):
         httpd.shutdown()
         httpd.server_close()
         thread.join(timeout=5)
+
+
+def test_the_capabilities_say_which_app_is_running(tmp_path, isolated_packaged_home):
+    """Spec 14 v0.27: the page, a local server, or the server Claude Desktop's
+    extension started — the app shows which."""
+    from slingology_eis import host
+    from slingology_eis.log_sources import DISK
+    httpd = build_server(logs_dir=None, workspace_dir=str(tmp_path), port=0, quiet=True, launched_by="claude_desktop")
+    try:
+        assert host.op_get_capabilities({}, httpd.slingology_ctx)["runtime"] == "claude_desktop"
+    finally:
+        httpd.server_close()
+    assert host.op_get_capabilities({}, host.new_context(log_sources=DISK, host="browser"))["runtime"] == "browser"

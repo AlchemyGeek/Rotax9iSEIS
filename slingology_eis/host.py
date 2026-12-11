@@ -3352,9 +3352,53 @@ class _DrivePusher:
         _drive_push_quietly(self.ref["ctx"], ws_dir)
 
 
+class _PagePusher:
+    """_DrivePusher for a host without threads (the browser's worker): a
+    write marks the workspace due; the page calls `drive_push_pending`
+    every few seconds, which pushes what has waited the debounce delay."""
+
+    def __init__(self, ref: dict):
+        self.ref = ref
+        self.due: dict[str, float] = {}
+
+    def touch(self, ws_dir: Path) -> None:
+        self.due[str(ws_dir)] = time.monotonic()
+
+    def flush(self, ws_dir: Optional[Path] = None) -> None:
+        keys = [str(ws_dir)] if ws_dir is not None else list(self.due)
+        for k in keys:
+            if self.due.pop(k, None) is not None:
+                _drive_push_quietly(self.ref["ctx"], Path(k))
+
+    def cancel(self, ws_dir: Optional[Path] = None) -> None:
+        if ws_dir is None:
+            self.due.clear()
+        else:
+            self.due.pop(str(ws_dir), None)
+
+    def run_due(self) -> dict:
+        delay = float(self.ref["ctx"].get("drive_push_delay_s", 5.0))
+        now = time.monotonic()
+        ready = [k for k, t in self.due.items() if now - t >= delay]
+        for k in ready:
+            self.due.pop(k, None)
+            _drive_push_quietly(self.ref["ctx"], Path(k))
+        return {"pushed": len(ready), "pending": len(self.due)}
+
+
+def _drive_waiting_for_sign_in() -> bool:
+    """The browser before (or after) its hour-long token: not a failure to
+    record, just nothing to do until the page signs in again."""
+    from .drive import connect as _dc
+    if _dc.backend_kind() != "browser":
+        return False
+    from .drive import browser as _br
+    return _br.current_token() is None
+
+
 def _drive_push_quietly(ctx: dict, ws_dir: Path) -> Optional[dict]:
     from .drive import sync as _ds
-    if not ws_dir.is_dir() or not _ds.is_linked(ws_dir):
+    if not ws_dir.is_dir() or not _ds.is_linked(ws_dir) or _drive_waiting_for_sign_in():
         return None
     try:
         b = _drive_backend(ctx)
@@ -3371,7 +3415,7 @@ def _drive_pull_quietly(ctx: dict, ws_dir: Path) -> Optional[dict]:
     """§8: pull when a synced workspace is opened or switched to. Drive is
     never required to open a workspace (§3): a failure is recorded."""
     from .drive import sync as _ds
-    if not _drive_enabled(ctx) or not ws_dir.is_dir() or not _ds.is_linked(ws_dir):
+    if not _drive_enabled(ctx) or not ws_dir.is_dir() or not _ds.is_linked(ws_dir) or _drive_waiting_for_sign_in():
         return None
     try:
         return _ds.pull(ws_dir, _drive_backend(ctx), ctx["registry_path"])
@@ -3634,6 +3678,49 @@ def op_drive_sign_out(params: dict, ctx: dict) -> Any:
     return {"signed_out": removed}
 
 
+def op_drive_browser_token(params: dict, ctx: dict) -> Any:
+    """The browser's sign-in (Spec 17 Session D): the page signed in with
+    Google Identity Services and hands the access token over —
+    `access_token`, `expires_in` (s), `account`; `forget: true` signs out;
+    `configured` says whether the site has a Web client at all."""
+    from .drive import browser as _br
+    if "configured" in params:
+        _br.configure(bool(params["configured"]))
+    if params.get("forget"):
+        pusher = ctx.get("drive_pusher")
+        if pusher is not None:
+            pusher.cancel()
+        _br.forget()
+    elif params.get("access_token"):
+        _br.set_token(str(params["access_token"]), float(params.get("expires_in") or 3600), params.get("account"))
+        if not params.get("account"):
+            try:
+                _br.set_token(str(params["access_token"]), float(params.get("expires_in") or 3600),
+                              _drive_backend(ctx).account())
+            except RpcError:
+                pass
+        # Signed in (again): what waited for it — the pull at open, a push
+        # of writes made while signed out — now.
+        if ctx.get("active_workspace_id"):
+            _drive_pull_quietly(ctx, ctx["workspace_dir"])
+            _drive_push_quietly(ctx, ctx["workspace_dir"])
+    return {"auth": _br.status()}
+
+
+def op_drive_push_pending(params: dict, ctx: dict) -> Any:
+    """The browser page's timer (Session D): push the synced workspaces
+    whose last write has waited the debounce delay; `all: true` pushes
+    everything pending now (the page closing)."""
+    pusher = ctx.get("drive_pusher")
+    if not isinstance(pusher, _PagePusher):
+        return {"pushed": 0, "pending": 0}
+    if params.get("all"):
+        n = len(pusher.due)
+        pusher.flush()
+        return {"pushed": n, "pending": 0}
+    return pusher.run_due()
+
+
 def op_drive_discover_workspaces(params: dict, ctx: dict) -> Any:
     """Every synced workspace in this Drive (§10); ones new to this machine
     join the registry with their documents, no logs."""
@@ -3659,7 +3746,7 @@ _FEATURES = {
                "research": True, "investigations": True, "bench": True, "documents": True,
                "move_workspace": False,
                # Spec 17 (Session A): Drive-synced workspaces, local server and CLI.
-               "drive_sync": True},
+               "drive_sync": True, "drive_browser_sign_in": False},
     # Spec 16 D8: the website renders notebooks and keeps an inbox, but has
     # no bench — code_run is a server-host operation — and reads no
     # documents folders (D11: documents_list / document_read).
@@ -3669,8 +3756,9 @@ _FEATURES = {
                 # Spec 16 D17: the website offers to move its workspace to an
                 # EIS running on this computer (the local server receives it).
                 "move_workspace": True,
-                # Spec 17: the browser's own OAuth and Picker are a later session.
-                "drive_sync": False},
+                # Spec 17 Session D: sync through the page's own Google sign-in,
+                # when the site has a Web client (the worker is told at start).
+                "drive_sync": False, "drive_browser_sign_in": True},
 }
 
 
@@ -3685,10 +3773,15 @@ def op_get_capabilities(params: dict, ctx: dict) -> Any:
     if features.get("bench"):
         # A server host under Pyodide (the Node conformance run) has no worker processes.
         features["bench"] = sys.platform not in ("emscripten", "wasi")
-    if features.get("drive_sync"):
-        # Drive sync needs the server's own network access (not Pyodide's).
+    if host == "browser":
+        features["drive_sync"] = _drive_enabled(ctx)
+    elif features.get("drive_sync"):
+        # A server host needs its own network access (not Pyodide's).
         features["drive_sync"] = _drive_enabled(ctx) and sys.platform not in ("emscripten", "wasi")
-    return {"host": host, "engine_version": __version__, "host_version": __version__, "features": features}
+    # Spec 14 v0.27: which app this is — the page, a local server, or the one Claude Desktop started.
+    runtime = "browser" if host == "browser" else ctx.get("launched_by", "local_server")
+    return {"host": host, "runtime": runtime, "engine_version": __version__, "host_version": __version__,
+            "features": features}
 
 
 _OPS: dict[str, Callable[[dict, dict], Any]] = {
@@ -3697,6 +3790,8 @@ _OPS: dict[str, Callable[[dict, dict], Any]] = {
     "drive_link_workspace": op_drive_link_workspace,
     "drive_unlink_workspace": op_drive_unlink_workspace,
     "drive_sync_workspace": op_drive_sync_workspace,
+    "drive_browser_token": op_drive_browser_token,
+    "drive_push_pending": op_drive_push_pending,
     "drive_discover_workspaces": op_drive_discover_workspaces,
     "drive_delete_workspace": op_drive_delete_workspace,
     "drive_aircraft_documents": op_drive_aircraft_documents,
@@ -3932,7 +4027,8 @@ def new_context(*, log_sources, host: str = "server", logs_dir: Optional[Path] =
     `uploads` map files it received outside the envelope."""
     ctx: dict = {"host": host, "logs_dir": logs_dir, "running": set(), "uploads": {}, "log_sources": log_sources,
                  "emit_progress": emit_progress, "deliver_file": deliver_file or _no_delivery}
-    if drive and host == "server" and sys.platform not in ("emscripten", "wasi"):
+    in_pyodide = sys.platform in ("emscripten", "wasi")
+    if drive and ((host == "server" and not in_pyodide) or host == "browser"):
         # Spec 17: a workspace's Drive folder is one more kind of log folder.
         # The local server, the CLI and the extension's MCP server alike
         # (Spec 17 §16.7); `drive=False` is for a context that must never sync.
@@ -3940,7 +4036,11 @@ def new_context(*, log_sources, host: str = "server", logs_dir: Optional[Path] =
         ctx["drive"] = True
         ctx["drive_ref"] = ref
         ctx["log_sources"] = _drive_sources(ref, log_sources)
-        ctx["drive_pusher"] = _DrivePusher(ref)
+        # No threads under Pyodide: the page runs the debounced push
+        # (`drive_push_pending`, Session D).
+        ctx["drive_pusher"] = _PagePusher(ref) if in_pyodide else _DrivePusher(ref)
+        if host == "browser":
+            ctx["drive_written_by"] = "browser"
     _open_data_root(ctx, workspace_arg)
     return ctx
 
@@ -3959,12 +4059,16 @@ _HOST_ONLY: dict[str, set] = {
                               "code_run",
                               # Spec 16 D11: the owner's folders, read in place.
                               "documents_list", "document_read",
-                              # Spec 17 (Session A): Drive sync, local server and CLI.
-                              "drive_status", "drive_link_workspace", "drive_unlink_workspace",
-                              "drive_sync_workspace", "drive_discover_workspaces", "drive_delete_workspace",
+                              # Spec 17: the aircraft's documents (the browser reads none),
+                              # and the local server's own sign-in flow.
                               "drive_aircraft_documents", "drive_delete_aircraft_documents",
                               "drive_sign_in", "drive_sign_in_status", "drive_sign_out")
 }
+# Spec 17 (Session D): workspace sync in the browser too; its sign-in is the page's.
+_HOST_ONLY.update({op: {"server", "browser"} for op in (
+    "drive_status", "drive_link_workspace", "drive_unlink_workspace", "drive_sync_workspace",
+    "drive_discover_workspaces", "drive_delete_workspace", "drive_push_pending")})
+_HOST_ONLY["drive_browser_token"] = {"browser"}
 
 
 def _check(op: str, ctx: dict) -> None:

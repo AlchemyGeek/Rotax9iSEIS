@@ -351,7 +351,7 @@ def _open_log_file():
 def _serve_pages(workspace_arg: Optional[str], port: int) -> None:
     from ..server import run_server
     try:
-        run_server(None, workspace_arg, port, True)
+        run_server(None, workspace_arg, port, True, launched_by="claude_desktop")
     except OSError as e:
         print(f"slingology-eis mcp: the pages aren't served from this process — port {port} on 127.0.0.1 is in use "
               f"({e.strerror or e}); another EIS may already be serving them there. The tools work regardless.",

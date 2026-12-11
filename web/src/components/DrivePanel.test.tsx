@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DrivePanel } from "./DrivePanel";
+import { resetCapabilities } from "../lib/capabilities";
 import type { DriveAuth, DriveDocumentsSwitch, DriveStatus, DriveWorkspaceStatus } from "../types/contract";
 
 // Spec 17 §14–§15, Spec 14 Settings → App — the Google Drive panel's states.
@@ -21,10 +22,19 @@ const state = {
   calls: [] as { op: string; params: Record<string, unknown> }[],
   signIn: [] as string[],
   hold: null as Promise<void> | null,
+  browser: false,
 };
+
+const google = { requested: 0, revoked: [] as (string | null)[] };
+vi.mock("../lib/googleSignIn", () => ({
+  requestGoogleToken: async () => { google.requested += 1; return { access_token: "tok-1", expires_in: 3599 }; },
+  revokeGoogleToken: async (t: string | null) => { google.revoked.push(t); },
+}));
 
 vi.mock("../lib/engineClient", () => ({
   getEngineClient: () => ({
+    getCapabilities: async () => ({ host: state.browser ? "browser" : "server", engine_version: "x", host_version: "x",
+      features: { drive_sync: true, drive_browser_sign_in: state.browser, documents: !state.browser } }),
     drive: async (op: string, params: Record<string, unknown> = {}) => {
       state.calls.push({ op, params });
       switch (op) {
@@ -39,6 +49,10 @@ vi.mock("../lib/engineClient", () => ({
         case "drive_delete_workspace":
           return params.confirm ? { deleted: true, in_drive: true, documents: 9, logs_to_trash: 2, logs_kept_shared: 1 }
             : { deleted: false, in_drive: true, documents: 9, logs_to_trash: 2, logs_kept_shared: 1 };
+        case "drive_browser_token":
+          if (params.forget) state.status = { ...state.status!, auth: { backend: "browser", configured: true, signed_in: false } };
+          else state.status = { ...state.status!, auth: { backend: "browser", configured: true, signed_in: true, account: "pilot@example.invalid" } };
+          return { auth: state.status!.auth };
         case "drive_sync_workspace":
           if (state.hold) await state.hold;
           return { sync: { pull: { pulled: ["filters.json"], flights_added: ["f1"] }, push: { pushed: ["journal.json"], logs_uploaded: 1 }, conflicts: [] } };
@@ -62,6 +76,10 @@ describe("DrivePanel", () => {
     state.calls = [];
     state.signIn = [];
     state.hold = null;
+    state.browser = false;
+    google.requested = 0;
+    google.revoked = [];
+    resetCapabilities();
   });
 
   it("says plainly when no Google client is configured", async () => {
@@ -151,4 +169,39 @@ describe("DrivePanel", () => {
     expect(await screen.findByText(/sent 1 change and 1 log, received 1 change, 1 flight added from another computer/)).toBeTruthy();
     expect(screen.queryByTestId("drive-working")).toBeNull();
   });
+
+  it("in the browser, signs in with Google's own window and hands the token to the engine", async () => {
+    state.browser = true;
+    state.status = { auth: { backend: "browser", configured: true, signed_in: false }, workspace: { ...WS }, aircraft: null };
+    render(<DrivePanel panelStyle={PANEL} titleStyle={PANEL} />);
+    fireEvent.click(await screen.findByText("Sign in with Google"));
+    expect(await screen.findByText(/pilot@example.invalid/, {}, { timeout: 3000 })).toBeTruthy();
+    expect(google.requested).toBe(1);
+    expect(state.calls.find((c) => c.op === "drive_browser_token")?.params).toEqual(
+      { configured: true, access_token: "tok-1", expires_in: 3599 });
+    expect(ops()).not.toContain("drive_sign_in");                      // never the server's flow
+    await waitFor(() => expect((screen.getByText("Sign out") as HTMLButtonElement).disabled).toBe(false), { timeout: 3000 });
+    fireEvent.click(screen.getByText("Sign out"));
+    expect(await screen.findByText("Sign in with Google", {}, { timeout: 3000 })).toBeTruthy();
+    expect(google.revoked).toEqual(["tok-1"]);
+  });
+
+  it("in the browser, an expired sign-in asks to sign in again", async () => {
+    state.browser = true;
+    state.status = { auth: { backend: "browser", configured: true, signed_in: false, expired: true }, workspace: { ...WS }, aircraft: null };
+    render(<DrivePanel panelStyle={PANEL} titleStyle={PANEL} />);
+    expect(await screen.findByText(/has expired — it lasts about an hour/)).toBeTruthy();
+    expect(screen.getByText("Sign in again")).toBeTruthy();
+  });
+
+  it("in the browser, the aircraft's documents aren't offered", async () => {
+    state.browser = true;
+    state.status = { auth: { backend: "browser", configured: true, signed_in: true, account: "p" }, workspace: { ...WS },
+      aircraft: { aircraft_id: "ac_1", conflicts: [], pending_changes: [], documents: { enabled: false, in_drive: 0, fetched: 0, conflicts: [], pending_changes: [] } } };
+    render(<DrivePanel panelStyle={PANEL} titleStyle={PANEL} />);
+    expect(await screen.findByText("Sync this workspace with Google Drive")).toBeTruthy();
+    expect(screen.queryByText("Also sync this aircraft's documents")).toBeNull();
+    expect(state.calls.some((c) => c.op === "drive_aircraft_documents")).toBe(false);
+  });
 });
+

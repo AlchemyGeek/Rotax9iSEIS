@@ -11,6 +11,7 @@ Which Drive this machine talks to.
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -27,12 +28,17 @@ def set_backend_factory(factory: Optional[Callable[[], DriveBackend]]) -> None:
     _factory = factory
 
 
+def in_browser() -> bool:
+    """The Pyodide worker: Drive through the page's token (drive/browser.py)."""
+    return sys.platform in ("emscripten", "wasi")
+
+
 def backend_kind() -> str:
     if _factory is not None:
         return "installed"
     if os.environ.get(ENV_FIXTURE):
         return "fixture"
-    return "google"
+    return "browser" if in_browser() else "google"
 
 
 def get_backend(written_by: str = "engine") -> DriveBackend:
@@ -41,6 +47,10 @@ def get_backend(written_by: str = "engine") -> DriveBackend:
     fixture = os.environ.get(ENV_FIXTURE)
     if fixture:
         return FolderDriveBackend(Path(fixture).expanduser())
+    if in_browser():
+        from . import browser
+        browser.current_token() or browser._need_token()
+        return browser.BrowserDriveBackend()
     client = oauth.load_client_config()
     store = oauth.TokenStore()
     tok = store.load()
@@ -53,6 +63,9 @@ def get_backend(written_by: str = "engine") -> DriveBackend:
 
 def auth_status() -> dict:
     kind = backend_kind()
+    if kind == "browser":
+        from . import browser
+        return browser.status()
     if kind != "google":
         b = get_backend()
         return {"backend": kind, "configured": True, "signed_in": True, "account": b.account(),

@@ -92,7 +92,7 @@ const SERIES_OPS = new Set(["get_series", "get_flight_series", "get_excluded_log
 
 // The site's own, pinned Pyodide (Spec 04 §9.7): `base` is its folder
 // beside the page (runtime.json's pyodide_url) — never a CDN.
-async function boot(base: string, wheelUrl: string) {
+async function boot(base: string, wheelUrl: string, drive = false) {
   post({ type: "loading", phase: "runtime", done: 0, total: 4 });
   const mod = await import(/* @vite-ignore */ `${base}pyodide.mjs`);
   pyodide = await mod.loadPyodide({ indexURL: base });
@@ -106,7 +106,7 @@ async function boot(base: string, wheelUrl: string) {
   const dir = await top.getDirectoryHandle(OPFS_DIR, { create: true });
   nativefs = await pyodide.mountNativeFS(DATA_ROOT, dir);
   host = pyodide.pyimport("slingology_eis.browser_host");
-  const status = JSON.parse(host.start(bridge, pyodide.toPy({ data_root: DATA_ROOT, host: "browser" })));
+  const status = JSON.parse(host.start(bridge, pyodide.toPy({ data_root: DATA_ROOT, host: "browser", drive })));
   post({ type: "loading", phase: "ready", done: 4, total: 4 });
   post({ type: "ready", engine_version: status.engine_version, pyodide_version: pyodide.version,
          registry_present: status.registry_present });
@@ -148,7 +148,7 @@ self.onmessage = async (ev: MessageEvent) => {
   try {
     switch (msg.type) {
       case "init":
-        await boot(msg.pyodideUrl, msg.wheelUrl);
+        await boot(msg.pyodideUrl, msg.wheelUrl, Boolean(msg.drive));
         break;
       case "request":
         await handle(msg.envelope);

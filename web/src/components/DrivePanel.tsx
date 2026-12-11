@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { getEngineClient } from "../lib/engineClient";
+import { useCapabilities } from "../lib/capabilities";
+import { requestGoogleToken, revokeGoogleToken } from "../lib/googleSignIn";
 import { DISCOVERED_TEXT, UNLINKED_TEXT, conflictLabel, formatBytes, plural, syncSummary, whenText } from "../lib/drive";
 import type { DriveSyncResult } from "../lib/drive";
 import type {
@@ -13,6 +15,9 @@ import type {
 // features.drive_sync is on (the caller gates on the capability).
 
 const client = getEngineClient();
+
+// The browser's last access token, for Sign out to revoke (Session D).
+let browserToken: string | null = null;
 
 const BUTTON: CSSProperties = { fontSize: 11, padding: "5px 10px", borderRadius: 6, background: "transparent", border: "1px solid var(--border)", color: "var(--text-secondary)", cursor: "pointer" };
 const PRIMARY: CSSProperties = { ...BUTTON, background: "var(--brand)", border: "none", color: "var(--on-brand)", fontWeight: 600 };
@@ -88,6 +93,7 @@ function Working({ label }: { label: string }) {
 }
 
 export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperties; titleStyle: CSSProperties }) {
+  const caps = useCapabilities();
   const [status, setStatus] = useState<DriveStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState<string | null>(null);
@@ -105,7 +111,8 @@ export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperti
       const st = await client.drive<DriveStatus>("drive_status");
       setStatus(st);
       setError(null);
-      if (st.aircraft) setDocs(await client.drive<DriveDocumentsSwitch>("drive_aircraft_documents"));
+      // The aircraft's documents sync only where documents are read (not the browser).
+      if (st.aircraft && st.auth.backend !== "browser") setDocs(await client.drive<DriveDocumentsSwitch>("drive_aircraft_documents"));
       else setDocs(null);
     } catch (e) {
       setError(message(e));
@@ -173,7 +180,22 @@ export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperti
     }
   };
 
+  // Session D: the browser signs in itself — Google's popup, from this click —
+  // and hands the hour-long token to the engine worker.
+  const browserSignIn = () => void run("Signing in with Google…", async () => {
+    const tok = await requestGoogleToken();
+    browserToken = tok.access_token;
+    await client.drive("drive_browser_token", { configured: true, access_token: tok.access_token, expires_in: tok.expires_in });
+  }, "Signed in. This browser now syncs with Google Drive.");
+
+  const browserSignOut = () => void run("Signing out…", async () => {
+    await revokeGoogleToken(browserToken);
+    browserToken = null;
+    await client.drive("drive_browser_token", { forget: true });
+  }, "Signed out in this browser.");
+
   const auth = status?.auth;
+  const inBrowser = Boolean(caps?.features.drive_browser_sign_in);
   const ws = status?.workspace ?? null;
   const ac = status?.aircraft ?? null;
 
@@ -192,11 +214,29 @@ export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperti
 
       {auth && !auth.configured && (
         <div style={{ fontSize: 12 }}>
-          Google Drive isn't set up on this computer: no Google sign-in client was found. {auth.error ?? ""}
+          {inBrowser
+            ? "Google Drive isn't set up for this site."
+            : <>Google Drive isn't set up on this computer: no Google sign-in client was found. {auth.error ?? ""}</>}
         </div>
       )}
 
-      {auth && auth.configured && !auth.signed_in && (
+      {auth && auth.configured && !auth.signed_in && inBrowser && (
+        <div>
+          <div style={{ fontSize: 12 }}>
+            {auth.expired
+              ? "Your Google sign-in in this browser has expired — it lasts about an hour. Sign in again to keep syncing; nothing was lost, changes wait here until then."
+              : "Not signed in to Google Drive in this browser."}
+          </div>
+          <div style={ROW}>
+            <button type="button" style={PRIMARY} disabled={busy} onClick={browserSignIn}>
+              {auth.expired ? "Sign in again" : "Sign in with Google"}
+            </button>
+          </div>
+          <div style={NOTE}>A Google window opens. EIS asks only for the files it creates in your Drive; it can't see anything else there. Your other computers' synced workspaces are found under Workspaces in your Google Drive.</div>
+        </div>
+      )}
+
+      {auth && auth.configured && !auth.signed_in && !inBrowser && (
         <div>
           <div style={{ fontSize: 12 }}>Not signed in to Google Drive on this computer.</div>
           {signIn?.state === "waiting" ? (
@@ -225,6 +265,9 @@ export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperti
             <button type="button" style={BUTTON} disabled={busy} onClick={() => void run("Signing out…", () => client.drive("drive_sign_out"), "Signed out on this computer.")}>
               Sign out
             </button>
+          )}
+          {auth.backend === "browser" && (
+            <button type="button" style={BUTTON} disabled={busy} onClick={browserSignOut}>Sign out</button>
           )}
         </div>
       )}

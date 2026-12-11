@@ -161,33 +161,41 @@ class GoogleDriveBackend(DriveBackend):
         self._token = token
         self._refresh = refresh
 
+    def _send(self, method: str, url: str, body: Optional[bytes], headers: dict) -> tuple:
+        """One HTTP exchange: (status, body bytes, headers with .get). The
+        transport is all that differs between hosts — urllib here, the
+        worker's XMLHttpRequest in the browser (drive/browser.py)."""
+        req = urllib.request.Request(url, data=body, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=_TIMEOUT_S, context=ssl_context()) as resp:
+                return resp.status, resp.read(), resp.headers
+        except urllib.error.HTTPError as e:
+            return e.code, e.read(), e.headers
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
+            raise DriveUnavailable(f"Google Drive can't be reached: {e}") from e
+
     def _request(self, method: str, url: str, body: Optional[bytes] = None, headers: Optional[dict] = None,
                  raw: bool = False, retry_auth: bool = True):
         hdrs = dict(headers or {})
         hdrs["Authorization"] = f"Bearer {self._token()}"
-        req = urllib.request.Request(url, data=body, method=method, headers=hdrs)
-        try:
-            with urllib.request.urlopen(req, timeout=_TIMEOUT_S, context=ssl_context()) as resp:
-                payload = resp.read()
-                if raw:
-                    return payload, resp.headers
-                return json.loads(payload) if payload else {}
-        except urllib.error.HTTPError as e:
-            detail = e.read()[:500].decode("utf-8", "replace")
-            if e.code == 401 and retry_auth:
-                self._refresh()
-                return self._request(method, url, body, headers, raw, retry_auth=False)
-            if e.code == 401:
-                raise DriveNotAuthorized(f"Google Drive refused the token: {detail}") from e
-            if e.code == 404:
-                raise DriveNotFound(detail) from e
-            if e.code >= 500 or e.code == 429:
-                raise DriveUnavailable(f"Google Drive answered {e.code}: {detail}") from e
-            if e.code == 403 and ("rateLimit" in detail or "userRateLimit" in detail):
-                raise DriveUnavailable(f"Google Drive rate limit: {detail}") from e
-            raise DriveError(f"Google Drive answered {e.code}: {detail}") from e
-        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
-            raise DriveUnavailable(f"Google Drive can't be reached: {e}") from e
+        status, payload, resp_headers = self._send(method, url, body, hdrs)
+        if status < 400:
+            if raw:
+                return payload, resp_headers
+            return json.loads(payload) if payload else {}
+        detail = (payload or b"")[:500].decode("utf-8", "replace")
+        if status == 401 and retry_auth:
+            self._refresh()
+            return self._request(method, url, body, headers, raw, retry_auth=False)
+        if status == 401:
+            raise DriveNotAuthorized(f"Google Drive refused the token: {detail}")
+        if status == 404:
+            raise DriveNotFound(detail)
+        if status >= 500 or status == 429:
+            raise DriveUnavailable(f"Google Drive answered {status}: {detail}")
+        if status == 403 and ("rateLimit" in detail or "userRateLimit" in detail):
+            raise DriveUnavailable(f"Google Drive rate limit: {detail}")
+        raise DriveError(f"Google Drive answered {status}: {detail}")
 
     def list_children(self, parent_id, name=None, folders_only=False):
         q = [f"{_q_literal(parent_id)} in parents", "trashed = false"]
@@ -230,7 +238,7 @@ class GoogleDriveBackend(DriveBackend):
             "Content-Type": "application/json; charset=UTF-8",
             "X-Upload-Content-Type": "application/octet-stream",
             "X-Upload-Content-Length": str(len(data))}, raw=True)
-        location = headers.get("Location")
+        location = headers.get("Location") or headers.get("location")
         if not location:
             raise DriveError("Google Drive didn't start the upload")
         return DriveFile.from_api(self._request(

@@ -16,6 +16,9 @@ export interface BrowserRuntime {
 }
 
 import { EVICTION_MARKER, PERSIST_OUTCOME, type EngineStatus } from "./hostState";
+import { GOOGLE_WEB_CLIENT_ID } from "./googleSignIn";
+
+const DRIVE_PUSH_EVERY_MS = 4000;
 
 export { EVICTION_MARKER, PERSIST_OUTCOME, type EngineStatus };
 
@@ -127,7 +130,26 @@ export class BrowserWorkerClient extends LocalServerClient implements FolderPick
     };
     const wheelUrl = appUrl(this.runtime.engine_wheel).href;
     const pyodideUrl = appUrl(this.runtime.pyodide_url.replace(/\/?$/, "/")).href;
-    this.worker.postMessage({ type: "init", pyodideUrl, wheelUrl });
+    // Spec 17 Session D: Drive sync on when the site has a Google Web client.
+    this.worker.postMessage({ type: "init", pyodideUrl, wheelUrl, drive: Boolean(GOOGLE_WEB_CLIENT_ID) });
+    this.startDrivePushes();
+  }
+
+  private pushTimer: ReturnType<typeof setInterval> | null = null;
+
+  /** No threads in the worker: the page runs Drive's debounced push (§8) —
+   * every few seconds, while nothing else is running, and everything
+   * pending when the page is hidden or closed. Quiet: nothing to do is cheap. */
+  private startDrivePushes() {
+    if (!GOOGLE_WEB_CLIENT_ID || this.pushTimer !== null || typeof window === "undefined") return;
+    this.pushTimer = setInterval(() => {
+      if (this.busy === 0 && this.status.phase === "ready") {
+        this.rpc("drive_push_pending", {}).catch(() => undefined);
+      }
+    }, DRIVE_PUSH_EVERY_MS);
+    window.addEventListener("pagehide", () => {
+      if (this.status.phase === "ready") this.rpc("drive_push_pending", { all: true }).catch(() => undefined);
+    });
   }
 
   /** The worker died (out of memory, an uncaught error): start a new one;

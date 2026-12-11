@@ -1103,6 +1103,8 @@ export interface ExclusionsResult {
 // on `host`.
 export interface HostCapabilities {
   host: "server" | "browser";
+  /** Spec 14 v0.27: which app is running; absent from an older server. */
+  runtime?: "browser" | "local_server" | "claude_desktop";
   engine_version: string;
   host_version: string;
   features: {
@@ -1117,7 +1119,8 @@ export interface HostCapabilities {
     bench?: boolean; // Spec 16 D3/D8 — runs notebook code (server host only)
     move_workspace?: boolean; // Spec 16 D17 — the website offers Move my workspace (browser host only)
     documents?: boolean; // Spec 16 D11 — reads the aircraft's documents folders (server host only)
-    drive_sync?: boolean; // Spec 17 — sync with the pilot's Google Drive (server host only, for now)
+    drive_sync?: boolean; // Spec 17 — sync with the pilot's Google Drive
+    drive_browser_sign_in?: boolean; // Spec 17 Session D — the page signs in to Google itself (browser host)
   };
 }
 
@@ -1125,12 +1128,15 @@ export interface HostCapabilities {
 export interface DriveConflict { path: string; drive_version?: number; drive_modified?: string; found_at?: string }
 export type DriveUnlinkReason = "pilot" | "access_revoked" | "deleted_in_drive" | "deleted_from_here";
 export interface DriveAuth {
-  backend: "google" | "fixture" | "installed";
+  // "browser": the site's own Google sign-in (Spec 17 Session D).
+  backend: "google" | "fixture" | "installed" | "browser";
   configured: boolean;
   signed_in: boolean;
   account?: string | null;
   token_file?: string | null;
   error?: string;
+  // The browser's hour-long token ran out: Sign in again.
+  expired?: boolean;
 }
 export interface DriveWorkspaceStatus {
   workspace_id: string;

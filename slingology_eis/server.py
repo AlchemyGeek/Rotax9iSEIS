@@ -299,13 +299,16 @@ def _logs_dir_or_none(logs_dir: Optional[str]) -> Optional[Path]:
         return None
 
 
-def build_server(logs_dir: Optional[str], workspace_dir: Optional[str], port: int, quiet: bool) -> ThreadingHTTPServer:
+def build_server(logs_dir: Optional[str], workspace_dir: Optional[str], port: int, quiet: bool,
+                 launched_by: str = "local_server") -> ThreadingHTTPServer:
     """
     Construct (but don't run) the server — split out from run_server() so
     tests can start it in a background thread and call .shutdown()
     cleanly, instead of blocking forever on serve_forever() in-process.
     """
     ctx = _http_context(_logs_dir_or_none(logs_dir), workspace_dir)
+    # Spec 14 v0.27: what started this server, so the app can say which one is running.
+    ctx["launched_by"] = launched_by
 
     # A checkout's web/dist (developers), else the UI the wheel carries.
     ui_dist = web_dist()
@@ -317,8 +320,9 @@ def build_server(logs_dir: Optional[str], workspace_dir: Optional[str], port: in
     return httpd
 
 
-def run_server(logs_dir: Optional[str], workspace_dir: Optional[str], port: int, quiet: bool) -> None:
-    httpd = build_server(logs_dir, workspace_dir, port, quiet)
+def run_server(logs_dir: Optional[str], workspace_dir: Optional[str], port: int, quiet: bool,
+               launched_by: str = "local_server") -> None:
+    httpd = build_server(logs_dir, workspace_dir, port, quiet, launched_by)
     if not quiet:
         print(f"SlingologyEIS local server: http://127.0.0.1:{httpd.server_port}/  "
               f"(workspace: {httpd.slingology_workspace_dir})", file=sys.stderr)  # type: ignore[attr-defined]

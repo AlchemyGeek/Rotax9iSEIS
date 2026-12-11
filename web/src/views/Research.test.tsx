@@ -245,6 +245,10 @@ describe("Nav gating", () => {
     await screen.findByText("Journal");
     await waitFor(() => expect(screen.queryByTestId("nav-research")).toBeNull());
   });
+  it("the header says which app is running (Spec 14 v0.27)", async () => {
+    render(<MemoryRouter><NavShell><div /></NavShell></MemoryRouter>);
+    expect((await screen.findByTestId("runtime-badge")).textContent).toBe("Local server");
+  });
   it("the home page's own words carry no verdict (acceptance 9)", async () => {
     app("/research");
     await screen.findByText(/No notebooks yet/);

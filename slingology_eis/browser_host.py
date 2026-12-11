@@ -68,7 +68,8 @@ class PageSources(SuppliedSources):
 def start(bridge, config: Optional[dict] = None) -> str:
     """Open the host on the data root. `config`: `data_root` (default
     /data), `host` ("browser", or "server" for the Node conformance run),
-    `sources` ("page" or "disk"), `workspace_arg`."""
+    `sources` ("page" or "disk"), `workspace_arg`, `drive` (the site has a
+    Google Web client: Drive sync on, Spec 17 Session D)."""
     global _ctx, _bridge
     from . import host
     cfg = dict(config.to_py() if hasattr(config, "to_py") else (config or {}))
@@ -87,9 +88,15 @@ def start(bridge, config: Optional[dict] = None) -> str:
         return str(bridge.deliver_file(str(path), filename))
 
     _ctx = {"scan_progress": {"active": False}, "data_location_progress": {"active": False}}
+    # Spec 17 Session D: Drive sync when the site has a Web client (`drive`);
+    # the page signs in and hands the token over (`drive_browser_token`).
+    drive = bool(cfg.get("drive"))
+    if drive:
+        from .drive import browser as _drive_browser
+        _drive_browser.configure(True)
     _ctx.update(host.new_context(log_sources=sources, host=cfg.get("host", "browser"),
                                  workspace_arg=cfg.get("workspace_arg"),
-                                 emit_progress=emit_progress, deliver_file=deliver_file))
+                                 emit_progress=emit_progress, deliver_file=deliver_file, drive=drive))
     return json.dumps(status())
 
 

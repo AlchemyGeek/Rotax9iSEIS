@@ -344,7 +344,8 @@ function locationParams(target: DataLocationTarget) {
 export type DriveOp =
   | "drive_status" | "drive_link_workspace" | "drive_unlink_workspace" | "drive_sync_workspace"
   | "drive_discover_workspaces" | "drive_delete_workspace" | "drive_aircraft_documents"
-  | "drive_delete_aircraft_documents" | "drive_sign_in" | "drive_sign_in_status" | "drive_sign_out";
+  | "drive_delete_aircraft_documents" | "drive_sign_in" | "drive_sign_in_status" | "drive_sign_out"
+  | "drive_browser_token" | "drive_push_pending";
 
 let nextRequestId = 1;
 

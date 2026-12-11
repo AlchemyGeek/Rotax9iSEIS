@@ -498,12 +498,50 @@ def test_not_signed_in_is_a_clear_error(isolated_packaged_home, monkeypatch, tmp
     assert host.reply({"op": "drive_link_workspace", "params": {}}, ctx)["error"]["code"] == "DRIVE_NOT_CONFIGURED"
 
 
-def test_the_browser_host_has_no_drive_sync(isolated_packaged_home):
+def test_the_browser_host_without_a_web_client_has_no_drive_sync(isolated_packaged_home):
+    from slingology_eis.log_sources import SuppliedSources
+    ctx = host.new_context(log_sources=SuppliedSources(), host="browser", emit_progress=lambda s, u: None,
+                           deliver_file=lambda p, n: str(p), drive=False)
+    feats = host.dispatch("get_capabilities", {}, ctx)["features"]
+    assert feats["drive_sync"] is False and feats["drive_browser_sign_in"] is True
+    assert host.reply({"op": "drive_link_workspace", "params": {}}, ctx)["error"]["code"] in (
+        "NO_ACTIVE_WORKSPACE", "DRIVE_NOT_SIGNED_IN", "DRIVE_ERROR", "NOT_FOUND")
+
+
+def test_the_browser_host_with_a_web_client_syncs_through_the_page(isolated_packaged_home, drive, tmp_path):
+    """Spec 17 Session D: Drive on in the browser host; the page's token op; the page-run push."""
+    from slingology_eis.drive import browser as br
     from slingology_eis.log_sources import SuppliedSources
     ctx = host.new_context(log_sources=SuppliedSources(), host="browser", emit_progress=lambda s, u: None,
                            deliver_file=lambda p, n: str(p))
-    assert host.dispatch("get_capabilities", {}, ctx)["features"]["drive_sync"] is False
-    assert host.reply({"op": "drive_status", "params": {}}, ctx)["error"]["code"] == "UNSUPPORTED_IN_HOST"
+    assert host.dispatch("get_capabilities", {}, ctx)["features"]["drive_sync"] is True
+    assert ctx["drive_written_by"] == "browser" and isinstance(ctx["drive_pusher"], host._PagePusher) is False
+    out = host.dispatch("drive_browser_token", {"configured": True, "access_token": "t0k", "expires_in": 3600,
+                                                "account": "pilot@example.invalid"}, ctx)
+    assert out["auth"]["account"] == "pilot@example.invalid"
+    assert host.dispatch("drive_push_pending", {}, ctx) == {"pushed": 0, "pending": 0}
+    host.dispatch("drive_browser_token", {"forget": True}, ctx)
+    assert br.status()["signed_in"] is False
+    # The token op is the browser's alone.
+    sctx = host.new_context(log_sources=SuppliedSources(), host="server", emit_progress=lambda s, u: None,
+                            deliver_file=lambda p, n: str(p))
+    assert host.reply({"op": "drive_browser_token", "params": {}}, sctx)["error"]["code"] == "UNSUPPORTED_IN_HOST"
+
+
+def test_the_page_pusher_pushes_after_the_delay(isolated_packaged_home, monkeypatch):
+    pushed = []
+    monkeypatch.setattr(host, "_drive_push_quietly", lambda ctx, d: pushed.append(d.name))
+    ref = {"ctx": {"drive_push_delay_s": 0.0}}
+    p = host._PagePusher(ref)
+    p.touch(Path("/x/ws_a"))
+    p.touch(Path("/x/ws_b"))
+    p.cancel(Path("/x/ws_b"))
+    assert p.run_due() == {"pushed": 1, "pending": 0} and pushed == ["ws_a"]
+    ref["ctx"]["drive_push_delay_s"] = 3600.0
+    p.touch(Path("/x/ws_c"))
+    assert p.run_due() == {"pushed": 0, "pending": 1}
+    p.flush()
+    assert pushed == ["ws_a", "ws_c"]
 
 
 # ── Sign-in from the page (Spec 17 §7, Session B) ───────────────────────────

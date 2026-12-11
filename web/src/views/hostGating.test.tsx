@@ -163,4 +163,16 @@ describe("capability gating", () => {
     renderAt("/settings?tab=engine", <Settings />);
     expect((await screen.findByTestId("engine-host")).textContent).toContain("in this browser");
   });
+
+  it("Settings → App: About says which app is running (Spec 14 v0.27)", async () => {
+    state.caps = { ...SERVER, runtime: "claude_desktop" };
+    renderAt("/settings?tab=app", <Settings />);
+    expect((await screen.findByTestId("app-runtime")).textContent).toContain("started by Claude Desktop");
+  });
+
+  it("Settings → App: an older server that doesn't say is the local server", async () => {
+    state.caps = SERVER;
+    renderAt("/settings?tab=app", <Settings />);
+    expect((await screen.findByTestId("app-runtime")).textContent).toContain("the local server");
+  });
 });

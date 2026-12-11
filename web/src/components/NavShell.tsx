@@ -8,7 +8,7 @@ import { useShiftHistoryAttention } from "../lib/shiftHistoryAttention";
 import { ImportWorkspaceDialog } from "./ImportWorkspaceDialog";
 import { NewWorkspaceDialog } from "./NewWorkspace";
 import { setTheme, useTheme } from "../lib/theme";
-import { useCapabilities } from "../lib/capabilities";
+import { RUNTIME_LABEL, RUNTIME_TEXT, runtimeOf, useCapabilities } from "../lib/capabilities";
 import { dismissMovedNote, takeMovedNote } from "../lib/moveWorkspace";
 
 const client = getEngineClient();
@@ -260,6 +260,14 @@ export function NavShell({ right, children }: { right?: ReactNode; children: Rea
               <span style={{ fontWeight: 600, fontSize: 10, letterSpacing: 2.4, color: "var(--text-secondary)", marginTop: 3 }}>EIS</span>
             </span>
           </span>
+          {/* Spec 14 v0.27: which app this is, on every page. */}
+          {caps && (
+            <span data-testid="runtime-badge" title={`Runs ${RUNTIME_TEXT[runtimeOf(caps)]}`}
+              style={{ fontSize: 10, fontWeight: 600, letterSpacing: 0.4, padding: "2px 7px", borderRadius: 9,
+                border: "1px solid var(--border)", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
+              {RUNTIME_LABEL[runtimeOf(caps)]}
+            </span>
+          )}
           <WorkspaceSwitcher />
           <nav style={{ display: "flex", gap: 4 }}>
             <NavLink to="/flights" end style={NAV_LINK_STYLE}>
