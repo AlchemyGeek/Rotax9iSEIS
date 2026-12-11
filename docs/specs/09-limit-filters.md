@@ -37,7 +37,7 @@
 | 0.25 | **The reading beside the excess** (owner, 2026-11-29). §12.2: a filter's charts showed only how far past the limit a flight went and the share of engine time, so a pilot had to work out that 20 rpm under the 1800 rpm idle minimum is 1780 rpm. The peak chart gains a right-hand axis in the reading itself and its tooltip gives both; the time chart's tooltip gives the seconds beside the %. §11.3's `FilterHealth.series` gains `peak_value` (limit ± `peak_excess`) and `time_above_s` (the union of the flight's event spans for the limit, the seconds `time_above_pct` divides). Derived when health is evaluated; no engine version change. |
 | 0.26 | **Phase 10 implemented** (2026-11-30; engine 1.2.0 unchanged, nothing stored changes). `list_rule_occurrences` on both hosts and as the MCP tool `events_list`; the Events page (§12.5) with its two ways in. As built and the decisions the build took: §16, Phase 10 notes. No spec text disagreed with the repo; Q17–Q20 carry the as-built answers. |
 | 0.27 | **The take-off power time limit is named by the profile (Q9 answered).** Engine 1.2.4 (Dec 2026): stored exceedance events carry the limit's label and note, so stored flights are marked for re-analysis. The limit is keyed `overboost` in every profile; the name is right for the turbocharged 915iS/916iS and wrong for the normally aspirated 912iS. The id stays `overboost` (filters, Journal entries, pins and shift history reference it); only what a pilot reads changes. The `overboost` block gains `label`, `description` and `wording: {block, time}` (§6.4): the 912iS says *Take-off power time limit*, the 915iS/916iS keep *Overboost* and their wording. The catalogue entry, the exceedance event (label and note), the `overboost_time` analysis line, the filter Drifting text, the Trends limit panel and the `overboost_time` change phrasing take the name from there. The 912iS note on `rpm_takeoff_max` no longer calls the 5-minute rule "the overboost limit". OM numbers unchanged. Stored filters and Journal entries need no migration: both are titled on read from the catalogue. |
-| 0.27a | **Wording only (owner, 2026-12-11).** Per-aircraft counts and magnitudes for `rpm_takeoff_max` removed from the v0.14 row and the §6.8 diagnosis table; D17 (hard ceiling, +30 rpm filter cap, no OM allowance, no resolution tolerance) is unchanged. No functional change. |
+| 0.27a | **Wording only (owner, 2026-12-11).** Per-aircraft counts and magnitudes for `rpm_takeoff_max` removed from the v0.14 row, the §6.8 diagnosis table, the §6.7 examples, acceptance 17, result 43 and report Q19; D17 (hard ceiling, +30 rpm filter cap, no OM allowance, no resolution tolerance) is unchanged. No functional change. |
 
 **Note on numbering:** Number 06 stays reserved for the tabled research mode.
 
@@ -333,7 +333,7 @@ The OM (916iS Chapter 2.1; 915iS the same structure) has two RPM rules that work
 
 | Limit | Before v0.12 | Effect |
 |---|---|---|
-| `rpm_continuous_max` | max 5,500, CAUTION, no time limit | Any run above 5,500 rpm was an event, so every takeoff at T.O. power raised a CAUTION (KACV: 67 s, peak 5,810 rpm). |
+| `rpm_continuous_max` | max 5,500, CAUTION, no time limit | Any run above 5,500 rpm was an event, so every takeoff at T.O. power raised a CAUTION (KACV: 67 s). |
 | `rpm_takeoff_max` | max 5,800, WARNING, `time_limit_s: 300` | A run above 5,800 rpm was reported only if it lasted over 300 s; a short overspeed was never reported. |
 
 Changes:
@@ -341,7 +341,7 @@ Changes:
 1. **`rpm_continuous_max` is retired** from all four profiles. Its rule — time above 5,500 rpm — is the overboost rule, which now owns it (§6.4). Its §5 metrics stop being produced; existing filters on it become `FILTER_UNKNOWN_LIMIT` (§11.4) and are listed on the Notes page for removal. Notes attached to its insights stay on their flights as orphaned annotations, visible on the Notes page.
 2. **`rpm_takeoff_max` is a plain ceiling.** It loses `time_limit_s`: any reading above 5,800 rpm is an event, of any duration, and stays WARNING.
 3. **`time_limit_s` leaves the profile schema.** No limit uses it after change 2. The check in `limits._add_event` and the field in `FlightAnalysis.limits` (§11.1) are removed; a profile that still declares it fails to load, so a stale profile can't silently keep the old meaning.
-4. **The ceiling's filter policy.** The G3X logs RPM in 10 rpm steps, and the takeoff setpoint sits at the ceiling, so readings of 5,810–5,820 rpm appear at takeoff and occasionally in cruise (KACV: 2 samples, 5,810 at takeoff and 5,820 in cruise). Where takeoff RPM settles depends on the individual aircraft (prop and governing), so this is a per-aircraft tolerance, handled by a filter:
+4. **The ceiling's filter policy.** The G3X logs RPM in 10 rpm steps, and the takeoff setpoint sits at the ceiling, so a reading can sit one or two display steps past the ceiling. Where takeoff RPM settles depends on the individual aircraft (prop and governing), so this is a per-aircraft tolerance, handled by a filter:
 
 ```json
 "filter_policy": {
@@ -804,7 +804,7 @@ All tests run in Claude Code against the full log set (100+ logs), plus KACV as 
 14. **Caching:** changing a filter changes `filters_hash` and the insight cache key, not `analysis_key` or `fleet_key`.
 15. **Retroactivity:** after a filter is saved, reopening an older flight shows its exceedances filtered.
 16. **Copy:** copying to a workspace with a different engine model is refused; copying to a same-model workspace selects a fresh reference.
-17. **RPM limits (v0.12), log set:** no profile contains `rpm_continuous_max` or `time_limit_s`, and a profile declaring `time_limit_s` fails to load. On KACV, the 67 s takeoff produces no RPM CAUTION and no overboost event; without a filter, `rpm_takeoff_max` raises one WARNING insight with two events (5,810 rpm at takeoff, 5,820 rpm in cruise); with absolute +20 rpm, both are suppressed and one `filtered` insight at `watch` remains. Across the log set, the count of flights with an RPM CAUTION goes to zero, and every reading above 5,800 rpm appears as a `rpm_takeoff_max` event regardless of duration.
+17. **RPM limits (v0.12), log set:** no profile contains `rpm_continuous_max` or `time_limit_s`, and a profile declaring `time_limit_s` fails to load. On KACV, the 67 s takeoff produces no RPM CAUTION and no overboost event; without a filter, `rpm_takeoff_max` raises one WARNING insight; with absolute +20 rpm, its events are suppressed and one `filtered` insight at `watch` remains. Across the log set, the count of flights with an RPM CAUTION goes to zero, and every reading above 5,800 rpm appears as a `rpm_takeoff_max` event regardless of duration.
 18. **Ceiling cap from data:** the per-flight peak excess of `rpm_takeoff_max` across the log set is reported. If any flight peaks above 5,830 rpm, it is reviewed before the 30 rpm cap is fixed. A filter of +40 rpm, a z-mode filter, a percent filter or a duration filter on `rpm_takeoff_max` each produce `FILTER_NOT_ALLOWED`.
 19. **Overboost as a limit event:** the 381 s flight (`log_20260423_135821_KTOA.csv`, ATC delay) produces exactly one `overboost` event in `limit_exceedances` with the block's start and duration, one WARNING insight, and no insight from `overboost_time` for the same block. A synthetic flight with a takeoff block that dips below 5,500 rpm for 10 s and resumes forms one merged block; a dip longer than 30 s forms two. `overboost_max_block_s` equals the longest merged block on every flight, and the fleet values are regenerated with the diff reviewed.
 20. **Other profiles:** 915iS, 912iS and 914iS load with the v0.12 structure; unit tests on synthetic series check the ceiling, the filter policy and the overboost event for each. Real-log coverage is 916iS only.
@@ -890,7 +890,7 @@ addition is the page setting `events_show_filtered` in the workspace's `settings
 | 40 | Pass | `fuel_press_max` draws *OM normal max 46 psi* and *OM outer figure 51 psi*; every other card one figure (vitest, page). |
 | 41 | Pass | Reference workspace: WARNING (`rpm_takeoff_max` 106, ENGINE ECU 1, overboost 1), CAUTION (`rpm_idle_min` 47, `volts_min` 2), `info` (`fuel_press_max` 385). ENGINE ECU (last 2026-05-20) stands before overboost (last 2026-04-23) on the tie; synthetic tie test both ways. |
 | 42 | Pass | Synthetic: a limit with no occurrence has no card; an empty workspace shows the §12.5.8 sentence. |
-| 43 | Pass | Reference workspace: 97 of `rpm_takeoff_max`'s and 46 of `rpm_idle_min`'s occurrences are hollow, with the band edges at 5830 and 1700 rpm; with *Show filtered* off they and the edges are gone, the order is unchanged, and the setting survives a reload. No rule there is wholly suppressed (`rpm_idle_min` keeps one breach), so the §12.5.5 line is checked synthetically. |
+| 43 | Pass | Reference workspace: the filtered occurrences of `rpm_takeoff_max` and of `rpm_idle_min` are hollow, with each filter's band edge drawn; with *Show filtered* off they and the edges are gone, the order is unchanged, and the setting survives a reload. No rule there is wholly suppressed (`rpm_idle_min` keeps one breach), so the §12.5.5 line is checked synthetically. |
 | 44 | Pass | Three rules on the page in headless Chrome — ENGINE ECU (a tick), `volts_min` and `fuel_press_max` (points): each opens its flight with the event's row marked and the chart zoomed to the row's own evidence window (see *As built*), the limit's channel shown. |
 | 45 | Pass | One classified alert, ENGINE ECU: 1 tick on the reference workspace and on the contract set, equal to 38's count. |
 | 46 | Pass | No "exceed" on a `normal_range` card, its tooltips or its lines (vitest); `list_rule_occurrences` identical in process, over HTTP and under Pyodide (operations tests), through the MCP server (`events_list` parity, `tests/unit/test_mcp.py`), and from both hosts on the real logs (`spike/browser-host/run_parity.py` now compares it: 126 logs, 63 of 63 analyses and the 6 rules identical). |
@@ -912,11 +912,11 @@ whose policy is duration-only with no note required. No other place holds one. T
 (1); nothing was changed.
 
 *Report Q19 — points per card on the reference workspace.* `fuel_press_max` `normal_range` 385 points on
-63 flights (up to 18 on one flight); `rpm_takeoff_max` 106 on 58 (up to 8); `rpm_idle_min` 47 on 28 (up
+63 flights (up to 18 on one flight); `rpm_idle_min` 47 on 28 (up
 to 5); `volts_min` 2; overboost 1; ENGINE ECU 1 tick. At the default zoom (the whole history, ~100 h across
 a 1,000 px card) a point is about 7 px: counting points of the same reading within 0.8 h of another,
-75 of the 385 `fuel_press_max` points and 36 of the 106 `rpm_takeoff_max` points lie on top of another
-(rpm is logged in 10 rpm steps, so `rpm_takeoff_max` sits on seven rows, 5810–5900); `rpm_idle_min` has 1.
+75 of the 385 `fuel_press_max` points lie on top of another; a limit on rpm, logged in 10 rpm steps, sits on
+a few rows and overlaps more; `rpm_idle_min` has 1.
 The fuel card reads as a band of readings between the two lines, every point visible but not countable
 by eye where a flight has many; the takeoff card's rows hide how many occurrences one flight had. Zoom
 (wheel or pinch, as on Trends) separates both. No aggregation built; the owner decides.
