@@ -15,10 +15,10 @@ flights whose stored result predates the running engine. Web-only changes don't 
 
 ---
 
-## 1.2.4 — unreleased
+## 1.2.4 — December 11, 2026
 
-**Google Drive sync: a workspace on every computer you use** (Spec 17 v0.1–v0.9; Spec 14 v0.24–v0.26,
-Spec 02 v0.26–v0.28, Spec 04 v1.3, Spec 16 v1.19–v1.23), and two fixes to the analysis.
+**Google Drive sync: a workspace on every computer you use** (Spec 17 v0.1–v0.10; Spec 14 v0.24–v0.27,
+Spec 02 v0.26–v0.28, Spec 04 v1.3–v1.4, Spec 16 v1.19–v1.23), and two fixes to the analysis.
 
 **Existing workspaces:** the engine version moves from 1.2.0 to **1.2.4** (1.2.3: phases; 1.2.4:
 the take-off power time limit's name), so the next Sync offers to re-analyse every stored flight.
@@ -63,6 +63,9 @@ Say yes once. No exceedance changes on the 127 test logs.
   moves the workspace's copy and its unshared logs to Drive's trash (Q2). Removing EIS's access in
   the Google account turns sync off for every workspace on that computer, nothing deleted (Q3). A
   Drive copy deleted elsewhere turns sync off here without touching local data.
+- **Which app is running** (Spec 14 v0.27). The same pages run in the browser, on a local server
+  and on the server Claude Desktop's extension starts; a small label in the header now says which
+  (*In browser*, *Local server*, *Claude Desktop*), and Settings → App's About spells it out.
 - **CLI:** `slingology-eis drive-auth [--no-browser] [--forget]` and
   `slingology-eis drive {status|link|unlink|sync|discover|delete}`.
 - **Dependencies:** `certifi` (Google's TLS on a Python with no CA certificates of its own, such as
