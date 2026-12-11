@@ -3504,6 +3504,8 @@
 </tr>
 </tbody>
 </table>
+<p><img alt="Manifold pressure at full power on G3X and AXIS logs" src="https://alchemygeek.github.io/Rotax9iSEIS/assets/paper/map-by-log-source.png" /></p>
+<p><em>Figure 1. Manifold pressure at full power as each avionics logs it, flights to 4 November 2026. (a) Forty seconds of one segment from each source, chosen as the segment whose MAP swing is closest to that source's median (G3X 11 August, AXIS 16 October); MAP is shown about its median. (b) MAP swing against rpm swing for all 99 segments; the outlined markers are the medians of the table above.</em></p>
 <p>The AXIS logs a manifold pressure that moves with engine speed second by second. The G3X logs a smoothed, delayed version of it: about a third of the swing, one second late. The ECU's own power figure, which reaches both avionics over the same CAN bus, is the same at a given rpm on both; and a relation fitted between power, MAP and rpm on AXIS data (§7.5) fits G3X data to 1.35 points below 5,500 rpm, where the engine is steady, and to only 4.2 points in the take-off band, where it is not. What filtering the G3X applies is not known from the logs.</p>
 <p>Three consequences follow, and they recur through this paper. A metric built on manifold pressure is not comparable across the avionics change without accounting for the source (§7.5). A comparison of "recent flights against the reference" that straddles a change of source can report a change in the engine that is a change in the logger (§10). And the logs are sampled at about 1 Hz, which limits what can be said about anything that cycles every few seconds: the period of the take-off cycle in §12 is what a 1 Hz log resolves, not a measurement of the true period.</p>
 <p>Oil and coolant temperature do not show a source difference: in stable cruise within eight weeks either side of the avionics change, with OAT, power and airspeed accounted for, AXIS minus G3X is +1.2 ± 1.6 °F for oil and −0.8 ± 1.0 °F for coolant (28 cruise segments, 14 flights).</p>
@@ -3762,6 +3764,8 @@
 </tr>
 </tbody>
 </table>
+<p><img alt="Fuel flow per unit of ECU power against throttle position" src="https://alchemygeek.github.io/Rotax9iSEIS/assets/paper/eco-power-step.png" /></p>
+<p><em>Figure 2. ECU fuel flow per 100 points of ECU power against throttle position, at 5,350–5,500 rpm, on the five flights with a throttle channel (2,587 samples). Dots are band medians, bars the interquartile range, n the samples in each band. The shaded band is the Operators Manual's stated ECO/POWER threshold.</em></p>
 <p>Fuel flow per unit of power is flat up to 96 % throttle while power rises from 73 to 84 %, so the ratio is not simply following power. Between 96 % and 98 % it steps up by about a quarter (8.8 to about 11.0 gal/h per 100 points), and mean EGT falls by about 55 °F between 96 % and 99 %. Both are the direction enrichment gives, and the step straddles the OM's stated threshold. The 97 % and 98 % bands hold 40 and 21 samples, so where exactly the step falls is not resolved; each band draws on four or five flights. Fuel flow here is the ECU's computed value, not a measured flow.</p>
 <p>The same table shows what part throttle does to manifold pressure near full power: at 5,350–5,500 rpm, MAP falls from 42.8 inHg at 100 % throttle to 41.3 at 99 %, 40.0 at 98 % and 38.7 at 97 % — about 1.3 to 1.5 inHg per percent.</p>
 <p>What this does not yet give is mode detection on a log without a throttle channel, which is most logs. If fuel flow per unit of power separates the two maps on its own, the mode could be inferred from channels every log has, and the cruise fuel-flow comparison that was retired as a topic (§7.7) could return on a sound footing. That is untested and is an open question (§15).</p>
@@ -4079,6 +4083,8 @@
 <li><strong>Cylinder 2 now carries the recent shift</strong> in Trends: its deviation averages −14.1 °F over the last seven flights against −9.1 °F for the reference (z = −2.3).</li>
 <li>No EGT maximum or EGT split limit has ever been approached (highest spread 70 °F against 392 °F).</li>
 </ul>
+<p><img alt="Cruise EGT spread against engine hours" src="https://alchemygeek.github.io/Rotax9iSEIS/assets/paper/egt-spread-trend.png" /></p>
+<p><em>Figure 3. Cruise-mean EGT spread per flight against engine hours, 65 flights, by log source. The line is the least-squares trend over all flights (+0.105 °F per engine hour, R² 0.39); the dotted line marks the change of avionics.</em></p>
 <h3 id="73-oil-and-coolant-temperature-peaks">7.3 Oil and coolant temperature peaks<a class="headerlink" href="#73-oil-and-coolant-temperature-peaks" title="Permanent link">&para;</a></h3>
 <p>OM limit 248 °F for both (E1). Each topic compares the flight's peak with the aircraft's usual peak in the same OAT band; the limit itself belongs to the limits topic (§7.1).</p>
 <p><strong>Findings, Edition 0.5 (n = 65):</strong></p>
@@ -4177,6 +4183,8 @@
 </tbody>
 </table>
 <p>Below about 5,540 rpm, full-throttle MAP is flat; above it MAP rises with engine speed across the take-off band. The relation holds on data it was not fitted on: 1,007 full-throttle samples below the knee from three later flights sit within 0.23 inHg rms of it. The uncertainties are those of the fit and are optimistic, since consecutive 1 Hz samples are not independent. Where the ramp stops rising is not fitted.</p>
+<p><img alt="Full-throttle manifold pressure against engine speed" src="https://alchemygeek.github.io/Rotax9iSEIS/assets/paper/boost-ramp.png" /></p>
+<p><em>Figure 4. Full-throttle manifold pressure against engine speed on AXIS logs, 14 October to 4 November 2026, moved to sea level and 15 °C with the fitted altitude and OAT terms. The fit uses 951 samples from 8 flights; the 597 at or below the 5,700 rpm take-off setpoint are drawn. Open markers are full-throttle samples at 5,350–5,500 rpm from three later flights, not used in the fit.</em></p>
 <p><strong>A power relation.</strong> On AXIS samples at 5,300 rpm and above (5,407 samples, 12 flights), the ECU's power figure follows</p>
 <p>power % = −86.24 + 2.139 × MAP (inHg) + 0.01584 × rpm − 0.216 × (OAT − 15 °C) − 0.103 × pressure altitude (1,000 ft)</p>
 <p>to 1.13 points rms, and 1.27 points when each flight is predicted from the others. Together with the ramp this says how steeply power rises with engine speed: about 1.6 points per 100 rpm below the knee and about 7.1 points per 100 rpm above it. From the knee to the propeller's 5,700 rpm setpoint, full-throttle MAP rises about 4.2 inHg and power about 11.5 points.</p>
@@ -4218,6 +4226,8 @@
 </tbody>
 </table>
 <p>The as-built row reproduces Edition 0.4 (R² 0.64, residual 0.84 inHg), and the capture itself is reproduced exactly from the samples. More than half of what the model leaves unexplained is where engine speed sat during the capture. With that accounted for, flights logged by the AXIS read about 1 inHg higher than flights logged by the G3X, which is the direction §2.5 predicts: the G3X's smoothed, delayed MAP is still catching up during a capture that lasts a median 14 seconds.</p>
+<p><img alt="Captured take-off MAP against model predictions" src="https://alchemygeek.github.io/Rotax9iSEIS/assets/paper/takeoff-map-model.png" /></p>
+<p><em>Figure 5. Captured take-off manifold pressure against what a model predicts, 58 flights (51 G3X, 7 AXIS). (a) The topic as built: pressure altitude and OAT. (b) With the median engine speed of the capture window and the log source added. The grey line is equality.</em></p>
 <p>A static propeller does not explain the scatter. On take-off rolls to 4 November, rpm first reaches 5,500 at a median indicated airspeed of 27 kt, and from the 20–30 kt band on its median is at or near the 5,700 rpm setpoint: the capture samples a governing propeller.</p>
 <p><strong>Reading the topic in the light of this.</strong></p>
 <ul>
@@ -4337,6 +4347,8 @@
 </tr>
 </tbody>
 </table>
+<p><img alt="Fuel pressure against manifold pressure" src="https://alchemygeek.github.io/Rotax9iSEIS/assets/paper/fuel-pressure-vs-map.png" /></p>
+<p><em>Figure 6. Segment-median fuel pressure against segment-median manifold pressure, 561 segments from four conditions on 65 flights (segment counts in the key). Solid line: least-squares fit, −0.053 psi per inHg. Dashed line: what an absolute rail-pressure reading would show with a regulator holding a fixed pressure above the manifold, drawn from the idle median. Dotted lines: the Operators Manual's 46 and 51 psi figures.</em></p>
 <p>Manifold pressure ranges over about 28 inHg (about 14 psi) and fuel pressure over less than 2 psi: −0.05 psi per inHg of MAP, where a gauge reading absolute rail pressure with a regulator holding a fixed pressure above the manifold would show +0.49. The reading is the same on both avionics. The logged value behaves as the pressure <em>above</em> manifold pressure, regulated to about the OM's 46 psi figure — so it sits on that figure by design and crosses it constantly. An investigation of the owner's question about these readings reached the same place by another route: 99.9 % of engine-running time lies inside the 42–50 psi band the cockpit gauge is configured to show as normal. Confidence is moderate, because the logs carry no absolute pressure to compare with; what the channel measures is a question for the avionics installer.</p>
 <p><strong>The idle minimum is a steady floor.</strong> Rpm is below 1,800 for 30 s or more on 28 of 65 flights. An investigation found a stable plateau, not a hunt: a median idle minimum of 1,790 rpm on both avionics, moving with power at zero lag, with a prominent cycle in 5 of 166 idle segments, unchanged across the season. It is consistent with an idle setting slightly below the OM figure, which is a question for a mechanic; the logs cannot show the adjustment history.</p>
 <p><strong>The low-voltage events are the start and shutdown signature.</strong> Edition 0.4 listed two low-voltage events as "artefacts to confirm". An investigation found the same signature on 25 of 63 flights then on file, always at engine start or shutdown and never in flight; only two became events because the limit is gated at 1,000 rpm and on those two rpm was briefly above it while voltage was still rising or already falling.</p>
@@ -4578,6 +4590,7 @@
 </tr>
 </tbody>
 </table>
+<p>A fourth notebook written for this edition draws the six figures from the same selections and fits as these tables and adds no finding. Engine speed in the figures is drawn no higher than the 5,700 rpm take-off setpoint.</p>
 <h3 id="114-how-far-to-trust-an-ai-written-investigation">11.4 How far to trust an AI-written investigation<a class="headerlink" href="#114-how-far-to-trust-an-ai-written-investigation" title="Permanent link">&para;</a></h3>
 <p>A reader should ask of this section what the paper asks of every topic: what is the evidence, and how often is it wrong. The preparation of this edition re-derived the central claims of the five November notebooks. Three of the five contained an error of interpretation.</p>
 <ul>
@@ -4761,7 +4774,7 @@
 <tr>
 <td>0.5</td>
 <td>December 2026</td>
-<td><strong>Dataset:</strong> 65 flights from 128 logs, 28.2–134.7 engine hours, 81.6 airborne hours; AXIS aircraft log as a fourth source; configuration events as a dimension of the data (§2.4). <strong>New:</strong> what a logged channel is — the G3X smooths and delays manifold pressure (§2.5); Investigations as a third kind of analysis, eight notebooks, and how often AI-written investigations were wrong (§11); the take-off rpm and manifold-pressure cycle as a case study (§12). <strong>Changed readings:</strong> ECO/POWER observed on throttle-logged flights (§4); the take-off MAP model fits a boost ramp, and Edition 0.4's top Trends change was largely the log source (§7.5); fuel pressure is a manifold-referenced reading, with OM two-figure levels replacing "exceedances" (§3.3, §7.6); EGT spread is a slow drift, its shift flag cleared (§7.2); coolant and oil peaks separated (§7.3); idle and low-voltage readings explained by investigations (§7.6). <strong>Findings updated</strong> throughout from engine 1.2.4. The engine-speed maximum is not tabulated.</td>
+<td><strong>Dataset:</strong> 65 flights from 128 logs, 28.2–134.7 engine hours, 81.6 airborne hours; AXIS aircraft log as a fourth source; configuration events as a dimension of the data (§2.4). <strong>New:</strong> what a logged channel is — the G3X smooths and delays manifold pressure (§2.5); Investigations as a third kind of analysis, eight notebooks, and how often AI-written investigations were wrong (§11); the take-off rpm and manifold-pressure cycle as a case study (§12). <strong>Changed readings:</strong> ECO/POWER observed on throttle-logged flights (§4); the take-off MAP model fits a boost ramp, and Edition 0.4's top Trends change was largely the log source (§7.5); fuel pressure is a manifold-referenced reading, with OM two-figure levels replacing "exceedances" (§3.3, §7.6); EGT spread is a slow drift, its shift flag cleared (§7.2); coolant and oil peaks separated (§7.3); idle and low-voltage readings explained by investigations (§7.6). <strong>Findings updated</strong> throughout from engine 1.2.4. The engine-speed maximum is not tabulated. <strong>Figures:</strong> six, the first in any edition, drawn in the owner's workspace from the same data as the tables.</td>
 </tr>
 </tbody>
 </table>
