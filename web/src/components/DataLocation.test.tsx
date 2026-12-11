@@ -97,6 +97,12 @@ describe("DataLocationPanel", () => {
     expect(sessionStorage.getItem("eis.dataLocationOutcome")).toBeNull();
   });
 
+  it("after moving synced workspaces, warns that the old copy is still linked to Google Drive (Spec 17 v0.11)", async () => {
+    sessionStorage.setItem("eis.dataLocationOutcome", JSON.stringify({ action: "move", path: "/Volumes/Drive/EIS", previous_path: LOC.path, drive_synced: 2 }));
+    render(<DataLocationPanel panelStyle={PANEL} titleStyle={PANEL} />);
+    expect(await screen.findByText(/2 workspaces in it are still linked to Google Drive: don't open the old copy with EIS again/)).toBeTruthy();
+  });
+
   it("a folder set in the Claude Desktop extension says so and can still be changed here", async () => {
     state.loc = { ...LOC, path: "/Users/pilot/src/eis/data", source: "chosen", chosen_by: "extension" };
     render(<DataLocationPanel panelStyle={PANEL} titleStyle={PANEL} />);

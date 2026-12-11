@@ -30,9 +30,13 @@ export function assessmentText(a: DataLocationAssessment): string {
   }
 }
 
-export function outcomeText(c: Pick<DataLocationChange, "action" | "path" | "previous_path">): string {
+export function outcomeText(c: Pick<DataLocationChange, "action" | "path" | "previous_path" | "drive_synced">): string {
   if (c.action === "move") {
-    return `Your data now lives in ${c.path}. The previous copy is still in ${c.previous_path}; you can delete it once you're happy.`;
+    const moved = `Your data now lives in ${c.path}. The previous copy is still in ${c.previous_path}; you can delete it once you're happy.`;
+    const n = c.drive_synced ?? 0;
+    if (n === 0) return moved;
+    // Spec 17 v0.11: the old copy is linked to the same Drive folders.
+    return `${moved} ${plural(n, "workspace")} in it ${n === 1 ? "is" : "are"} still linked to Google Drive: don't open the old copy with EIS again — not from the Claude Desktop extension either, if it points there — or Drive will see two computers changing the same workspace${n === 1 ? "" : "s"}.`;
   }
   if (c.action === "use_existing") return `Now using the data in ${c.path}. Your previous data is unchanged.`;
   return `Starting fresh in ${c.path}.`;

@@ -1040,6 +1040,8 @@ export interface DataLocationChange {
   action: "move" | "use_existing" | "start_fresh";
   path: string;
   previous_path: string | null;
+  /** Spec 17 v0.11: after a move, how many workspaces sync with Google Drive (the old copy holds the same links). */
+  drive_synced?: number;
   location: DataLocation;
 }
 

@@ -72,7 +72,7 @@ function Chooser({ fixedTarget, onCancel }: { fixedTarget?: DataLocationTarget; 
     try {
       const result = await client.changeDataLocation(target);
       try {
-        sessionStorage.setItem(OUTCOME_KEY, JSON.stringify({ action: result.action, path: result.path, previous_path: result.previous_path }));
+        sessionStorage.setItem(OUTCOME_KEY, JSON.stringify({ action: result.action, path: result.path, previous_path: result.previous_path, drive_synced: result.drive_synced }));
       } catch { /* the message is a convenience; the change has happened */ }
       window.location.reload();
     } catch (e) {

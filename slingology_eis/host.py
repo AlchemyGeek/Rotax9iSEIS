@@ -2247,6 +2247,9 @@ def op_change_data_location(params: dict, ctx: dict) -> Any:
         _emit(ctx, "data_location", {"active": True, **update})
 
     _emit(ctx, "data_location", {"active": True, "phase": "starting"})
+    # Spec 17 v0.11: changes waiting for Drive go before the data moves, so
+    # the copy carries nothing that only the old folder still owed Drive.
+    drive_on_close(ctx)
     try:
         result = data_location.change(_location_target(params), on_progress=on_progress)
     except data_location.DataLocationError as e:
@@ -2254,7 +2257,22 @@ def op_change_data_location(params: dict, ctx: dict) -> Any:
     finally:
         _emit(ctx, "data_location", {"active": False})
     _open_data_root(ctx)
+    result = {**result, "drive_synced": _drive_synced_count(ctx) if result.get("action") == "move" else 0}
+    # …and the workspace now open pulls, as when the server starts (§8).
+    if _drive_enabled(ctx) and sys.platform not in ("emscripten", "wasi"):
+        threading.Thread(target=drive_on_open, args=(ctx,), daemon=True).start()
     return {**result, "location": op_get_data_location({}, ctx)}
+
+
+def _drive_synced_count(ctx: dict) -> int:
+    """How many workspaces in the data root sync with Drive (after a move,
+    the old copy holds the same links)."""
+    from .drive import sync as _ds
+    try:
+        return sum(1 for e in ws.load_registry(ctx["registry_path"]).workspaces
+                   if _ds.is_linked(ctx["workspaces_root"] / e.id))
+    except Exception:  # noqa: BLE001 — a count for a message, never a failure
+        return 0
 
 
 def op_get_data_location_progress(params: dict, ctx: dict) -> Any:

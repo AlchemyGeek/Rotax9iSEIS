@@ -229,6 +229,25 @@ def test_settings_travel_without_this_machines_last_view(drive, machines, tmp_pa
 
 # ── Conflicts (Spec 17 §9) ──────────────────────────────────────────────────
 
+def test_moving_the_data_location_sends_what_drive_is_owed_first_and_counts_the_links(drive, machines, tmp_path):
+    """Spec 17 v0.11: pending pushes go before the data is copied; the move
+    reports how many workspaces sync (the old copy keeps the same links)."""
+    a = machines("a")
+    _a_with_flights(a, _logs_folder(tmp_path))
+    a.call("drive_link_workspace")
+    fid = ws.list_flight_ids(a.ws_dir)[0]
+    a.call("save_annotation", {"flight_id": fid, "ref": {"kind": "flight"}, "note": "before the move"})
+    assert "annotations.json" in a.call("drive_status")["workspace"]["pending_changes"]
+    got = a.call("change_data_location", {"path": str(tmp_path / "moved")})
+    assert got["action"] == "move" and got["drive_synced"] == 1
+    assert a.ws_dir.is_relative_to(tmp_path / "moved")
+    st = a.call("drive_status")["workspace"]
+    assert st["linked"] and st["pending_changes"] == []                 # sent before the copy, not owed by it
+    folder = drive.list_children(ds.layout(drive).workspaces_id)[0]
+    ann = next(f for f in drive.list_children(folder.id) if f.name == "annotations.json")
+    assert b"before the move" in drive.download(ann.id)
+
+
 def _filter(m: Machine, value: int) -> None:
     with m.active():
         store = ws.load_filters(m.ws_dir)
