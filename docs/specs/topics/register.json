@@ -170,7 +170,7 @@
       "limit_id": "rpm_takeoff_max",
       "aircraft": "N117ZS",
       "cause": "3a",
-      "evidence": "Prop-governor overshoot on power application; every reading above 5,800 rpm is formally an exceedance of the maximum rpm limit, and whether action is required is for the Maintenance Manual Line to say; a 40–90 rpm power-up overshoot is worth mentioning to whoever maintains the propeller governor.",
+      "evidence": "Engine speed at full power is held by the propeller governor on this constant-speed installation, not by the FADEC; the limit stays a hard ceiling, and whether a reading requires action is for the Maintenance Manual Line to say.",
       "register_ref": "D17"
     }
   ]
