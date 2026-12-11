@@ -102,6 +102,7 @@ home page, *Logs, flights and workspaces*, export and import, documents, the set
 the glossary and the privacy policy mention sync. *Install the extension* describes the data
 folder setting as a starting point; the OM limits page names the take-off power time limit per
 engine; *Phases of flight* describes ground speed and the taxi-in.
+
 - **Research paper, Edition 0.5** (`docs/ROTAX 91XiS Engine Data Analytics.md`, also on the
   documentation site): 65 flights re-derived from engine 1.2.4 analyses; new sections on what a
   logged channel is (G3X and AXIS manifold pressure), Investigations and how far to trust them,
