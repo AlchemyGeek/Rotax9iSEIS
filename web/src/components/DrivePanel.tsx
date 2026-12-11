@@ -8,6 +8,7 @@ import type { DriveSyncResult } from "../lib/drive";
 import type {
   DriveConflict, DriveDeletePlan, DriveDiscovered, DriveDocumentsSwitch, DriveSignIn, DriveStatus,
 } from "../types/contract";
+import { endDriveActivity, setDriveActivity, startDriveActivity, useDriveActivity } from "../lib/driveActivity";
 
 // Spec 17 §14–§15, Spec 14 (Settings → App) — sync with the pilot's Google
 // Drive: sign-in, the workspace's switch, conflicts, the aircraft's
@@ -67,13 +68,14 @@ const WORKING_CSS = `
 // Shown at least this long, so a quick sync is seen to happen, not flicker.
 const MIN_WORKING_MS = 900;
 
-function Working({ label }: { label: string }) {
-  const [secs, setSecs] = useState(0);
+function Working({ label, startedAt }: { label: string; startedAt: number }) {
+  const since = () => Math.floor((Date.now() - startedAt) / 1000);
+  const [secs, setSecs] = useState(since);
   useEffect(() => {
-    const started = Date.now();
-    const t = window.setInterval(() => setSecs(Math.floor((Date.now() - started) / 1000)), 1000);
+    const t = window.setInterval(() => setSecs(since()), 1000);
     return () => window.clearInterval(t);
-  }, [label]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [label, startedAt]);
   return (
     <div role="status" aria-live="polite" data-testid="drive-working" className="drive-working"
       style={{ position: "relative", overflow: "hidden", display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 600, color: "var(--text-primary)",
@@ -95,15 +97,16 @@ function Working({ label }: { label: string }) {
 export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperties; titleStyle: CSSProperties }) {
   const caps = useCapabilities();
   const [status, setStatus] = useState<DriveStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [working, setWorking] = useState<string | null>(null);
+  // Spec 14 v0.28: what Drive is doing lives outside this page, so leaving
+  // Settings mid-sync and coming back still shows it.
+  const { working, startedAt, note, error } = useDriveActivity();
+  const setError = (e: string | null) => setDriveActivity({ error: e });
   const busy = working !== null;
   const [signIn, setSignIn] = useState<DriveSignIn | null>(null);
   const [plan, setPlan] = useState<DriveDeletePlan | null>(null);
   const [docs, setDocs] = useState<DriveDocumentsSwitch | null>(null);
   const [docsPlan, setDocsPlan] = useState<DriveDeletePlan | null>(null);
   const [found, setFound] = useState<DriveDiscovered[] | null>(null);
-  const [note, setNote] = useState<string | null>(null);
   const polling = useRef<number | null>(null);
 
   const refresh = useCallback(async () => {
@@ -129,20 +132,18 @@ export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperti
   // Every Drive action goes through here: `label` says what is happening
   // while it runs, `done` what happened when it finishes.
   const run = async <T,>(label: string, what: () => Promise<T>, done?: string | ((r: T) => string)) => {
-    setWorking(label);
-    setNote(null);
     const started = Date.now();
+    const id = startDriveActivity(label);
     try {
       const r = await what();
-      if (done) setNote(typeof done === "string" ? done : done(r));
-      setError(null);
+      setDriveActivity({ note: done ? (typeof done === "string" ? done : done(r)) : null, error: null });
     } catch (e) {
       setError(message(e));
     } finally {
       await refresh();
       const left = MIN_WORKING_MS - (Date.now() - started);
       if (left > 0) await new Promise((r) => window.setTimeout(r, left));
-      setWorking(null);
+      endDriveActivity(id);
     }
   };
   const syncDone = (r: { sync?: DriveSyncResult }) => syncSummary(r?.sync);
@@ -207,7 +208,7 @@ export function DrivePanel({ panelStyle, titleStyle }: { panelStyle: CSSProperti
       </div>
 
       {error && <div role="alert" style={{ fontSize: 12, color: "var(--severity-limit)", marginBottom: 8 }}>{error}</div>}
-      {working && <Working label={working} />}
+      {working && <Working label={working} startedAt={startedAt ?? Date.now()} />}
       {!working && note && <div role="status" style={{ fontSize: 12, color: "var(--text-secondary)", marginBottom: 8 }}>✓ {note}</div>}
 
       {!status && !error && <div style={NOTE}>Checking…</div>}

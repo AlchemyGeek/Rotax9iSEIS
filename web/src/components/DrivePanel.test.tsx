@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { DrivePanel } from "./DrivePanel";
 import { resetCapabilities } from "../lib/capabilities";
+import { driveActivity, resetDriveActivity } from "../lib/driveActivity";
 import type { DriveAuth, DriveDocumentsSwitch, DriveStatus, DriveWorkspaceStatus } from "../types/contract";
 
 // Spec 17 §14–§15, Spec 14 Settings → App — the Google Drive panel's states.
@@ -80,6 +81,7 @@ describe("DrivePanel", () => {
     google.requested = 0;
     google.revoked = [];
     resetCapabilities();
+    resetDriveActivity();
   });
 
   it("says plainly when no Google client is configured", async () => {
@@ -170,11 +172,29 @@ describe("DrivePanel", () => {
     expect(screen.queryByTestId("drive-working")).toBeNull();
   });
 
+  it("a sync goes on when Settings is left, and coming back shows it, then what it did (Spec 14 v0.28)", async () => {
+    let release!: () => void;
+    state.hold = new Promise<void>((r) => { release = r; });
+    const first = render(<DrivePanel panelStyle={PANEL} titleStyle={PANEL} />);
+    fireEvent.click(await screen.findByText("Sync now"));
+    await screen.findByTestId("drive-working");
+    first.unmount();
+    expect(driveActivity().working).toBe("Syncing with Google Drive…");
+    render(<DrivePanel panelStyle={PANEL} titleStyle={PANEL} />);
+    expect((await screen.findByTestId("drive-working")).textContent).toContain("Syncing with Google Drive…");
+    expect(screen.getByText("Syncing…")).toBeTruthy();
+    release();
+    expect(await screen.findByText(/sent 1 change and 1 log/)).toBeTruthy();
+    expect(screen.queryByTestId("drive-working")).toBeNull();
+    expect(ops().filter((o) => o === "drive_sync_workspace")).toHaveLength(1);
+  });
+
   it("in the browser, signs in with Google's own window and hands the token to the engine", async () => {
     state.browser = true;
     state.status = { auth: { backend: "browser", configured: true, signed_in: false }, workspace: { ...WS }, aircraft: null };
     render(<DrivePanel panelStyle={PANEL} titleStyle={PANEL} />);
-    fireEvent.click(await screen.findByText("Sign in with Google"));
+    await screen.findByText(/in this browser/);          // the browser's panel, not the first render's
+    fireEvent.click(screen.getByText("Sign in with Google"));
     expect(await screen.findByText(/pilot@example.invalid/, {}, { timeout: 3000 })).toBeTruthy();
     expect(google.requested).toBe(1);
     expect(state.calls.find((c) => c.op === "drive_browser_token")?.params).toEqual(

@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { NavLink } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import { getEngineClient } from "../lib/engineClient";
 import { appSettings as fixtureAppSettings, workspaceRegistry as fixtureWorkspaceRegistry } from "../lib/fixtures";
 import type { WorkspaceRegistryEntry } from "../types/contract";
@@ -8,6 +8,7 @@ import { useShiftHistoryAttention } from "../lib/shiftHistoryAttention";
 import { ImportWorkspaceDialog } from "./ImportWorkspaceDialog";
 import { NewWorkspaceDialog } from "./NewWorkspace";
 import { setTheme, useTheme } from "../lib/theme";
+import { useDriveActivity } from "../lib/driveActivity";
 import { RUNTIME_LABEL, RUNTIME_TEXT, runtimeOf, useCapabilities } from "../lib/capabilities";
 import { dismissMovedNote, takeMovedNote } from "../lib/moveWorkspace";
 
@@ -223,6 +224,7 @@ export function NavShell({ right, children }: { right?: ReactNode; children: Rea
   // (features.research), hidden on an older host — a feature gate, never a
   // host-kind check.
   const caps = useCapabilities();
+  const drive = useDriveActivity();
   const research = caps?.features.research === true;
   return (
     <div
@@ -267,6 +269,21 @@ export function NavShell({ right, children }: { right?: ReactNode; children: Rea
                 border: "1px solid var(--border)", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
               {RUNTIME_LABEL[runtimeOf(caps)]}
             </span>
+          )}
+          {/* Spec 14 v0.28: a Drive sync is seen from every page, not only Settings. */}
+          {drive.working && (
+            <Link to="/settings?tab=app" data-testid="drive-activity" title={drive.working}
+              style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 600, padding: "2px 8px",
+                borderRadius: 9, background: "var(--brand-fill)", border: "1px solid var(--brand-tint)", color: "var(--text-primary)",
+                textDecoration: "none", whiteSpace: "nowrap" }}>
+              <svg width="11" height="11" viewBox="0 0 14 14" aria-hidden="true">
+                <circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--border)" strokeWidth="2" />
+                <path d="M7 1.5 A5.5 5.5 0 0 1 12.5 7" fill="none" stroke="var(--brand-tint)" strokeWidth="2" strokeLinecap="round">
+                  <animateTransform attributeName="transform" type="rotate" from="0 7 7" to="360 7 7" dur="0.9s" repeatCount="indefinite" />
+                </path>
+              </svg>
+              Google Drive…
+            </Link>
           )}
           <WorkspaceSwitcher />
           <nav style={{ display: "flex", gap: 4 }}>

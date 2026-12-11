@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import nbFixture from "../fixtures/research-notebook.json";
 import { FORBIDDEN_UI_WORDS } from "../lib/research";
 import { resetCapabilities } from "../lib/capabilities";
+import { resetDriveActivity, setDriveActivity } from "../lib/driveActivity";
 
 // Spec 16 D15 (Spec 06 v1.0), Spec 03 v0.34 — Research home is the
 // notebooks, as cards from list_studies' card fields (Spec 16 §5.5), and the
@@ -244,6 +245,13 @@ describe("Nav gating", () => {
     render(<MemoryRouter><NavShell><div /></NavShell></MemoryRouter>);
     await screen.findByText("Journal");
     await waitFor(() => expect(screen.queryByTestId("nav-research")).toBeNull());
+  });
+  it("the header shows a Drive sync from every page (Spec 14 v0.28)", async () => {
+    setDriveActivity({ working: "Syncing with Google Drive…", startedAt: Date.now() });
+    render(<MemoryRouter><NavShell><div /></NavShell></MemoryRouter>);
+    expect((await screen.findByTestId("drive-activity")).getAttribute("title")).toBe("Syncing with Google Drive…");
+    act(() => resetDriveActivity());
+    await waitFor(() => expect(screen.queryByTestId("drive-activity")).toBeNull());
   });
   it("the header says which app is running (Spec 14 v0.27)", async () => {
     render(<MemoryRouter><NavShell><div /></NavShell></MemoryRouter>);
