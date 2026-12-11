@@ -1,13 +1,13 @@
 # SlingologyEIS — Backlog
 
-Last updated: December 10, 2026 (1.2.4: Google Drive sync, Spec 17)
+Last updated: December 11, 2026 (backlog review after 1.2.4)
 Toolkit version: 1.2.4 (engine 1.2.4) · Research paper: Edition 0.4 (draft for review)
 
 Open work, organised by the spec or area that owns it. Everything completed is in
 [CHANGELOG.md](CHANGELOG.md); this file no longer carries struck-through history.
 Each item names its type — **code**, **design**, **research**, **docs** — and, where one exists,
 the spec section that already designed it. Nothing here is scheduled; the next phase of the
-program is decided when the current screen reviews finish (see §2).
+program is the owner's call.
 
 ---
 
@@ -29,9 +29,7 @@ setup. The browser mode's static site already runs on any static host.
 ### P3. Google Drive sync — after 1.2.4
 **Type:** release/design · **Owner:** Spec 17 (§13, §16)
 Sync shipped in 1.2.4 (Spec 17), replacing the old question of how a browser workspace reaches a
-second device. Open: move the Google consent screen from *Testing* to *Production* (verification
-with the published privacy policy) — until then only listed test accounts can sign in and their
-sign-in lapses every 7 days; Q4 (a referenced log whose folder became unreachable); whether the
+second device. The Google consent screen is in *Production*. Open: Q4 (a referenced log whose folder became unreachable); whether the
 log pool should ever drop logs; cache eviction if a fleet workspace makes kept logs large; the
 bench sees a Drive document only once a tool has fetched it.
 
@@ -41,9 +39,6 @@ AXIS logs at ~0.83 Hz; the loader puts them on a 1-second grid (filled rows flag
 engine's row-counting paths (airborne minutes, phase minutes, overboost blocks, ECU run
 durations, cruise dwell, smoothing windows) stay correct. The honest long-term fix is
 `elapsed_s` arithmetic throughout. Hardening, not urgent.
-
-### P5. Web test hygiene — done (1.1.0)
-`npx vitest run` exits 0 (298 tests) since the `research` branch's Session F.
 
 ### P9. Investigations — after 1.1.0
 **Type:** code/release · **Owner:** Spec 16 (§9 open questions, §3.2 F13)
@@ -55,9 +50,9 @@ durations, cruise dwell, smoothing windows) stay correct. The honest long-term f
   capitals ("prop balance" matched five airports).
 - **Q7** time zone at irregular zone boundaries (a lat/lon → zone table) when a user's flights
   need it; **Q8** opening another install's workspace folder in place, if wanted.
-- **Records (D20)**: RC8–RC10 (no `find` on a sheet, the bench's `eis.document(…, sheet=)`, the
-  index cache) await the owner's confirmation. `.xls`, `.ods` and live spreadsheet links are not
-  read (RC1); revisit if an owner's records come only that way.
+- **Records (D20)**: `.xls`, `.ods` and live spreadsheet links are not read (RC1); revisit if an
+  owner's records come only that way. Spec 16 §3.10 still shows RC8–RC10 as pending; the owner
+  confirmed them (Dec 11, 2026).
 - **Website → extension**: D17's *Move my workspace* exists; the website could also offer it on the
   install page itself once someone converts.
 
@@ -76,20 +71,6 @@ Spec 13 first imagined.
 
 ## 2. Screens, workflows and program direction
 
-### U1. Screen reviews still open
-**Type:** design · **Owner:** Spec 03, Spec 14
-Each web screen is being re-evaluated for relevance and value, one at a time (Oct 7–15: Baselines
-→ Settings, Notes → Journal, ECU retired, Flight view restructured, Flights Sync/Add logs).
-Remaining: **Journal as built** (Spec 14 v0.10's register of decisions in force). After that the
-next phase of the program is chosen.
-
-### U2. Research mode
-**Type:** design · **Owner:** Spec 06 (number reserved; not in the nav until designed)
-Review a metric outside expected thresholds over many flights — improving, worsening or stable —
-and a path from an Explore finding to the operational side (Spec 03 principle 6). Must follow the
-spec format and numbering. Depends on and feeds: change-point detection (T4), the Research-status
-topics in §4, and C5/C6.
-
 ### U3. Insights under the program principles
 **Type:** design · **Owner:** Spec 11 (drafted v0.1, paused by decision)
 The Oct 4 reset: (1) the OM is the only predefined rule; (2) the user overrides OM limits through
@@ -98,12 +79,14 @@ operations; (4) the user has tools to analyse anomalies and silences them as the
 severity-based policy. Decided for Spec 11 so far: observation insights on by default with their
 settings shown on the card; severity as a display label only; three silencing levels —
 acknowledge one insight on one flight (not built), filter workspace-wide (built, Spec 09),
-disable a topic (built, Spec 14). To be reassessed after U1.
+disable a topic (built, Spec 14).
 
-### U4. Sharing insights and research with other pilots
+### U4. A place for pilots to share findings
 **Type:** design
-Users aren't software engineers, so sharing needs a simple path — possibly a custom website.
-Builds on workspace export/import (shipped 1.0.0) and U6. Community-wide aggregation of data remains out of scope.
+Shipped: workspace export/import (1.0.0) and shareable investigation notebooks (1.1.x). Open: a
+simple place, for pilots who aren't software engineers, to publish and find each other's
+notebooks and findings, possibly a custom website. Community-wide aggregation of data remains out
+of scope.
 
 ### U5. Fleet workspaces
 **Type:** design · **Owner:** Spec 02 §5.6 (interim)
@@ -147,7 +130,7 @@ high point can be read against its conditions. `cruise_da_ft`/`cruise_oat_c` alr
 ### T4. Change-point detection
 **Type:** research → code · **Owner:** Spec 12 §13, Spec 06
 CUSUM or Bayesian change-point per metric, giving a detected step time rather than a window
-mean. Research mode first.
+mean. Research (Spec 06) first.
 
 ### T5. Engine hours as the trend x-axis
 **Type:** research
@@ -219,11 +202,6 @@ xfail test. An authoring decision: wording for an engine with no such limit.
 
 ## 5. Limit filters (Spec 09)
 
-### F1. Rename "overboost" for the 912iS
-**Type:** code · **Owner:** Spec 09 Q9 (deferred)
-A misnomer on a normally aspirated engine (`takeoff_power_time`). Renaming an id needs a filter
-and annotation migration.
-
 ### F2. Phase-scoped bands
 **Type:** design · **Owner:** Spec 09 Q10 (deferred by decision, Oct 11)
 "Tolerate +2 psi, but only in CRUISE." Phase *exclusion* shipped first (Phase 8); a band that
@@ -265,8 +243,8 @@ the panel ever shows a crossing. Decide when Trends next changes.
 
 ### S2. Touch-and-go detection
 **Type:** code
-`LANDING_ROLL` exits only to `TAXI` (IAS < 5 kt, rpm < 2,500) or `SHUTDOWN`; a touch-and-go
-satisfies neither, so every later circuit is misclassified. Stop-and-goes and go-arounds are
+`LANDING_ROLL` exits only to `TAXI` (ground speed held below taxi speed, or IAS < 5 kt with
+rpm < 2,500, since 1.2.3) or `SHUTDOWN`; a touch-and-go satisfies neither, so every later circuit is misclassified. Stop-and-goes and go-arounds are
 handled. Needs a real pattern-work log to confirm before fixing.
 
 ### S3. Mid-log power cycle
@@ -279,7 +257,8 @@ A log with an internal gap over 5 minutes is admitted as *corrupt log*; a mid-lo
 Resolved in 1.0.1–1.0.2: the AXIS names the alert `ENGINE ECU`, and power-up is captured — the
 aircraft log always, the SD-card log sometimes. Still open: `onGroundState` leaves the ground
 within 4–6 s of the detector's liftoff on every AXIS flight and looks like a reliable touchdown
-signal, which would close most of S1's landing-roll-while-taxiing gap. No phase-detection change
+signal, a candidate input for touch-and-go detection (S2); 1.2.3 closed the taxi-in gap with
+ground speed instead. No phase-detection change
 while G3X and AXIS flights share a reference.
 
 ### S5. `log_summary()` on a log with no fuel-flow channel
@@ -298,13 +277,6 @@ real log has the channel; the synthetic test fixtures work around it.
 `cli.py` do (not byte-identical), kept as the characterization tests' independent oracle. Once
 the web UI has a release behind it: delete 01/02/04 or shrink 03/04 to plotting wrappers, and
 rework the characterization tests that run them live.
-
-### H3. Community announcement
-**Type:** docs
-The Discord post draft in the project space, updated for 1.0.1: the hosted site needs no
-install, the documentation site, and the `pip install` path for the server mode.
-
----
 
 ## Descoped, intentionally
 
