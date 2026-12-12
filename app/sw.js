@@ -1,12 +1,12 @@
 self.__EIS_MANIFEST = {
- "release": "a950c3a9f4ddb409",
- "version": "1.2.0",
- "commit": "f1f7caf",
+ "release": "89515fbd3c5f211a",
+ "version": "1.2.4",
+ "commit": "ce30ad9",
  "files": {
   "Silingology-EIS-logo.png": "1b55c3a3c38dab6c",
   "SlingologyEIS_logo_transparent.png": "664ebca64925799c",
-  "assets/browserClient-CfeXzKOH.js": "a6f78f4ece07398f",
-  "assets/engine.worker-DH7J8_d6.js": "9ce92d315e46323f",
+  "assets/browserClient-Dg2raiKe.js": "513143558a7ef1b8",
+  "assets/engine.worker-BksizO1-.js": "f4719bb655ccaa2e",
   "assets/ibm-plex-mono-latin-400-normal-Dm_PoFIZ.woff2": "3c5a451f9ec27a35",
   "assets/ibm-plex-mono-latin-400-normal-O6-GRVqx.woff": "d3d6fff8a9eaa4bf",
   "assets/ibm-plex-mono-latin-500-normal-C_OblDzq.woff2": "756026ff72eb76fd",
@@ -21,17 +21,17 @@ self.__EIS_MANIFEST = {
   "assets/ibm-plex-sans-latin-600-normal-CuJfVYMP.woff2": "8960851d691c054e",
   "assets/ibm-plex-sans-latin-700-normal-Bth3BMcD.woff": "973b42f17d4dbb83",
   "assets/ibm-plex-sans-latin-700-normal-Bxkt5Cjx.woff2": "42e7b0c143c19df9",
+  "assets/index-D8kwKHJ-.js": "55fe0f0f47755acd",
   "assets/index-DTQ4iTQ8.css": "5f90132e842194c5",
-  "assets/index-DYdXDHw9.js": "3878e092ca650d75",
   "eis-mark.png": "458def2bf9afd4cd",
   "eis_icon_square.png": "2ab227ef14a1453e",
-  "engine/slingology_eis-1.2.0-py3-none-any.whl": "70e504ed4184a324",
+  "engine/slingology_eis-1.2.4-py3-none-any.whl": "4db26e631d7a1478",
   "favicon-16.png": "0f9370e4b7acc27d",
   "favicon-180.png": "b0e59135daf5cef7",
   "favicon-32.png": "70d6375315536da2",
   "favicon-512.png": "a6a1b84026eef632",
   "icons.svg": "b45fa506195cfcde",
-  "index.html": "6215b116368322f6",
+  "index.html": "617dd5501b97cc6f",
   "pyodide/MANIFEST.json": "96a8ea32e11f484b",
   "pyodide/numpy-2.2.5-cp313-cp313-pyodide_2025_0_wasm32.whl": "467a88e8c79f9e10",
   "pyodide/pandas-2.3.0-cp313-cp313-pyodide_2025_0_wasm32.whl": "921a819fd1d60b69",
@@ -43,7 +43,7 @@ self.__EIS_MANIFEST = {
   "pyodide/python_stdlib.zip": "1cc90fccf52e5145",
   "pyodide/pytz-2025.2-py2.py3-none-any.whl": "4a449e011aa4eacf",
   "pyodide/six-1.17.0-py2.py3-none-any.whl": "f213e36bbaae4640",
-  "runtime.json": "47bb737d4f50b685"
+  "runtime.json": "3019a7f6d17f2bb5"
  }
 };
 
