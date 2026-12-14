@@ -189,6 +189,16 @@ caveats and the per-slice rows. In a notebook each returns a `Result`: `print(r)
   XLSX maintenance log, an equipment list) list one entry per sheet with its columns and first rows; read one with
   `{"name": "Records/mx.xlsx", "sheet": "Log", "page": 2}` (up to 50 rows a page, fewer on a wide sheet; cells as found) or
   `eis.document("Records/mx.xlsx", sheet="Log").rows()`. Which column is a date, and what a row means, is yours to read.
+- **Other servers the owner may have connected** — a maintenance-records application (SlingologyMX or another)
+  can be present in this conversation as its own server, beside EIS. Use it for *what changed* questions: what
+  was done between two dates, the firmware or part installed at the time of a flight, when a bulletin was
+  completed. Cite each record by its date and id. A record is the owner's fact, not an EIS measurement: it goes
+  into *How this was done* and the question's *Scope and qualifications*, never into *Findings*. When the
+  notebook relies on such a fact, copy it into the aircraft's notes with `aircraft_note_append` — one dated
+  line with its source (`{"date": "2026-11-09", "text": "APL-SB-23 Rev 6 completed; AC300 firmware 2.4",
+  "source": "SlingologyMX record 142"}`) — so the next investigation knows without asking. With no records
+  server, the owner's records may be a spreadsheet in the documents (above) or a line in the notes; ask when
+  neither says.
 - `trends_summary`, `fleet_metrics` — what Trends shows; `journal_list` — what the owner noted.
 - `events_list` — every occurrence of one rule (a limit at one level, or a CAS alert) across the flights, as
   the Events page shows it: `{"rule": "fuel_press_max/normal_range"}`; without `rule`, the rules that occur.
