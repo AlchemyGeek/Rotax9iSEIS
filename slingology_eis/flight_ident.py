@@ -20,7 +20,12 @@ the bundled airport table (slingology_eis/airports/, OurAirports):
                                the US, Canada and Europe); else "longitude"
                                (no airport within ZONE_RADIUS_KM: the
                                longitude's standard offset, a fallback); else
-                               "none" (no GPS fix: UTC)
+                               "none" (no GPS fix: UTC); "previous_flight"
+                               / "next_flight": a session with no fix that
+                               never took off is where the aircraft was —
+                               the airport and zone of the nearest earlier
+                               flight's arrival (else the next one's
+                               departure), set by place_on_ground
     tz_abbrev, tz_zone         "PDT", … where the region says, else "UTC−07:00";
                                the IANA zone where an airport gave it
     end_utc_offset,            the arrival's own zone, by the same rules from
@@ -507,7 +512,106 @@ async def ensure_async(ws_dir: Path, sources, flight_ids: Optional[list] = None,
         done += 1
         if on_progress:
             on_progress({"phase": "identify", "done": k + 1, "total": len(todo)})
+    place_on_ground(ws_dir)
     return {"identified": done, "unreadable": unreadable}
+
+
+# A session placed from a neighbour must be this close to it in time; a
+# gap longer than this may hide a flight the workspace doesn't have.
+PLACE_WITHIN = timedelta(days=14)
+_PLACED = ("previous_flight", "next_flight")
+
+
+@lru_cache(maxsize=512)
+def _airport_index(code_: str) -> Optional[int]:
+    a = airports()
+    for i in range(len(a["ident"])):
+        if code_ in (a["icao"][i], a["ident"][i], a["gps"][i]) or (a["local"][i] and code_ in (a["local"][i], "K" + a["local"][i])):
+            if np.isfinite(a["std"][i]):
+                return i
+    return None
+
+
+def _utc(ident: dict) -> Optional[datetime]:
+    u = ident.get("utc_start")
+    return datetime.fromisoformat(u.rstrip("Z")) if u else None
+
+
+def place_on_ground(ws_dir: Path) -> int:
+    """A recording with no GPS fix at all (tz_source "none") that never
+    took off didn't move: it was made where the aircraft last was — the
+    airport of the nearest earlier flight's arrival, within PLACE_WITHIN;
+    failing that, the next flight's departure. Its airport, zone and local
+    times are taken from there (tz_source "previous_flight"/"next_flight",
+    placed_from: that flight's id). UTC stays as the log gives it. Re-run
+    after every Sync, so a placement follows the flights around it; one
+    with no neighbour stays in UTC. Returns how many were placed."""
+    import json
+    from . import workspace as ws
+    docs = {}
+    for fid in ws.list_flight_ids(ws_dir):
+        d = load(ws_dir, fid)
+        if d and _utc(d):
+            docs[fid] = d
+    def unlocated(d):
+        # No position at all, and no zone of its own: "none", or a clock at
+        # +00:00 with nothing to place it (a SkyView's System Time is UTC).
+        # A log with a real local offset (a G3X's) keeps it.
+        return d.get("tz_source") == "none" or (
+            d.get("tz_source") == "log" and d.get("utc_offset") == "+00:00" and not (d.get("route") or []))
+
+    known = sorted(((_utc(d), fid) for fid, d in docs.items()
+                    if d.get("tz_source") not in _PLACED and not unlocated(d) and (d.get("route") or [])),
+                   key=lambda x: x[0])
+    placed = 0
+    for fid, d in docs.items():
+        if not (unlocated(d) or d.get("tz_source") in _PLACED) or d.get("takeoffs"):
+            continue
+        t = _utc(d)
+        before = [(u, f) for u, f in known if u <= t and t - u <= PLACE_WITHIN]
+        after = [(u, f) for u, f in known if u > t and u - t <= PLACE_WITHIN]
+        if before:
+            src, how, code_ = before[-1][1], "previous_flight", (docs[before[-1][1]].get("route") or [None])[-1]
+        elif after:
+            src, how, code_ = after[0][1], "next_flight", (docs[after[0][1]].get("route") or [None])[0]
+        else:
+            src = None
+        i = _airport_index(code_) if src and code_ else None
+        # The recording's own UTC span: the stored local end, back to UTC.
+        end_l = datetime.fromisoformat(d["end_local"][:19]) if d.get("end_local") else None
+        end_off0 = _parse_offset(d.get("end_utc_offset") or d.get("utc_offset") or "+00:00") or 0
+        u0 = t
+        u1 = (end_l - timedelta(minutes=end_off0)) if end_l else u0
+        if i is None:
+            if d.get("tz_source") in _PLACED:      # its neighbour is gone: back to UTC, unplaced
+                d.update({
+                    "tz_source": "none", "placed_from": None, "dep_airport": None, "route": [], "stops": [],
+                    "start_local": u0.isoformat(timespec="seconds") + "+00:00",
+                    "end_local": u1.isoformat(timespec="seconds") + "+00:00",
+                    "utc_offset": "+00:00", "end_utc_offset": "+00:00",
+                    "tz_abbrev": abbrev(0, None, u0.date()), "end_tz_abbrev": abbrev(0, None, u1.date()),
+                    "tz_zone": None, "end_tz_zone": None, "local_date": u0.date().isoformat(),
+                })
+                (Path(ws_dir) / "flights" / fid / FILENAME).write_text(json.dumps(d, indent=2))
+            continue
+        a = airports()
+        std, r = int(a["std"][i]), a["region"][i] or None
+        dst0, dst1 = _dst_at(r, u0, std), _dst_at(r, u1, std)
+        o0, o1 = std + (60 if dst0 else 0), std + (60 if dst1 else 0)
+        l0, l1 = u0 + timedelta(minutes=o0), u1 + timedelta(minutes=o1)
+        d.update({
+            "dep_airport": code(i), "route": [code(i)], "tz_source": how, "placed_from": src,
+            "stops": [{"airport": code(i), "kind": "start", "t_s": 0.0, "touch_and_go": False}],
+            "start_local": l0.isoformat(timespec="seconds") + _fmt_offset(o0),
+            "end_local": l1.isoformat(timespec="seconds") + _fmt_offset(o1),
+            "utc_offset": _fmt_offset(o0), "end_utc_offset": _fmt_offset(o1),
+            "tz_abbrev": abbrev(o0, r, l0.date(), dst0), "end_tz_abbrev": abbrev(o1, r, l1.date(), dst1),
+            "tz_zone": a["tz"][i] or None, "end_tz_zone": a["tz"][i] or None,
+            "local_date": l0.date().isoformat(),
+        })
+        (Path(ws_dir) / "flights" / fid / FILENAME).write_text(json.dumps(d, indent=2))
+        placed += 1
+    return placed
 
 
 # ── Names (the pilot's) ────────────────────────────────────────────────────

@@ -1207,6 +1207,11 @@ async def op_import_files(params: dict, ctx: dict) -> Any:
         fleet = update_fleet(list(by_id.values()), engine_config=_engine_config_for(workspace_dir))
         _write_workspace(workspace_dir, list(by_id.values()), fleet)
 
+    if ctx.get("active_workspace_id") and new_fas:
+        # A recording with no GPS fix that never took off is placed where
+        # the aircraft was (Spec 16 E15): the flights around it may be new.
+        from . import flight_ident as _fi
+        _fi.place_on_ground(workspace_dir)
     if ctx.get("active_workspace_id"):
         manifest = ws.load_manifest(workspace_dir)
         manifest.flight_count = len(by_id)
