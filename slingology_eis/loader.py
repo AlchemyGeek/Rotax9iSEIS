@@ -28,6 +28,7 @@ import pandas as pd
 import numpy as np
 
 from . import exclusions as _exclusions
+from .channels import GP_ANALOG_MAX
 from .limits import resolve_min_flight_duration_min
 from .log_sources import unsupported_log_reason
 from .phases import detect_phases
@@ -363,6 +364,7 @@ DYNON_ENGINE_SOURCES = {
     **{f"egt{n}_f": [(f"EGT {n} (CAN)", "can_temp")] for n in range(1, 5)},
 }
 # Raw columns kept as text (bit fields written in hex) rather than numbers.
+_DYNON_GP_INPUT = re.compile(r"^GP Input (\d+)$")
 _DYNON_TEXT_COLS = re.compile(r"STS \(CAN|STATUS \(CAN|GPS Date|System Time|Waypoint|Transponder Code|Contacts")
 
 
@@ -799,6 +801,17 @@ def _dynon_session_frame(p: _DynonParse, s: int, anchor: pd.Timestamp, max_fill_
         cols["fuel_press_logged_psi"] = cols["fuel_press_psi"]
     if corrected is not None:
         cols["fuel_press_psi"] = corrected
+    # A general-purpose input the SkyView logs as "GP Input N" enters raw as
+    # gp_analog_<N>, as an AXIS one does (Spec 01 §6.5; D24): what it carries
+    # is set by the installation, so it reaches a registry channel only
+    # through the workspace's channel assignment. A GP input given a sensor
+    # name is logged under that name instead (FUEL PRESSURE (PSI), say) and
+    # is kept as below.
+    for c in sess.columns:
+        m = _DYNON_GP_INPUT.match(c)
+        if m and int(m.group(1)) <= GP_ANALOG_MAX and sess[c].notna().any():
+            cols[f"gp_analog_{int(m.group(1))}"] = pd.to_numeric(sess[c], errors="coerce")
+            used.add(c)
     for c in sess.columns:   # everything else with a reading keeps its Dynon name, like unmapped G3X columns
         if c not in used and c not in cols and sess[c].notna().any():
             cols[c] = sess[c]
