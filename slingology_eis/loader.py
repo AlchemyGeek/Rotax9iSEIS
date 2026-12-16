@@ -1898,6 +1898,12 @@ def deduplicate_flights(
     # Map source_file -> index for quick lookup
     file_to_idx = {df["_source_file"].iloc[0]: i for i, (df, _) in enumerate(flights)}
 
+    def rows(i: int) -> int:
+        # A SkyView version by its native rows (R07): two downloads can
+        # differ in samples yet project onto the same 1 Hz seconds.
+        recording = flights[i][1].raw.get("recording") if flights[i][1].source_format in DYNON_FORMATS else None
+        return recording["rows"] if recording else len(flights[i][0])
+
     drop_indices: set[int] = set()
     for group in dup_groups:
         idxs = [file_to_idx[f] for f in group.files if f in file_to_idx]
@@ -1906,10 +1912,10 @@ def deduplicate_flights(
 
         if prefer == "g3x_direct":
             g3x_idxs = [i for i in idxs if flights[i][1].source_format == "g3x_direct"]
-            keep = g3x_idxs[0] if g3x_idxs else max(idxs, key=lambda i: len(flights[i][0]))
+            keep = g3x_idxs[0] if g3x_idxs else max(idxs, key=rows)
         else:  # most_rows, after the source preference (Spec 01 v0.25 §6.5):
             # an aircraft log beats the AXIS SD-card log of the same flight.
-            keep = max(idxs, key=lambda i: (flights[i][1].source_format == "aircraft_log", len(flights[i][0])))
+            keep = max(idxs, key=lambda i: (flights[i][1].source_format == "aircraft_log", rows(i)))
 
         for i in idxs:
             if i != keep:

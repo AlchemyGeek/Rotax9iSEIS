@@ -79,10 +79,10 @@ def test_b02_the_cli_analyses_every_session_of_a_file(tmp_path):
     logs.mkdir()
     (logs / NAME).write_bytes(_csv(_session(120), _flight("2026-12-12 14:00:00"),
                                    _flight("2026-12-12 16:00:00", n_cruise=900)))
-    fas, _excluded, source_paths = _cli_analyses(logs)
+    fas, excluded, sources = _cli_analyses(logs)
     assert len(fas) == 2 and len({fa.flight_id for fa in fas}) == 2
-    assert sorted(name for _path, name in source_paths.values()) == [f"{NAME}#s02", f"{NAME}#s03"]
-    cli._write_workspace(workspace, fas, host.update_fleet(fas), source_paths)
+    assert sorted(name for _path, name in sources) == [f"{NAME}#s02", f"{NAME}#s03"]
+    cli._import_run(workspace, fas, sources, excluded, load_engine_config("912iS"), True)
     read = {}
     for fa in fas:
         data, name = ws.read_source_bytes(workspace, ws.load_sources(workspace, fa.flight_id))
@@ -269,15 +269,15 @@ def test_the_cli_records_a_single_session_skyview_import(tmp_path):
     data = _csv(_flight())
     (logs / NAME).write_bytes(data)
     (logs / "log_20260101_120000_TEST.csv").write_bytes(_flying_log_bytes())
-    fas, _excluded, paths = _cli_analyses(logs)
-    cli._write_workspace(workspace, fas, host.update_fleet(fas), paths)
-    by_name = {name: fid for fid, (_p, name) in paths.items()}
+    fas, excluded, sources = _cli_analyses(logs)
+    cli._import_run(workspace, fas, sources, excluded, load_engine_config("912iS"), True)
+    by_name = {name: fa.flight_id for fa, (_p, name) in zip(fas, sources)}
     imp, = ws.load_sources(workspace, by_name[NAME]).imports
     assert (imp.via, imp.filename, imp.relative_path, imp.file_key) == ("dynon", NAME, NAME, None)
     assert imp.source_key == L.source_key(data) and imp.recording == L.dynon_version(data, NAME)
     assert ws.read_source_bytes(workspace, ws.load_sources(workspace, by_name[NAME]))[0] == data
     assert ws.load_sources(workspace, by_name["log_20260101_120000_TEST.csv"]) is None
-    cli._write_workspace(workspace, fas, host.update_fleet(fas), paths)       # importing again adds nothing
+    cli._import_run(workspace, fas, sources, excluded, load_engine_config("912iS"), True)   # importing again adds nothing
     assert len(ws.load_sources(workspace, by_name[NAME]).imports) == 1
 
 

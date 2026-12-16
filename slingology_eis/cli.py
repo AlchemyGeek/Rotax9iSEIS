@@ -293,11 +293,14 @@ def _load_flight_analyses(
     so analyze_flight() stays the one place a FlightAnalysis gets built.
     A real inefficiency, acceptable for now.
 
-    Also returns flight_id -> source path, so _write_workspace() can
-    persist the source log alongside analysis.json (matching what
-    server.py's import_files already does) — without this, a flight
-    imported via the CLI has no source log in the workspace, and
-    get_flight_series/get_series can't build a timeline for it.
+    Also returns each analysis's source as (physical path, unit name), in
+    the same order as the analyses, so _import_run() can persist the
+    source log alongside analysis.json (as import_files does) — without
+    it, a flight imported via the CLI has no source log in the workspace,
+    and get_flight_series/get_series can't build a timeline for it.
+    Divergent SkyView recordings that share a lookup head get the ids
+    filing them into an empty workspace would (B2), so they never
+    collide.
     """
     try:
         flights = load_directory(str(logs_dir), workspace_dir=workspace_dir, verbose=not quiet)
@@ -316,18 +319,71 @@ def _load_flight_analyses(
         flights = deduped
 
     fas = []
-    source_paths: dict[str, Path] = {}
+    sources: list[tuple[Path, str]] = []
     for df, info in flights:
         fname = df["_source_file"].iloc[0]        # a unit name: `<file>#sNN` for a Dynon session
         path = logs_dir / split_session_name(fname)[0]
         try:
             fa = analyze_flight(path.read_bytes(), fname, engine_cfg, engine_name)
             fas.append(fa)
-            source_paths[fa.flight_id] = (path, fname)
+            sources.append((path, fname))
             _log(f"  ✓ {fname}", quiet)
         except Exception as e:
             _log(f"  ✗ {fname}: {e}", quiet)
-    return fas, excluded, source_paths
+    _distinct_recording_ids(fas, sources)
+    return fas, excluded, sources
+
+
+_VERSIONS: dict = {}
+
+
+def _unit_version(path: Path, name: str) -> Optional[dict]:
+    """The recording version of a SkyView log unit, None for any other
+    format or a file that can't be read. Kept per file state, so filing a
+    run longest first doesn't parse each file again for every unit."""
+    from .loader import dynon_version
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    key = (str(path), name, st.st_size, st.st_mtime_ns)
+    if key not in _VERSIONS:
+        version = None
+        try:
+            data = path.read_bytes()
+            if _is_dynon(data):
+                version = dynon_version(data, name)
+        except Exception:  # noqa: BLE001 — unreadable, or not a recording the matcher can use
+            version = None
+        _VERSIONS[key] = version
+    return _VERSIONS[key]
+
+
+def _recording_order(fas, sources) -> list[int]:
+    """Indexes of a run's analyses in filing order (B2): SkyView recordings
+    longest first, then by digest, so the result doesn't depend on the
+    order of the files; everything else after them, in its own order."""
+    def key(n):
+        version = _unit_version(*sources[n])
+        return (0, -version["rows"], version["digest"]) if version else (1, 0, "")
+    return sorted(range(len(fas)), key=key)
+
+
+def _distinct_recording_ids(fas, sources) -> None:
+    """Divergent SkyView recordings sharing a lookup head would share a
+    flight id. Give each such later one the id workspace.match_recording
+    gives a separate version (B2), longest first, so a run that only
+    analyses (fleet, report) never double-counts or overwrites one."""
+    from .operations import with_flight_id
+    seen: dict[str, str] = {}
+    for n in _recording_order(fas, sources):
+        version = _unit_version(*sources[n])
+        if version is None:
+            continue
+        fid = fas[n].flight_id
+        if fid in seen and seen[fid] != version["digest"]:
+            fas[n] = with_flight_id(fas[n], _compute_flight_id(("dynon", version["digest"], None)), dynon=True)
+        seen.setdefault(fas[n].flight_id, version["digest"])
 
 
 def _fleet_analysis_from_dict(d: dict) -> FleetAnalysis:
@@ -344,34 +400,59 @@ def _is_dynon(data: bytes) -> bool:
     return is_dynon_header(data[:4096].decode("utf-8-sig", errors="replace").split("\n", 1)[0])
 
 
-def _session_import(data: bytes, physical: str, unit_name: str) -> "_workspace.ImportRecord":
-    """The workspace's own copy of a SkyView file, as the import of one
-    session (as host.import_files records an upload): the file's key only
-    when the unit is a session of a multi-session file."""
-    from .loader import dynon_version, source_key, unit_source_key
-    from datetime import datetime, timezone
-    session = split_session_name(unit_name)[1] is not None
-    return _workspace.ImportRecord(
-        source_key=unit_source_key(data, unit_name), log_folder_path=_workspace.UPLOADED_SOURCE,
-        relative_path=physical, filename=unit_name,
-        imported_at=datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
-        via="dynon", file_key=source_key(data) if session else None, recording=dynon_version(data, unit_name))
+def _import_run(workspace_dir: Path, fas: list[FlightAnalysis], sources: list[tuple[Path, str]],
+                excluded: list[dict], engine_cfg: dict, quiet: bool) -> tuple[FleetAnalysis, list[FlightAnalysis]]:
+    """Persist one import's analyses and its fleet; return (fleet, the run's
+    flights, one per flight).
 
-
-def _save_import(workspace_dir: Path, flight_id: str, imp: "_workspace.ImportRecord") -> None:
-    """Add the import to the flight's sources.json, keeping any the app
-    recorded; the same recording isn't added twice."""
-    src = _workspace.load_sources(workspace_dir, flight_id)
-    if src is None:
-        src = _workspace.FlightSources(flight_id=flight_id, imports=[])
-    if not any(i.source_key == imp.source_key for i in src.imports):
-        src.imports.append(imp)
-        _workspace.save_sources(workspace_dir, src)
+    SkyView recordings are filed as an upload is (B2: workspace
+    place_recording / file_uploaded): matched against the workspace's
+    flights and each other, longest first — an extension promotes its
+    flight, a copy or shorter version adds nothing, a divergent version is
+    its own flight, and a longer download with a name already kept never
+    overwrites it. Shorter downloads it makes ambiguous are flagged and
+    reported. G3X and AXIS analyses are written as before."""
+    from .log_sources import run_now
+    from .loader import unit_source_key
+    from .operations import with_flight_id
+    from . import flight_ident as _fi
+    filed: dict[str, FlightAnalysis] = {}
+    plain, plain_sources = [], []
+    for n in _recording_order(fas, sources):
+        fa, (path, name) = fas[n], sources[n]
+        version = _unit_version(path, name)
+        if version is None:
+            plain.append(fa)
+            plain_sources.append((path, name))
+            continue
+        data = path.read_bytes()
+        imp = _workspace.uploaded_import(data, name, unit_source_key(data, name), "dynon", recording=version)
+        ambiguous: list = []
+        fid, placed = run_now(_workspace.place_recording(workspace_dir, _DISK_SOURCES, data, imp, fa.flight_id,
+                                                         ambiguous))
+        if placed == "duplicate":
+            filed.setdefault(fid, _workspace.load_flight_analysis(workspace_dir, fid) or fa)
+            _log(f"  = {name}: already in flight {fid}", quiet)
+            continue
+        fa = with_flight_id(fa, fid, dynon=True)
+        _workspace.file_uploaded(workspace_dir, data, imp, fa)
+        if getattr(fa, "ident", None):        # Spec 16 §4.4: the facts computed with the analysis
+            _fi.save(workspace_dir, fa, fa.ident)
+        for other_fid, other_imp in ambiguous:
+            flag = _workspace.flag_ambiguous(workspace_dir, _workspace.load_sources(workspace_dir, other_fid),
+                                             other_imp, fid, name)
+            print(f"  ⚠ {flag['filename']} (flight {other_fid}) is also the beginning of {name} "
+                  f"(flight {fid}); it stays where it is, flagged as ambiguous.", file=sys.stderr)
+        filed[fid] = fa
+    flights = list(filed.values()) + plain
+    fleet = update_fleet(flights, excluded=excluded, engine_config=engine_cfg)
+    _write_workspace(workspace_dir, plain, fleet, plain_sources)
+    return fleet, flights
 
 
 def _write_workspace(
     workspace_dir: Path, fas: list[FlightAnalysis], fleet: FleetAnalysis,
-    source_paths: Optional[dict[str, Path]] = None,
+    sources: Optional[list[tuple[Path, str]]] = None,
 ) -> None:
     """
     A deliberately minimal subset of Spec 02's eventual workspace layout
@@ -380,33 +461,25 @@ def _write_workspace(
     manifest.json, sources.json, annotations, rules/, or settings.json;
     those are Spec 02 deliverables, not built here.
 
-    source_paths (flight_id -> the log it came from) is optional and
+    sources ((path, unit name) per analysis, in order) is optional and
     persists the source log alongside analysis.json when given, matching
     server.py's import_files — without it, get_series has nothing to
-    re-parse for this flight later.
+    re-parse for this flight later. SkyView recordings are filed by
+    _import_run, as an upload is, not here.
     """
     flights_dir = workspace_dir / "flights"
-    for fa in fas:
+    for n, fa in enumerate(fas):
         d = flights_dir / fa.flight_id
         d.mkdir(parents=True, exist_ok=True)
         (d / "analysis.json").write_text(_json_serialize.dumps(fa.to_dict(), indent=2))
         if getattr(fa, "ident", None):        # Spec 16 §4.4: the facts computed with the analysis
             from . import flight_ident as _fi
             _fi.save(workspace_dir, fa, fa.ident)
-        src = (source_paths or {}).get(fa.flight_id)
-        if src is not None:
-            src, unit_name = src if isinstance(src, tuple) else (src, src.name)
+        if sources is not None:
+            src = sources[n][0]
             dest = d / src.name
-            data = src.read_bytes()
             if not dest.exists():
-                dest.write_bytes(data)
-            if unit_name != src.name or _is_dynon(data):
-                # A SkyView recording: the flight records which session of
-                # the kept file is its own (a multi-session file holds them
-                # all) and its recording version, so the app's matching,
-                # charts and Drive sync know it (Stage B). G3X and AXIS CLI
-                # workspaces stay as they were.
-                _save_import(workspace_dir, fa.flight_id, _session_import(data, src.name, unit_name))
+                dest.write_bytes(src.read_bytes())
     fleet_dir = workspace_dir / "fleet"
     fleet_dir.mkdir(parents=True, exist_ok=True)
     (fleet_dir / "analysis.json").write_text(_json_serialize.dumps(fleet.to_dict(), indent=2))
@@ -529,9 +602,8 @@ def cmd_fleet(args) -> int:
     workspace_dir = resolve_workspace_dir(args.workspace)
     engine_name = _resolve_engine_name(args.engine)
     engine_cfg = load_engine_config(engine_name)
-    fas, excluded, source_paths = _load_flight_analyses(logs_dir, engine_cfg, engine_name, args.quiet, workspace_dir)
-    fleet = update_fleet(fas, excluded=excluded, engine_config=engine_cfg)
-    _write_workspace(workspace_dir, fas, fleet, source_paths)
+    fas, excluded, sources = _load_flight_analyses(logs_dir, engine_cfg, engine_name, args.quiet, workspace_dir)
+    fleet, _flights = _import_run(workspace_dir, fas, sources, excluded, engine_cfg, args.quiet)
     d = fleet.to_dict()
     if args.json:
         _print_json(d)
@@ -582,14 +654,14 @@ def cmd_import(args) -> int:
         if not logs:
             raise CliOperationError("No logs to import.")
         fas = []
-        source_paths: dict[str, tuple[Path, str]] = {}
+        sources: list[tuple[Path, str]] = []
         for p, data, name in _log_units_of(logs):
             try:
                 if data is None:
                     data = p.read_bytes()   # raises the read error, reported below
                 fa = analyze_flight(data, name, engine_cfg, engine_name)
                 fas.append(fa)
-                source_paths[fa.flight_id] = (p, name)
+                sources.append((p, name))
                 _log(f"  ✓ {name}", args.quiet)
             except Exception as e:
                 _log(f"  ✗ {name}: {e}", args.quiet)
@@ -597,15 +669,14 @@ def cmd_import(args) -> int:
     else:
         # No paths given: import everything in --logs, with the same
         # ground-session filtering and duplicate detection `fleet` uses.
-        fas, excluded, source_paths = _load_flight_analyses(logs_dir, engine_cfg, engine_name, args.quiet, workspace_dir)
+        fas, excluded, sources = _load_flight_analyses(logs_dir, engine_cfg, engine_name, args.quiet, workspace_dir)
 
-    fleet = update_fleet(fas, excluded=excluded, engine_config=engine_cfg)
-    _write_workspace(workspace_dir, fas, fleet, source_paths)
+    fleet, flights = _import_run(workspace_dir, fas, sources, excluded, engine_cfg, args.quiet)
 
     if args.json:
-        _print_json({"flight_count": len(fas), "fleet_key": fleet.fleet_key, "workspace": str(workspace_dir)})
+        _print_json({"flight_count": len(flights), "fleet_key": fleet.fleet_key, "workspace": str(workspace_dir)})
     else:
-        print(f"Imported {len(fas)} flight(s). Workspace: {workspace_dir}")
+        print(f"Imported {len(flights)} flight(s). Workspace: {workspace_dir}")
     return 0
 
 

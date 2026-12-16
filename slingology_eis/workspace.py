@@ -368,6 +368,11 @@ class FlightSources:
     missing: bool = False
     # Loaded from analysis.json, never a second persisted selection.
     selected_key: Optional[str] = field(default=None, compare=False)
+    # B2: a shorter SkyView download attached here before a conflicting
+    # longer one arrived that it also begins. The attachment stands (it was
+    # unambiguous when made); this records that it no longer is.
+    # [{source_key, filename, conflicting_flight_id, conflicting_filename}]
+    ambiguous_imports: list[dict] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         d = {
@@ -378,6 +383,8 @@ class FlightSources:
             d["duplicate_of"] = self.duplicate_of
         if self.different_tail_number is not None:
             d["different_tail_number"] = self.different_tail_number
+        if self.ambiguous_imports:
+            d["ambiguous_imports"] = self.ambiguous_imports
         return d
 
     @classmethod
@@ -388,6 +395,7 @@ class FlightSources:
             duplicate_of=d.get("duplicate_of"),
             different_tail_number=d.get("different_tail_number"),
             missing=d.get("missing", False),
+            ambiguous_imports=list(d.get("ambiguous_imports", [])),
         )
 
 
@@ -532,9 +540,14 @@ class ScanResult:
     # Spec 03 §5.1 "Unreadable": logs this scan couldn't read or analyse,
     # {filename, reason} — recorded in unreadable.json, never silently skipped.
     unreadable: list[dict] = field(default_factory=list)
+    # B2: SkyView imports whose attachment became ambiguous this scan
+    # (flag_ambiguous) — {flight_id, filename, conflicting_flight_id,
+    # conflicting_filename}.
+    ambiguous_recordings: list[dict] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
+            "ambiguous_recordings": self.ambiguous_recordings,
             "unreadable": self.unreadable,
             "new_flight_ids": self.new_flight_ids,
             "rematched_flight_ids": self.rematched_flight_ids,
@@ -773,6 +786,73 @@ def promote_recording(ws_dir, src, imp, fa):
                 path.write_bytes(data)
         raise
     return updated
+
+
+def uploaded_import(content: bytes, filename: str, unit_key: str, via: str,
+                    recording: Optional[dict] = None) -> "ImportRecord":
+    """The import record of an uploaded log unit — a browser drop or a CLI
+    import, both of which keep their own copy of the file. One session of
+    a multi-session file (a Dynon log, loader.log_units) is kept as the
+    whole file, under the file's own name; the record names the session.
+    `recording`: the unit's version when the caller already has it."""
+    base, session = split_session_name(filename)
+    return ImportRecord(
+        source_key=unit_key, log_folder_path=UPLOADED_SOURCE, relative_path=base,
+        filename=filename, imported_at=_now(), via=via,
+        file_key=_source_key(content) if session is not None else None,
+        recording=(recording or dynon_version(content, filename)) if via == "dynon" else None,
+    )
+
+
+async def place_recording(ws_dir: Path, sources, content: bytes, imp: "ImportRecord", fid: str,
+                          ambiguous: Optional[list] = None) -> tuple[str, str]:
+    """Where an uploaded SkyView unit goes (B2): (flight id, "updated") when
+    it verifiably extends a flight, (flight id, "duplicate") when a flight
+    already holds it or a longer version of it, else (flight id, "new").
+    The upload and the CLI decide this here, as the scan does, through
+    match_recording."""
+    existing = {k: src for k in list_flight_ids(ws_dir) if (src := load_sources(ws_dir, k)) is not None}
+    fid, promote = await match_recording(ws_dir, sources, existing, fid, imp, content, ambiguous)
+    if promote:
+        return fid, "updated"
+    if (ws_dir / "flights" / fid / "analysis.json").exists():
+        return fid, "duplicate"
+    return fid, "new"
+
+
+def file_uploaded(ws_dir: Path, content: bytes, imp: "ImportRecord", fa) -> None:
+    """Publish one analysed upload (a browser drop or a CLI import): keep its
+    bytes in the flight's folder and record it — a new flight, an
+    extension of one (promote_recording) or another import of one. A
+    longer download with the same name never overwrites the previous
+    version; if anything fails, nothing is published and the copy written
+    for it (and a flight folder made for it) is removed (B04)."""
+    d = ws_dir / "flights" / fa.flight_id
+    created_dir = not d.exists()
+    d.mkdir(parents=True, exist_ok=True)
+    if imp.recording and (d / imp.relative_path).exists():
+        imp.relative_path = f"{imp.artifact_key}.csv"
+    kept = d / imp.relative_path
+    created_file = not kept.exists()
+    kept.write_bytes(content)
+    try:
+        existing = load_sources(ws_dir, fa.flight_id)
+        if existing and imp.recording:
+            promote_recording(ws_dir, existing, imp, fa)
+        elif existing:
+            existing.imports.append(imp)
+            existing.missing = False
+            save_sources(ws_dir, existing)
+        else:
+            save_sources(ws_dir, FlightSources(flight_id=fa.flight_id, imports=[imp]))
+        if imp.recording and not existing:
+            save_flight_analysis(ws_dir, fa)
+    except Exception:
+        if created_file:
+            kept.unlink(missing_ok=True)
+        if created_dir:
+            shutil.rmtree(d, ignore_errors=True)
+        raise
 
 
 def list_flight_ids(ws_dir: Path) -> list[str]:
@@ -1459,13 +1539,54 @@ async def flight_bytes_async(ws_dir: Path, fid: str, sources: Callable):
     return None
 
 
-async def match_recording(ws_dir, sources, existing, fid, incoming, data=None):
+async def match_recording(ws_dir, sources, existing, fid, incoming, data=None, ambiguous=None):
     """Return (workspace id, promote). The head is only a lookup hint.
 
     Existing IDs stay in place. A different download must agree through
     every row of the shorter version, including the interpretation context.
     Read at most one artifact at a time. No native frames are retained here.
+
+    `ambiguous`, when given, collects (flight id, import) for every shorter
+    download already attached to another flight that the incoming one also
+    begins with (B2): the caller flags them once the incoming is filed.
     """
+    fid, promote = await _match_recording(ws_dir, sources, existing, fid, incoming, data)
+    if ambiguous is not None:
+        version = incoming.recording
+        for old_id, src in existing.items():
+            selected = analysed_import(src)
+            if old_id == fid or not selected or selected.via != "dynon" or not selected.recording:
+                continue
+            if selected.recording["session"] != version["session"]:
+                continue
+            for imp in src.imports:
+                r = imp.recording
+                if imp is selected or not r or r["rows"] >= version["rows"] or \
+                        any(a.get("source_key") == imp.source_key for a in src.ambiguous_imports):
+                    continue
+                if data is None:
+                    data = await read_import_async(ws_dir, fid, incoming, sources)
+                    if data is None:
+                        return fid, promote
+                if dynon_version(data, incoming.filename, r["rows"])["digest"] == r["digest"]:
+                    ambiguous.append((old_id, imp))
+    return fid, promote
+
+
+def flag_ambiguous(ws_dir, src: "FlightSources", imp: "ImportRecord", conflicting_fid: str,
+                   conflicting_filename: str) -> dict:
+    """Record on a flight that one of its shorter SkyView imports is also
+    the beginning of a conflicting download filed as another flight (B2).
+    Nothing moves: the flag makes the ambiguity visible. Returns the entry."""
+    entry = {"source_key": imp.source_key, "filename": imp.filename,
+             "conflicting_flight_id": conflicting_fid, "conflicting_filename": conflicting_filename}
+    if entry not in src.ambiguous_imports:
+        src.ambiguous_imports.append(entry)
+        save_sources(ws_dir, src)
+    return {"flight_id": src.flight_id, **{k: v for k, v in entry.items() if k != "source_key"}}
+
+
+async def _match_recording(ws_dir, sources, existing, fid, incoming, data=None):
     version = incoming.recording
     matches = []
     exact = []
@@ -2367,7 +2488,16 @@ async def scan_workspace_async(
     # one analysed (an exact match of an SD-card and an aircraft log, v0.16);
     # a file merging into another comes after it. Formats of equal rank keep
     # their listing order.
-    parsed.sort(key=lambda c: (c["skey"] in merge_with, via_rank(via_for_source_format(c["source_format"]))))
+    # B2: SkyView recordings longest first, then by digest, so the flights a
+    # scan makes don't depend on listing order: a short download meets
+    # every longer one it could belong to before it is placed.
+    parsed.sort(key=lambda c: (c["skey"] in merge_with, via_rank(via_for_source_format(c["source_format"])),
+                               -(c.get("recording") or {}).get("rows", 0), (c.get("recording") or {}).get("digest", "")))
+
+    def flag(ambiguous: list, fid: str, filename: str) -> None:
+        for other_fid, other_imp in ambiguous:
+            result.ambiguous_recordings.append(
+                flag_ambiguous(ws_dir, all_sources[other_fid], other_imp, fid, filename))
 
     for c in parsed:
         skey, filename = c["skey"], c["meta"][2]
@@ -2420,8 +2550,9 @@ async def scan_workspace_async(
         )
 
         promote = False
+        ambiguous: list = []
         if imp.recording:
-            fid, promote = await match_recording(ws_dir, sources, all_sources, fid, imp)
+            fid, promote = await match_recording(ws_dir, sources, all_sources, fid, imp, ambiguous=ambiguous)
 
         if fid in all_sources and not promote:
             # A new export path of a flight already in this workspace
@@ -2432,6 +2563,7 @@ async def scan_workspace_async(
                 result.recovered_flight_ids.append(fid)
             save_sources(ws_dir, all_sources[fid])
             result.rematched_flight_ids.append(fid)
+            flag(ambiguous, fid, filename)
             continue
 
         if "fa" not in c:
@@ -2449,6 +2581,7 @@ async def scan_workspace_async(
         if promote:
             all_sources[fid] = promote_recording(ws_dir, all_sources[fid], imp, fa)
             result.reanalyzed_flight_ids.append(fid)
+            flag(ambiguous, fid, filename)
             continue
         ident = (fa.header or {}).get("aircraft", {}).get("ident")
         different_tail = ident if (ident and primary_ident and ident != primary_ident) else None
@@ -2461,6 +2594,7 @@ async def scan_workspace_async(
         save_sources(ws_dir, new_sources)
         all_sources[fa.flight_id] = new_sources
         result.new_flight_ids.append(fa.flight_id)
+        flag(ambiguous, fa.flight_id, filename)
         window = _flight_window(fa)
         if window is not None:
             known_windows[fa.flight_id] = (ident, *window)

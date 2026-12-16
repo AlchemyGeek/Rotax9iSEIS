@@ -57,7 +57,7 @@ from .limits import _resolve_engine_name, limit_catalog, load_engine_config, res
 from .loader import (
     assignment_ignore_value, assignment_target, flight_fingerprint, flight_id as _compute_flight_id, load_log_bytes,
 )
-from .loader import source_key as _source_key, log_units, split_session_name, unit_source_key, dynon_version
+from .loader import source_key as _source_key, log_units, split_session_name, unit_source_key, dynon_version, is_dynon_header
 from .log_sources import LogRef, LogUnavailable, run_now, unsupported_log_reason
 from .source_formats import FORMATS, VIA_FORMAT, source_label
 from .operations import (
@@ -230,12 +230,17 @@ async def _classify_ingest(content: bytes, filename: str, workspace_dir: Path, s
 
     fid = _compute_flight_id(flight_fingerprint(df, info))
     if version:
-        existing = {k: src for k in ws.list_flight_ids(workspace_dir)
-                    if (src := ws.load_sources(workspace_dir, k)) is not None}
+        # Placed as the scan and the CLI place a recording (B2); shorter
+        # downloads it makes ambiguous are flagged once it is filed.
+        ambiguous: list = []
         incoming = _uploaded_import(content, filename, key, "dynon")
-        fid, promote = await ws.match_recording(workspace_dir, sources, existing, fid, incoming, content)
-        if promote:
-            return {"classification": "updated", "filename": filename, "flight_id": fid, "source_format": "dynon"}
+        fid, placed = await ws.place_recording(workspace_dir, sources, content, incoming, fid, ambiguous)
+        if placed == "updated":
+            return {"classification": "updated", "filename": filename, "flight_id": fid, "source_format": "dynon",
+                    "_ambiguous": ambiguous}
+        if placed == "new":
+            return {"classification": "new", "filename": filename, "flight_id": fid, "source_format": "dynon",
+                    "_ambiguous": ambiguous}
     if (workspace_dir / "flights" / fid / "analysis.json").exists():
         return {"classification": "duplicate", "filename": filename, "flight_id": fid}
     # Spec 02 v0.16 §5.7: the other AXIS log of a flight already here (the
@@ -1079,17 +1084,21 @@ def op_rebuild_fleet(params: dict, ctx: dict) -> Any:
     return fleet.to_dict()
 
 
-def _uploaded_import(content: bytes, filename: str, unit_key: str, via: str) -> "ws.ImportRecord":
-    """The import record of an uploaded log unit. One session of a
-    multi-session file (a Dynon log, loader.log_units) is kept as the whole
-    file, under the file's own name; the record names the session."""
-    base, session = split_session_name(filename)
-    return ws.ImportRecord(
-        source_key=unit_key, log_folder_path=ws.UPLOADED_SOURCE, relative_path=base,
-        filename=filename, imported_at=_now_iso(), via=via,
-        file_key=_source_key(content) if session is not None else None,
-        recording=dynon_version(content, filename) if via == "dynon" else None,
-    )
+_uploaded_import = ws.uploaded_import   # shared with the CLI (B2)
+
+
+def _upload_order(unit) -> tuple:
+    """Sort key for an upload's log units (B2): SkyView recordings longest
+    first, then by digest; everything else keeps its order after them."""
+    content, filename, _key = unit
+    head = content[:4096].decode("utf-8-sig", errors="replace").split("\n", 1)[0]
+    if not is_dynon_header(head):
+        return (1, 0, "")
+    try:
+        v = dynon_version(content, filename)
+    except Exception:  # noqa: BLE001 — reported when the unit is classified
+        return (1, 0, "")
+    return (0, -v["rows"], v["digest"])
 
 
 def _merge_uploaded(content: bytes, filename: str, classification: dict, workspace_dir: Path,
@@ -1148,14 +1157,21 @@ async def op_import_files(params: dict, ctx: dict) -> Any:
         except Exception:  # noqa: BLE001 — _classify_ingest reports the unreadable file
             listed = [(filename, _source_key(content))]
         units.extend((content, name, key) for name, key in listed)
-    for content, filename, unit_key in units:
+    # B2: SkyView recordings are filed longest first (then by digest), so
+    # the flights a batch makes don't depend on the order of its files: a
+    # short download then meets every longer one it could belong to.
+    # Results are reported in the files' own order.
+    order = sorted(range(len(units)), key=lambda n: _upload_order(units[n]))
+    by_unit: dict[int, dict] = {}
+    for n in order:
+        content, filename, unit_key = units[n]
         classification = await _classify_ingest(content, filename, workspace_dir, _sources(ctx))
         if classification["classification"] == "merged":
             _merge_uploaded(content, filename, classification, workspace_dir, engine_cfg, engine_name, unit_key)
-            results.append(classification)
+            by_unit[n] = classification
             continue
         if classification["classification"] not in ("new", "updated"):
-            results.append(classification)
+            by_unit[n] = classification
             continue
         fa = analyze_flight(content, filename, engine_cfg, engine_name, params=ws.analysis_params(workspace_dir))
         # A browser upload has no real folder reference (unlike a scanned
@@ -1165,40 +1181,14 @@ async def op_import_files(params: dict, ctx: dict) -> Any:
         imp = _uploaded_import(content, filename, unit_key,
                                ws.via_for_source_format(classification.pop("source_format", None)))
         fa = with_flight_id(fa, classification["flight_id"], dynon=bool(imp.recording))
-        d = workspace_dir / "flights" / fa.flight_id
-        created_dir = not d.exists()
-        d.mkdir(parents=True, exist_ok=True)
-        if imp.recording and (d / imp.relative_path).exists():
-            # A longer download may have the same name. Never overwrite
-            # the previous version before publishing a successful analysis.
-            imp.relative_path = f"{imp.artifact_key}.csv"
-        kept = d / imp.relative_path
-        created_file = not kept.exists()
-        kept.write_bytes(content)
-        try:
-            existing = ws.load_sources(workspace_dir, fa.flight_id)
-            if existing and imp.recording:
-                ws.promote_recording(workspace_dir, existing, imp, fa)
-            elif existing:
-                existing.imports.append(imp)
-                existing.missing = False
-                ws.save_sources(workspace_dir, existing)
-            else:
-                ws.save_sources(workspace_dir, ws.FlightSources(flight_id=fa.flight_id, imports=[imp]))
-
-            if imp.recording and not existing:
-                ws.save_flight_analysis(workspace_dir, fa)
-        except Exception:
-            # Nothing published: the copy written for it goes too, so no
-            # orphan CSV is left beside the flight's previous version, and
-            # a flight folder made for it is removed.
-            if created_file:
-                kept.unlink(missing_ok=True)
-            if created_dir:
-                shutil.rmtree(d, ignore_errors=True)
-            raise
+        ambiguous = classification.pop("_ambiguous", [])
+        ws.file_uploaded(workspace_dir, content, imp, fa)
+        flagged = [ws.flag_ambiguous(workspace_dir, ws.load_sources(workspace_dir, ofid), oimp, fa.flight_id, filename)
+                   for ofid, oimp in ambiguous]
         new_fas.append(fa)
-        results.append({**classification, "flight_id": fa.flight_id})
+        by_unit[n] = {**classification, "flight_id": fa.flight_id, **({"ambiguous": flagged} if flagged else {})}
+
+    results = [by_unit[n] for n in sorted(by_unit)]
 
     all_fas = _load_workspace_flights(workspace_dir) + new_fas
     # de-dupe in case a file was re-imported in the same batch as an existing one
