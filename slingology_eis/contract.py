@@ -21,6 +21,8 @@ CONTRACT_VERSION = "0.1.0"
 DIAGNOSTIC_CATALOG = (
     "INGEST_UNKNOWN_FORMAT",
     "LOG_RESAMPLED_TO_1HZ",       # Spec 01 v0.23 §6.5: an AXIS frame put on a 1 s grid
+    "FUEL_PRESS_REFERENCED_TO_MAP",   # a Dynon fuel pressure logged vs outside air, corrected to the regulator's reference
+    "ALTITUDE_REFERENCE",         # a Dynon flight: which altimeter setting Baro Alt holds, and the reconstructed indication
     "INGEST_GROUND_SESSION",
     "INGEST_DUPLICATE_OF",
     "INGEST_MULTI_POWER_CYCLE",

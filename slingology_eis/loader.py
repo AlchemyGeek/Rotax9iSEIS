@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -27,6 +28,7 @@ import numpy as np
 
 from . import exclusions as _exclusions
 from .limits import resolve_min_flight_duration_min
+from .log_sources import unsupported_log_reason
 from .phases import detect_phases
 
 
@@ -224,7 +226,7 @@ class AirframeInfo:
     # aircraft log's tach1In, Spec 01 v0.26); else the end is estimated.
     engine_hours_end: Optional[float] = None
     log_version: str = ""
-    source_format: str = "unknown"   # "g3x_direct" | "garmin_pilot" | "axis" | "aircraft_log" | "unknown"
+    source_format: str = "unknown"   # "g3x_direct" | "garmin_pilot" | "axis" | "aircraft_log" | "dynon" | "unknown"
     # AXIS frames are put on a 1 s grid (Spec 01 §6.5); share of rows filled.
     filled_share: float = 0.0
     raw: dict = field(default_factory=dict)
@@ -293,6 +295,701 @@ def _detect_source_format(header_row: str, meta: Optional[dict] = None, third_ro
     return "unknown"
 
 
+# ── Dynon SkyView USER_LOG_DATA ────────────────────────────────────────────────
+# One header row (no metadata row), ~127 columns, a `Session Time` clock that
+# restarts at every power-up — so one file holds many power cycles — and
+# rows at 4 Hz, 1 Hz or 5 s depending on the unit's logging setting. A row
+# cut short at power-off is dropped; each session becomes its own log unit,
+# addressed as `<file>.csv#sNN` (see log_units). Engine channels prefer the
+# Rotax ECU's CAN columns over the analog sensors; the CAN temperature
+# columns carry no unit in the header and arrive in °F on the logs seen so
+# far (checked per file against the analog oil temperature, which is °C).
+
+DYNON_FORMATS = ("dynon",)
+DYNON_MAX_FILL_GAP_S = 5
+SESSION_MARK = "#s"
+_SESSION_SUFFIX = re.compile(r"^(.*)#s(\d+)$")
+_DYNON_HEADER_KEYS = ("Session Time", "GPS Date & Time", "System Time")
+# <YYYY-MM-DD>-<IDENT>-SN<serial>-<firmware>[-NEW]-USER_LOG_DATA[-PART_nn].csv;
+# the date is the day the log was downloaded, not the day it was flown.
+_DYNON_NAME = re.compile(
+    r"(\d{4}-\d{2}-\d{2})-(.+?)-SN(\w+?)-(\d[\d.]*)(?:-[A-Za-z]+)*-USER_LOG_DATA(?:-PART_(\d+))?(?:\.csv)?$",
+    re.IGNORECASE)
+_PSI_TO_INHG = 2.036021
+
+DYNON_COLUMN_MAP = {
+    "Latitude (deg)":             "lat",
+    "Longitude (deg)":            "lon",
+    "GPS Altitude (feet)":        "gps_alt_ft",
+    "Ground Speed (knots)":       "gnd_spd_kt",
+    "Ground Track (deg)":         "track_deg",
+    "Pitch (deg)":                "pitch_deg",
+    "Roll (deg)":                 "roll_deg",
+    "Indicated Airspeed (knots)": "ias_kt",
+    "Pressure Altitude (ft)":     "press_alt_ft",
+    "Lateral Accel (g)":          "lat_g",
+    "Vertical Accel(g)":          "norm_g",
+    "Vertical Accel (g)":         "norm_g",
+    "Vertical Speed (ft/min)":    "vs_fpm",
+    "OAT (deg C)":                "oat_c",
+    "True Airspeed (knots)":      "tas_kt",
+    "Barometer Setting (inHg)":   "baro_inhg",
+    "Density Altitude (ft)":      "da_ft",
+    "Wind Direction (deg)":       "wind_dir_deg",
+    "Wind Speed (knots)":         "wind_spd_kt",
+    "Percent Power":              "power_pct",
+    "Fuel Level L (gal)":         "fuel_qty_l_gal",
+    "Fuel Level R (gal)":         "fuel_qty_r_gal",
+    "Volts 1":                    "main_volts",
+    "Amps":                       "batt_amps",
+    "Hobbs Time":                 "flight_time_h",
+    "Tach Time":                  "tach_time_h",
+    "THROTTLE (CAN)":             "throttle_pct",
+}
+
+# Registry id → source columns in order of preference; each row takes the
+# first that has a reading. Converters: "can_temp" (the file's CAN unit,
+# see _can_temp_unit), "c_to_f", "psi_to_inhg". MAP prefers the analog
+# sender: MAP (CAN) is logged in whole psi (≈2 inHg steps).
+DYNON_ENGINE_SOURCES = {
+    "rpm":            [("TACH (CAN)", None), ("RPM L", None), ("RPM R", None)],
+    "map_inhg":       [("Manifold Pressure (inHg)", None), ("MAP (CAN)", "psi_to_inhg")],
+    "oil_press_psi":  [("OIL PRES (CAN)", None), ("Oil Pressure (PSI)", None)],
+    "oil_temp_f":     [("OIL TEMP (CAN)", "can_temp"), ("Oil Temp (deg C)", "c_to_f")],
+    "coolant_temp_f": [("COOLNT (CAN)", "can_temp"), ("Coolant Temp (deg C)", "c_to_f")],
+    "fuel_flow_gph":  [("FLOW (CAN)", None), ("Total Fuel Flow (gal/hr)", None), ("Fuel Flow 1 (gal/hr)", None)],
+    "fuel_press_psi": [("Fuel Pressure (PSI)", None), ("FUEL PRESSURE (PSI)", None)],
+    **{f"egt{n}_f": [(f"EGT {n} (CAN)", "can_temp")] for n in range(1, 5)},
+}
+# Raw columns kept as text (bit fields written in hex) rather than numbers.
+_DYNON_TEXT_COLS = re.compile(r"STS \(CAN|STATUS \(CAN|GPS Date|System Time|Waypoint|Transponder Code|Contacts")
+
+
+def _c_to_f(x):
+    return x * 9 / 5 + 32
+
+
+def is_dynon_header(first_line: str) -> bool:
+    """A USER_LOG_DATA (or BLACK_BOX_LOG_DATA) header: the session clock
+    columns and flight data. The ALERT_DATA file shares the clock columns
+    but holds alert text only."""
+    cols = {c.strip() for c in first_line.lstrip("\ufeff").split(",")}
+    return all(k in cols for k in _DYNON_HEADER_KEYS) and "Indicated Airspeed (knots)" in cols
+
+
+def split_session_name(filename: str) -> tuple[str, Optional[int]]:
+    """`X.csv#s03` → ("X.csv", 3); a plain name → (name, None)."""
+    m = _SESSION_SUFFIX.match(filename)
+    return (m.group(1), int(m.group(2))) if m else (filename, None)
+
+
+def dynon_name_info(filename: str) -> dict:
+    """Ident, serial, firmware and download date from a Dynon log's name
+    (empty when the file was renamed)."""
+    m = _DYNON_NAME.search(Path(split_session_name(filename)[0]).name)
+    if not m:
+        return {"date": "", "ident": "", "serial": "", "firmware": "", "part": None}
+    return {"date": m.group(1), "ident": m.group(2), "serial": m.group(3), "firmware": m.group(4),
+            "part": int(m.group(5)) if m.group(5) else None}
+
+
+@dataclass
+class _DynonParse:
+    frame: pd.DataFrame            # every complete row, numeric where it parses; `_session` = 0-based run
+    sessions: list                 # kept session ids (≥ 2 rows), in file order
+    dropped_rows: int              # short/ragged rows, rows without a Session Time, Session Time spikes
+    can_temp_unit: str             # "F" | "C"
+    can_temp_unit_source: str = "assumed"   # "analog_check" when compared with the analog oil temperature
+    rows: dict = field(default_factory=dict)          # session id -> row positions in `frame`
+    anchors: dict = field(default_factory=dict)       # file-name date -> _session_anchors result
+
+    row_hashes: np.ndarray = field(repr=False, default=None)
+    header_hash: str = ""
+
+    def session(self, s: int) -> pd.DataFrame:
+        return self.frame.iloc[self.rows[s]]
+
+
+# A Session Time step beyond this is not a pause in logging but a corrupt
+# value; a session spanning more than _MAX_SESSION_S isn't a power cycle.
+_MAX_STEP_S = 600.0
+_MAX_SESSION_S = 48 * 3600.0
+
+
+_DYNON_CACHE: dict = {}
+
+
+def _dynon_parse(data: bytes) -> _DynonParse:
+    """The file's rows split into sessions, cached for the last file seen
+    (a scan loads every session of one file from the same bytes)."""
+    import csv
+    import io
+
+    key = (len(data), hashlib.sha1(data).digest())
+    if key in _DYNON_CACHE:
+        return _DYNON_CACHE[key]
+    text = data.decode("utf-8-sig", errors="replace")
+    lines = text.splitlines()
+    header_line = lines[0] if lines else ""
+    header = next(csv.reader([header_line]))
+    n_fields, n_commas = len(header), header_line.count(",")
+    good, dropped = [], 0
+    for line in lines[1:]:
+        if not line.strip():
+            continue
+        # The common case is decided by counting commas; anything else
+        # (a quoted comma, a cut-off row) is parsed properly.
+        if line.count(",") == n_commas or len(next(csv.reader([line]))) == n_fields:
+            good.append(line)
+        else:
+            dropped += 1
+    df = pd.read_csv(io.StringIO("\n".join([header_line] + good)), dtype=str, low_memory=False)
+    # Fingerprint original records before pandas normalises values. Fixed-size
+    # hashes keep boundaries unambiguous, independent of line numbers and CRLF.
+    hashes = np.fromiter((hashlib.sha256(line.encode()).digest() for line in good), dtype="V32")
+    df = df.loc[:, [c for c in df.columns if not str(c).startswith("Unnamed:")]]
+    df.columns = [str(c).strip() for c in df.columns]
+    st = pd.to_numeric(df["Session Time"], errors="coerce")
+    hashes = hashes[st.notna().to_numpy()]
+    dropped += int(st.isna().sum())
+    df = df[st.notna()].reset_index(drop=True)
+    st = st.dropna().reset_index(drop=True)
+    for c in df.columns:
+        if _DYNON_TEXT_COLS.search(c):
+            continue
+        num = pd.to_numeric(df[c], errors="coerce")
+        # Keep a column as text only if it has entries that aren't numbers.
+        if num.notna().sum() == df[c].notna().sum():
+            df[c] = num
+    # One row far ahead of its neighbours (or far behind them) that the
+    # next row ignores is a corrupt Session Time, not hours of logging or
+    # a power cycle; it is dropped before the file is split.
+    prev, nxt = st.shift(1), st.shift(-1)
+    rejoins = (nxt - prev).between(-0.5, _MAX_STEP_S)
+    spike = rejoins & (((st - prev) > _MAX_STEP_S) | ((prev - st) > 0.5))
+    dropped += int(spike.sum())
+    df, st = df[~spike].reset_index(drop=True), st[~spike].reset_index(drop=True)
+    df = df.copy()
+    df["Session Time"] = st
+    df["_session"] = (st.diff() < -0.5).cumsum().astype(int)
+    rows = {int(k): v for k, v in df.groupby("_session").indices.items()}
+    sessions = []
+    for k, idx in sorted(rows.items()):
+        span = float(st.iloc[idx[-1]] - st.iloc[idx[0]])
+        if len(idx) >= 2 and span <= _MAX_SESSION_S:
+            sessions.append(k)
+        else:
+            dropped += len(idx) if span > _MAX_SESSION_S else 0
+    unit, unit_source = _can_temp_unit(df)
+    parsed = _DynonParse(frame=df, sessions=sessions, dropped_rows=dropped, can_temp_unit=unit,
+                         can_temp_unit_source=unit_source, rows=rows, row_hashes=hashes[~spike.to_numpy()],
+                         header_hash=hashlib.sha256(header_line.encode()).hexdigest())
+    _DYNON_CACHE.clear()
+    _DYNON_CACHE[key] = parsed
+    return parsed
+
+
+def _can_temp_unit(df: pd.DataFrame) -> tuple[str, str]:
+    """(unit, how it was decided): °F unless the CAN oil temperature reads
+    like the analog (°C) one; "assumed" when there was nothing to compare."""
+    if "OIL TEMP (CAN)" in df.columns and "Oil Temp (deg C)" in df.columns:
+        can = pd.to_numeric(df["OIL TEMP (CAN)"], errors="coerce")
+        ana = pd.to_numeric(df["Oil Temp (deg C)"], errors="coerce")
+        both = np.isfinite(can) & np.isfinite(ana) & (ana > 30)
+        if both.sum() >= 10:
+            d_f = (can[both] - _c_to_f(ana[both])).abs().median()
+            d_c = (can[both] - ana[both]).abs().median()
+            return ("C" if d_c < d_f else "F"), "analog_check"
+    return "F", "assumed"
+
+
+_GPS_UTC_LEAP_S = 18
+
+
+def _gps_anchor(sess: pd.DataFrame) -> Optional[pd.Timestamp]:
+    """Session start (UTC) from the GPS clock: `GPS Date & Time` minus
+    `Session Time`, from the later GPS rows — a receiver still on GPS time
+    (18 s ahead of UTC until it learns the leap seconds) corrects itself
+    mid-session with a backwards step."""
+    if "GPS Date & Time" not in sess.columns:
+        return None
+    g = pd.to_datetime(
+        sess["GPS Date & Time"].astype(str).str.strip(), format="%Y-%m-%d %H:%M:%S", errors="coerce")
+    ok = g.notna() & (g.dt.year >= 2000)
+    if not ok.any():
+        return None
+    off = (g[ok] - pd.to_timedelta(sess.loc[ok, "Session Time"], unit="s")).reset_index(drop=True)
+    tail = off.iloc[(3 * len(off)) // 4:]
+    return pd.Timestamp(tail.median()).round("1s")
+
+
+def _system_time_anchor(sess: pd.DataFrame) -> Optional[int]:
+    """(seconds of day at Session Time 0, from the display's `System Time`)."""
+    if "System Time" not in sess.columns:
+        return None
+    t = pd.to_datetime(sess["System Time"].astype(str).str.strip(), format="%H:%M:%S", errors="coerce")
+    ok = t.notna()
+    if not ok.any():
+        return None
+    i = ok.idxmax()
+    sod = t[i].hour * 3600 + t[i].minute * 60 + t[i].second - float(sess.loc[i, "Session Time"])
+    return int(round(sod))
+
+
+def _session_anchors(p: _DynonParse, filename: str) -> dict:
+    """{session id: (start timestamp, "gps" | "system_time" | "neighbour" | "file_name")}.
+    A session without a GPS fix takes the date of its neighbours in the
+    file (the file name's date is when the log was downloaded) and the
+    time of day from System Time; one without either starts a second after
+    the session before it (the clock is then inferred, see
+    flight_fingerprint). Computed once per file and file-name date."""
+    name_date = dynon_name_info(filename)["date"]
+    if name_date not in p.anchors:
+        p.anchors[name_date] = _compute_session_anchors(p, name_date)
+    return p.anchors[name_date]
+
+
+def _compute_session_anchors(p: _DynonParse, name_date: str) -> dict:
+    out = {}
+    spans = {}
+    for s in p.sessions:
+        sess = p.session(s)
+        a = _gps_anchor(sess)
+        if a is not None:
+            # A session that ended before the receiver learnt the leap
+            # seconds is still on GPS time: 18 s ahead of the display's
+            # System Time (UTC). Seen on a log downloaded mid-session.
+            sod = _system_time_anchor(sess)
+            if sod is not None:
+                ahead = ((a - a.normalize()).total_seconds() - sod + 43200) % 86400 - 43200
+                if abs(ahead - _GPS_UTC_LEAP_S) <= 2:
+                    a -= pd.Timedelta(seconds=_GPS_UTC_LEAP_S)
+            out[s] = (a, "gps")
+            spans[s] = (a, a + pd.Timedelta(seconds=float(sess["Session Time"].iloc[-1])))
+    for k, s in enumerate(p.sessions):
+        if s in out:
+            continue
+        sess = p.session(s)
+        length = pd.Timedelta(seconds=float(sess["Session Time"].iloc[-1]))
+        sod = _system_time_anchor(sess)
+        prev = next((spans[q] for q in reversed(p.sessions[:k]) if q in spans), None)
+        nxt = next((spans[q] for q in p.sessions[k + 1:] if q in spans), None)
+        if sod is None:
+            # No clock at all: after the session before it (chained, so two
+            # such sessions in a row don't share a start), else the file's date.
+            if prev is not None:
+                t, how = (prev[1] + pd.Timedelta(seconds=1)).ceil("s"), "neighbour"
+            elif name_date:
+                t, how = pd.Timestamp(name_date), "file_name"
+            else:
+                continue
+            out[s] = (t, how)
+            spans[s] = (t, t + length)
+            continue
+        tod = pd.Timedelta(seconds=sod)
+        if prev is not None:
+            t = prev[1].normalize() + tod
+            if t < prev[1]:
+                t += pd.Timedelta(days=1)
+        elif nxt is not None:
+            t = nxt[0].normalize() + tod
+            if t > nxt[0]:
+                t -= pd.Timedelta(days=1)
+        elif name_date:
+            t = pd.Timestamp(name_date) + tod
+        else:
+            continue
+        out[s] = (t, "system_time")
+        spans[s] = (t, t + length)
+    return out
+
+
+def _first_reading(sess: pd.DataFrame, sources: list, can_unit: str) -> Optional[pd.Series]:
+    out = None
+    for col, conv in sources:
+        if col not in sess.columns:
+            continue
+        s = pd.to_numeric(sess[col], errors="coerce")
+        if conv == "c_to_f" or (conv == "can_temp" and can_unit == "C"):
+            s = _c_to_f(s)
+        elif conv == "psi_to_inhg":
+            s = s * _PSI_TO_INHG
+        out = s if out is None else out.where(out.notna(), s)
+    return out
+
+
+# Fuel pressure reference (912iS/915iS/916iS): the Rotax regulator holds the
+# rail a fixed pressure above airbox (manifold) pressure, and the OM limits are
+# that difference. The Kavlico sender reads against outside air; SkyView's
+# "DIFF" sensor entry subtracts the manifold gap in software, the plain entry
+# doesn't. A log made with the plain entry moves one-for-one with the gap
+# between outside and manifold pressure; one made with "DIFF" doesn't move
+# with it at all. Decided per session from the running rows, so a change of
+# sensor entry between flights is followed.
+_INHG_TO_PSI = 0.491154
+_FUEL_REF_MIN_ROWS = 30
+_FUEL_REF_MIN_SPREAD_PSI = 2.0     # the gap must vary this much (p5–p95) to tell
+_FUEL_REF_OUTSIDE_SLOPE = (-1.15, -0.75)   # psi of fuel pressure per psi of gap, read against outside air
+_FUEL_REF_OUTSIDE_MAX_R = -0.9
+
+
+# Barometer settings outside this range are not a setting (blank, 0, a glitch).
+_BARO_SETTING_RANGE_INHG = (27.5, 31.5)
+
+
+
+def _baro_settings(cols: dict) -> tuple[Optional[pd.Series], int]:
+    """(the altimeter setting in the window on each row, number of changes).
+    The setting is the instrument's state, so a row with a blank or
+    invalid one keeps the setting before it; rows before the first valid
+    setting have none (NaN): what the altimeter showed then isn't known.
+    None when the log has no valid setting at all."""
+    if "baro_inhg" not in cols:
+        return None, 0
+    s = pd.to_numeric(cols["baro_inhg"], errors="coerce")
+    lo, hi = _BARO_SETTING_RANGE_INHG
+    s = s.where((s > lo) & (s < hi))
+    if not s.notna().any():
+        return None, 0
+    s = s.ffill()
+    return s, int((s.round(2).diff().fillna(0) != 0).sum())
+
+
+def _departure_setting(settings: pd.Series, ias) -> tuple[float, str]:
+    """(setting, "takeoff" | "last"): the setting in the window when the
+    aircraft first passes 50 kt (the first one logged, if that is later),
+    else the last one: SkyView powers up with the setting it was shut
+    down with, and the pilot dials the current one in on the ground."""
+    settings = settings.bfill()
+    fast = (pd.to_numeric(ias, errors="coerce") > 50) if ias is not None else pd.Series(False, index=settings.index)
+    fast = fast.reindex(settings.index, fill_value=False)
+    if fast.any():
+        return float(settings[fast].iloc[0]), "takeoff"
+    return float(settings.iloc[-1]), "last"
+
+
+def _indicated_altitude(press_alt_ft: pd.Series, setting_inhg) -> pd.Series:
+    """The altimeter's reading: pressure altitude less the pressure
+    altitude of the set pressure (the subscale offsets the dial by it, at
+    every height; ISA). 30.00 inHg adds 73 ft; about 925 ft per inHg near
+    the standard setting, not the rule-of-thumb 1,000."""
+    return press_alt_ft - 145442.16 * (1 - (setting_inhg / 29.921) ** 0.190263)
+
+
+def _static_inhg(press_alt_ft):
+    return 29.921 * (1 - 6.8756e-6 * press_alt_ft) ** 5.2559
+
+
+def _fuel_press_reference(cols: dict) -> tuple[Optional[pd.Series], str, dict]:
+    """(fuel pressure above manifold pressure or None, reference, evidence).
+
+    reference: "outside_air" (corrected here), "manifold" (logged as such)
+    or "unknown" (not enough throttle variation, or a relation that fits
+    neither; left as logged). A gauge sender read against outside air
+    falls about 1 psi for each psi the manifold sits below outside air
+    (slope near -1, tightly correlated); one read against the airbox
+    doesn't move (slope near 0). evidence: slope, r and n of that fit."""
+    need = ("fuel_press_psi", "map_inhg", "press_alt_ft", "rpm")
+    if any(k not in cols for k in need):
+        return None, "unknown", {}
+    fuel, map_, pa, rpm = (pd.to_numeric(cols[k], errors="coerce") for k in need)
+    gap = (_static_inhg(pa) - map_) * _INHG_TO_PSI          # outside above manifold, psi
+    run = (rpm >= 1000) & fuel.notna() & gap.notna()
+    n = int(run.sum())
+    if n < _FUEL_REF_MIN_ROWS:
+        return None, "unknown", {"n": n}
+    g, f = gap[run], fuel[run]
+    if g.quantile(0.95) - g.quantile(0.05) < _FUEL_REF_MIN_SPREAD_PSI:
+        return None, "unknown", {"n": n}
+    slope = float(np.polyfit(g, f, 1)[0])
+    r = float(np.corrcoef(g, f)[0, 1]) if f.std() > 0 else 0.0   # a flat reading has no correlation
+    evidence = {"slope": round(slope, 2), "r": round(r, 2), "n": n}
+    if _FUEL_REF_OUTSIDE_SLOPE[0] <= slope <= _FUEL_REF_OUTSIDE_SLOPE[1] and r <= _FUEL_REF_OUTSIDE_MAX_R:
+        # Engine stopped: the airbox is at outside pressure, no gap. Running
+        # but without a manifold or altitude reading, or rpm unknown: the
+        # correction isn't available for that row, so it has no reading.
+        stopped = rpm < 1000
+        corrected = (fuel + gap).where(~stopped, fuel)
+        corrected = corrected.where(stopped | (rpm.notna() & gap.notna()))
+        return corrected, "outside_air", evidence
+    if abs(slope) <= 0.3:
+        return None, "manifold", evidence
+    return None, "unknown", evidence
+
+
+def _dynon_session_frame(p: _DynonParse, s: int, anchor: pd.Timestamp, max_fill_gap_s: float) -> pd.DataFrame:
+    sess = p.session(s).reset_index(drop=True)
+    st = sess["Session Time"].astype(float)
+    # Whole seconds since the anchor: a 4 Hz log keeps the first row of
+    # each second, a 5 s log is filled across its holes by _resample_1hz.
+    dt = anchor + pd.to_timedelta(np.floor(st), unit="s")
+    cols = {"datetime": dt}
+    used = {"Session Time", "_session"}
+    for src, rid in DYNON_COLUMN_MAP.items():
+        if src in sess.columns and rid not in cols:
+            cols[rid] = pd.to_numeric(sess[src], errors="coerce")
+            used.add(src)
+    for rid, sources in DYNON_ENGINE_SOURCES.items():
+        series = _first_reading(sess, sources, p.can_temp_unit)
+        if series is not None:
+            cols[rid] = series
+        used.update(c for c, _ in sources)
+    # SkyView logs pressure altitude and the altimeter setting, not the
+    # altitude it showed; both stay as logged (press_alt_ft, baro_inhg).
+    #
+    # baro_alt_ft, which phase detection reads (phases.py, shared with the
+    # G3X and AXIS), is pressure altitude under ONE setting for the whole
+    # session — the departure setting — so it never steps: a setting
+    # dialled in on the ground or en route moves no phase boundary, a
+    # stale power-up setting doesn't put the field 100+ ft off, and height
+    # differences are pressure-altitude differences. It matches the
+    # cockpit from the departure until the first change in flight.
+    #
+    # The maximum-altitude summary (fleet.py) reads baro_alt_ft, so it is
+    # in the same fixed reference.
+    #
+    # indicated_alt_ft ("Indicated Alt (reconstructed)") is the indication
+    # itself, rebuilt row by row from the setting in the window then: it
+    # steps where the pilot turned the knob. Where no setting is known
+    # (before the first one logged) it has no value, and a log with no
+    # valid setting at all has no indicated altitude; baro_alt_ft is then
+    # pressure altitude (the standard setting), and the flight says so
+    # (operations: ALTITUDE_REFERENCE).
+    baro_setting = {"source": None, "changes": 0, "departure_inhg": None, "departure_basis": None,
+                    "indicated_unknown_s": None}
+    if "press_alt_ft" in cols:
+        pa = cols["press_alt_ft"].astype(float)
+        settings, changes = _baro_settings(cols)
+        if settings is None:
+            baro_setting["source"] = "none"
+            cols["baro_alt_ft"] = pa
+        else:
+            dep, basis = _departure_setting(settings, cols.get("ias_kt"))
+            baro_setting.update(source="logged", changes=changes, departure_inhg=dep, departure_basis=basis)
+            cols["baro_alt_ft"] = _indicated_altitude(pa, dep)
+            cols["indicated_alt_ft"] = _indicated_altitude(pa, settings)
+    corrected, fuel_ref, fuel_evidence = _fuel_press_reference(cols)
+    if "fuel_press_psi" in cols:
+        # As SkyView logged it, always; fuel_press_psi is relative to
+        # manifold pressure (the regulator's reference) when that is known.
+        cols["fuel_press_logged_psi"] = cols["fuel_press_psi"]
+    if corrected is not None:
+        cols["fuel_press_psi"] = corrected
+    for c in sess.columns:   # everything else with a reading keeps its Dynon name, like unmapped G3X columns
+        if c not in used and c not in cols and sess[c].notna().any():
+            cols[c] = sess[c]
+    df = pd.DataFrame(cols)
+    df = df.drop_duplicates(subset="datetime", keep="first").reset_index(drop=True)
+    df["utc_offset"] = "+00:00"   # the GPS clock is UTC; the zone comes from the position
+    with warnings.catch_warnings():
+        # The raw Dynon columns are many and partly text; resampling them
+        # column by column is correct but pandas warns about both.
+        warnings.simplefilter("ignore", FutureWarning)
+        warnings.simplefilter("ignore", pd.errors.PerformanceWarning)
+        df, filled_share = _resample_1hz(df, max(max_fill_gap_s, DYNON_MAX_FILL_GAP_S))
+    df = df.copy()
+    df["date"] = df["datetime"].dt.strftime("%Y-%m-%d")
+    df["time"] = df["datetime"].dt.strftime("%H:%M:%S")
+    df["utc_offset"] = "+00:00"
+    df["elapsed_s"] = (df["datetime"] - df["datetime"].iloc[0]).dt.total_seconds()
+    df.attrs["filled_share"] = filled_share
+    df.attrs["fuel_press_reference"] = (fuel_ref, fuel_evidence)
+    if "indicated_alt_ft" in df.columns:
+        # Seconds at the start with no setting known yet (SkyView's first
+        # row after power-up usually has none): no indication there.
+        known = df["indicated_alt_ft"].notna().to_numpy()
+        baro_setting["indicated_unknown_s"] = int(known.argmax()) if known.any() else len(df)
+    df.attrs["baro_setting"] = baro_setting
+    return df
+
+
+def _dynon_units(p: _DynonParse, filename: str) -> list[tuple[int, str]]:
+    """(session id, unit name) for the sessions that can be put on a clock."""
+    base = split_session_name(filename)[0]
+    anchors = _session_anchors(p, filename)
+    kept = [s for s in p.sessions if s in anchors]
+    if len(kept) <= 1:
+        return [(s, base) for s in kept]
+    return [(s, f"{base}{SESSION_MARK}{k:02d}") for k, s in enumerate(kept, start=1)]
+
+
+def log_units(data: bytes, filename: str) -> list[tuple[str, str]]:
+    """The log units one file holds, as (unit name, source_key): one —
+    the file itself — for every format but a Dynon file with more than
+    one power cycle, which yields one unit per session, named
+    `<file>#sNN` and keyed by a hash of the file and that suffix. A file
+    that can't be split is one unit, so its error surfaces where a
+    single log's would."""
+    head = data[:4096].decode("utf-8-sig", errors="replace").split("\n", 1)[0]
+    if unsupported_log_reason(filename) or not is_dynon_header(head):
+        return [(filename, source_key(data))]
+    try:
+        units = _dynon_units(_dynon_parse(data), filename)
+    except Exception:
+        return [(filename, source_key(data))]
+    if not units:
+        return [(filename, source_key(data))]
+    return [(name, unit_source_key(data, name)) for _s, name in units]
+
+
+def unit_source_key(data: bytes, filename: str) -> str:
+    """source_key of one log unit (see log_units): the file's own key, or
+    for a session of a split file a key of the file plus its suffix."""
+    base, idx = split_session_name(filename)
+    if idx is None:
+        return source_key(data)
+    return hashlib.sha256(data + f"{SESSION_MARK}{idx:02d}".encode()).hexdigest()[:16]
+
+
+DYNON_ROWS_ATTR = "dynon_row_hashes"
+
+
+def _dynon_versions(flights: list, idxs: list[int]) -> list[list[int]]:
+    """Flights of one Dynon session id (flight_fingerprint), grouped into
+    versions of one recording: a shorter version joins a longer one only
+    when every recorded row of it is the longer one's first rows (the rule
+    workspace.match_recording applies), and only when exactly one longer
+    version qualifies. Equal digests are one version; anything divergent,
+    ambiguous or without row fingerprints stays apart. Longest first."""
+    def rows(i):
+        return flights[i][0].attrs.get(DYNON_ROWS_ATTR)
+
+    def digest(i):
+        return flights[i][1].raw["recording"]["digest"]
+
+    order = sorted(idxs, key=lambda i: -flights[i][1].raw["recording"]["rows"])
+    groups: list[list[int]] = []
+    for i in order:
+        same = [g for g in groups if digest(g[0]) == digest(i)]
+        if same:
+            same[0].append(i)
+            continue
+        h = rows(i)
+        parents = [g for g in groups if h is not None and rows(g[0]) is not None
+                   and len(rows(g[0])) > len(h) and rows(g[0]).startswith(h)] if h else []
+        if len(parents) == 1:
+            parents[0].append(i)
+        else:
+            groups.append([i])
+    return groups
+
+
+def dynon_version(data: bytes, filename: str, count: Optional[int] = None) -> dict:
+    """Evidence for one version, or for verifying a shorter version's entire prefix.
+
+    Never use the head alone to conclude two recordings agree. Keep original
+    file/unit keys unchanged for existing workspaces, exports and Drive.
+    """
+    p = _dynon_parse(data)
+    base, idx = split_session_name(filename)
+    units = _dynon_units(p, base)
+    if idx is None:
+        if len(units) != 1:
+            raise ValueError("An explicit Dynon session is required")
+        idx = 1
+    if not 1 <= idx <= len(units):
+        raise ValueError("Invalid Dynon session")
+    s = units[idx - 1][0]
+    rows = p.rows[s]
+    start, clock = _session_anchors(p, base)[s]
+    names = dynon_name_info(base)
+    context = (names["ident"], names["serial"], p.header_hash, p.can_temp_unit, start.isoformat())
+    # Repeated identical starts in a single artifact cannot safely be
+    # reconciled by prefix. Keep their file-local selectors distinct.
+    if any(other != s and anchor == start for other, (anchor, _) in _session_anchors(p, base).items()):
+        context += (unit_source_key(data, filename),)
+    digest = hashlib.sha256(repr(context).encode())
+    # Do not infer an extension from an unanchored clock, a continuation,
+    # a short fragment, or a recording with no aircraft/device identity.
+    strong = (clock == "gps" and names["serial"] and len(rows) >= 32
+              and p.frame["Session Time"].iat[rows[0]] <= 10)
+    digest.update(p.row_hashes[rows[:32]].tobytes())
+    head = digest.hexdigest()
+    digest.update(p.row_hashes[rows[32:count]].tobytes())
+    full = digest.hexdigest()
+    return {"session": head if strong else full, "rows": len(rows), "digest": full}
+
+
+def _load_dynon(data: bytes, filename: str, max_fill_gap_s: float,
+                channel_assignments: Optional[dict]) -> tuple[pd.DataFrame, AirframeInfo]:
+    p = _dynon_parse(data)
+    base, idx = split_session_name(filename)
+    units = _dynon_units(p, base)
+    if not units:
+        raise ValueError(
+            f"{filename}: no usable session in this Dynon log "
+            f"({len(p.frame)} rows, {p.dropped_rows} dropped as incomplete)")
+    if idx is not None:
+        if len(units) == 1 or idx < 1 or idx > len(units):
+            raise ValueError(f"{filename}: this Dynon log has {len(units)} session(s); no session {idx}")
+        s, unit_name = units[idx - 1]
+    else:
+        # A plain name on a multi-session file: the longest session.
+        counts = p.frame["_session"].value_counts()
+        s, unit_name = max(units, key=lambda u: int(counts[u[0]]))
+    anchors = _session_anchors(p, base)
+    anchor, time_source = anchors[s]
+    df = _dynon_session_frame(p, s, anchor, max_fill_gap_s)
+
+    _apply_channel_assignments(df, channel_assignments)
+
+    sess = p.session(s)
+    st = sess["Session Time"].astype(float)
+    names = dynon_name_info(base)
+
+    def _hours(col, last=False):
+        if col not in sess.columns:
+            return None
+        v = pd.to_numeric(sess[col], errors="coerce").dropna()
+        v = v[v > 0]
+        return float(v.iloc[-1] if last else v.iloc[0]) if len(v) else None
+
+    tach_col = "Tach Time" if _hours("Tach Time") is not None else "Hobbs Time"
+    info = AirframeInfo(
+        aircraft_ident=names["ident"], product="SkyView", software_version=names["firmware"],
+        system_id=names["serial"], source_format="dynon",
+        airframe_hours=_hours("Hobbs Time"),
+        engine_hours=_hours(tach_col), engine_hours_end=_hours(tach_col, last=True),
+        filled_share=float(df.attrs.get("filled_share", 0.0)),
+        raw={
+            "session": units.index((s, unit_name)) + 1, "sessions": len(units),
+            "session_start_s": float(st.iloc[0]),
+            # A session that doesn't start near Session Time 0 began in an
+            # earlier file (the log rolls over into -PART_nn files).
+            "continues_earlier_log": bool(st.iloc[0] > 10.0),
+            "cadence_s": float(st.diff().median()) if len(st) > 1 else None,
+            "time_source": time_source,
+            "clock_inferred": time_source not in ("gps", "system_time"),
+            "recording": dynon_version(data, unit_name),
+            "can_temp_unit": p.can_temp_unit, "can_temp_unit_source": p.can_temp_unit_source,
+            "fuel_press_reference": df.attrs.get("fuel_press_reference", ("unknown", {}))[0],
+            "fuel_press_evidence": df.attrs.get("fuel_press_reference", ("unknown", {}))[1],
+            # source "logged": indicated_alt_ft follows the logged setting row
+            # by row; "none": no valid setting, so baro_alt_ft is pressure
+            # altitude and there is no indicated altitude. departure_inhg:
+            # the one setting baro_alt_ft is referred to ("takeoff" or the
+            # "last" logged). See _dynon_session_frame.
+            "baro_setting": dict(df.attrs.get("baro_setting") or {}),
+            "dropped_rows": p.dropped_rows, "download_date": names["date"], "part": names["part"],
+        },
+    )
+    df = _finish_frame(df, unit_name)
+    # The session's recorded rows, fingerprinted (dynon_version's row
+    # hashes, 32 bytes each, in order): what find_duplicate_flights needs
+    # to tell a shorter download of this session from a different one.
+    df.attrs[DYNON_ROWS_ATTR] = p.row_hashes[p.rows[s]].tobytes()
+    return df, info
+
+
+def load_log_sessions_bytes(
+    data: bytes, filename: str, max_fill_gap_s: float = 2, channel_assignments: Optional[dict] = None,
+) -> list[tuple[pd.DataFrame, AirframeInfo]]:
+    """Every log unit of one file (see log_units) loaded — a list of one
+    for every format but a multi-session Dynon log."""
+    return [load_log_bytes(data, name, max_fill_gap_s=max_fill_gap_s, channel_assignments=channel_assignments)
+            for name, _key in log_units(data, filename)]
+
+
 # ── Core loader ───────────────────────────────────────────────────────────────
 
 def load_log_bytes(
@@ -310,9 +1007,9 @@ def load_log_bytes(
     path (a browser `File`, an HTTP upload) call this directly.
 
     Supports both export paths transparently:
-      • g3x_direct   — CSV downloaded directly from the G3X SD card
-      • garmin_pilot — CSV exported/shared through the Garmin Pilot app
-                       (header row prefixed with '#')
+        • g3x_direct   — CSV downloaded directly from the G3X SD card
+        • garmin_pilot — CSV exported/shared through the Garmin Pilot app
+                        (header row prefixed with '#')
 
     The detected format is recorded on `info.source_format` so you can
     confirm which path produced a given file, but no other behaviour
@@ -338,7 +1035,12 @@ def load_log_bytes(
     """
     import io
 
+    reason = unsupported_log_reason(split_session_name(filename)[0])
+    if reason:
+        raise ValueError(reason)
     text = data.decode("utf-8-sig", errors="replace")
+    if is_dynon_header(text.split("\n", 1)[0]):
+        return _load_dynon(data, filename, max_fill_gap_s, channel_assignments)
     buf = io.StringIO(text)
     meta_row   = buf.readline()
     header_row = buf.readline()
@@ -598,6 +1300,11 @@ def _resample_1hz(df: pd.DataFrame, max_fill_gap_s: float) -> tuple[pd.DataFrame
     the previous value forward across the same holes; longer holes stay
     missing. Filled rows are marked in `_filled`. Returns (frame, share)."""
     df = df.drop_duplicates(subset="datetime", keep="first").set_index("datetime")
+    span_s = (df.index[-1] - df.index[0]).total_seconds()
+    if span_s > _MAX_SESSION_S:
+        # A corrupt clock would otherwise ask for millions of rows.
+        raise ValueError(f"the log's timestamps span {span_s / 3600:.0f} hours — not one session; "
+                         f"its clock looks corrupt")
     grid = pd.date_range(df.index[0], df.index[-1], freq="1s")
     out = df.reindex(grid)
     missing = ~out.index.isin(df.index)
@@ -726,10 +1433,12 @@ def load_directory(
         "^" + _re.escape(pattern).replace(r"\*", ".*").replace(r"\?", ".") + "$",
         _re.IGNORECASE,
     )
+    from .log_sources import is_log_name
     seen: set[Path] = set()
     files = []
     for f in directory.iterdir():
-        if f.is_file() and regex.match(f.name):
+        # A Dynon folder's ALERT_DATA / BLACK_BOX_LOG_DATA files are not logs.
+        if f.is_file() and regex.match(f.name) and (pattern != "*.csv" or is_log_name(f.name)):
             resolved = f.resolve()
             if resolved not in seen:
                 seen.add(resolved)
@@ -746,21 +1455,43 @@ def load_directory(
     failed  = []
     skipped = []
 
-    for f in files:
-        try:
-            filename = f.name
+    # A file is one log unit, or — a Dynon log with several power cycles —
+    # one unit per session, named `<file>#sNN` (log_units); exclusions are
+    # recorded per unit.
+    # Files are read one at a time; only the current file's bytes are held.
+    n_units = [0]
 
+    def _units():
+        for f in files:
+            try:
+                data = f.read_bytes()
+                units = log_units(data, f.name)
+            except Exception as e:
+                failed.append((f.name, str(e)))
+                if verbose:
+                    print(f"  ✗ {f.name}: {e}")
+                continue
+            for name, key in units:
+                n_units[0] += 1
+                yield f, data, name, key
+
+    for f, data, filename, key in _units():
+        try:
+            if (skip_ground_sessions and exclusions_data is not None
+                    and is_dynon_header(data[:4096].decode("utf-8-sig", errors="replace").split("\n", 1)[0])):
+                _exclusions.bind_recording(workspace_dir, filename, key, dynon_version(data, filename))
+                exclusions_data = _exclusions.load_exclusions(workspace_dir)
             # An existing exclusions.json entry (auto or user) is
             # authoritative — don't re-parse or re-run phase detection to
             # confirm what's already on record (Spec 02 §5.11.3).
             if (skip_ground_sessions and exclusions_data is not None
-                    and _exclusions.is_excluded(filename, exclusions_data)):
+                    and _exclusions.is_excluded(filename, exclusions_data, key)):
                 skipped.append(filename)
                 if verbose:
                     print(f"  · {filename}  already excluded — skipped")
                 continue
 
-            df, info = load_log(f)
+            df, info = load_log_bytes(data, filename)
 
             # ── Phase detection ──────────────────────────────────────────────
             # Runs regardless of skip_ground_sessions so every returned
@@ -775,7 +1506,8 @@ def load_directory(
                 )
 
                 if category is not None and workspace_dir is not None:
-                    _exclusions.add_auto_exclusion(workspace_dir, filename, category, reason)
+                    _exclusions.add_auto_exclusion(workspace_dir, filename, category, reason, key=key,
+                                                    recording=info.raw.get("recording"))
                     # add_auto_exclusion() is a no-op if an entry already
                     # exists — which includes one a user already overrode
                     # (e.g. a prior run's auto-exclusion since flagged
@@ -783,7 +1515,7 @@ def load_directory(
                     # on-disk state rather than the stale copy loaded at
                     # the top of this call, so that override wins here
                     # too, not just on this file's *next* run.
-                    if not _exclusions.is_excluded(filename, _exclusions.load_exclusions(workspace_dir)):
+                    if not _exclusions.is_excluded(filename, _exclusions.load_exclusions(workspace_dir), key):
                         category = None
 
                 if category is not None:
@@ -799,14 +1531,14 @@ def load_directory(
                 end   = df["datetime"].iloc[-1]
                 dur   = (end - start).total_seconds() / 60
                 fmt   = {"g3x_direct": "G3X", "garmin_pilot": "GarminPilot", "axis": "AXIS",
-                         "aircraft_log": "AircraftLog"}.get(
+                         "aircraft_log": "AircraftLog", "dynon": "Dynon"}.get(
                     info.source_format, info.source_format)
-                print(f"  ✓ {f.name}  [{start:%Y-%m-%d %H:%M}]  {dur:.0f} min  "
+                print(f"  ✓ {filename}  [{start:%Y-%m-%d %H:%M}]  {dur:.0f} min  "
                       f"{len(df)} rows  {info.aircraft_ident}  ({fmt})")
         except Exception as e:
-            failed.append((f.name, str(e)))
+            failed.append((filename, str(e)))
             if verbose:
-                print(f"  ✗ {f.name}: {e}")
+                print(f"  ✗ {filename}: {e}")
 
     # Sort by first timestamp
     results.sort(key=lambda r: r[0]["datetime"].iloc[0])
@@ -814,7 +1546,7 @@ def load_directory(
         print(f"\nLoaded {len(results)} flight(s)"
               + (f", skipped {len(skipped)} ground session(s)" if skipped else "")
               + (f", {len(failed)} failed" if failed else "")
-              + f"  (total files found: {len(files)})")
+              + f"  (total files found: {len(files)}, log units: {n_units[0]})")
         if failed:
             print(f"⚠ Failed files:")
             for name, err in failed:
@@ -926,6 +1658,10 @@ def flight_fingerprint(df: pd.DataFrame, info: AirframeInfo) -> tuple:
     paths round or drop the first partial second, so an exact-second
     match is too strict and would miss genuine duplicates.
     """
+    if info.source_format in DYNON_FORMATS:
+        # Candidate identity only. Workspace reconciliation checks the full
+        # overlap before attaching any different version to this flight.
+        return (info.aircraft_ident, info.raw["recording"]["session"], None)
     start_minute = df["datetime"].iloc[0].floor("min") if len(df) else None
     # Source identity (Spec 01 §6.1/§6.5): the G3X system_id, or the
     # product name ("AXIS") for both AXIS formats, which carry no system id.
@@ -961,10 +1697,18 @@ def find_duplicate_flights(
     # ── Pass 1: exact fingerprint match ──────────────────────────────────────
     by_fingerprint: dict[tuple, list[int]] = {}
     for idx, (df, info) in enumerate(flights):
-        fp = flight_fingerprint(df, info)
-        by_fingerprint.setdefault(fp, []).append(idx)
-
+        by_fingerprint.setdefault(flight_fingerprint(df, info), []).append(idx)
+    # A Dynon session id is a lookup, not proof: within it, only versions
+    # of one recording (equal, or a verified shorter download) are a group.
+    exact_sets: list[tuple[tuple, list[int], str]] = []
     for fp, idxs in by_fingerprint.items():
+        if len(idxs) > 1 and all(flights[i][1].source_format == "dynon" for i in idxs):
+            for version in _dynon_versions(flights, idxs):
+                exact_sets.append((fp, version, "same SkyView recording; the shorter downloads are its first rows"))
+        else:
+            exact_sets.append((fp, idxs, "identical start minute"))
+
+    for fp, idxs, why in exact_sets:
         if len(idxs) > 1:
             names = [flights[i][0]["_source_file"].iloc[0] for i in idxs]
             starts = [flights[i][0]["datetime"].iloc[0] for i in idxs]
@@ -976,9 +1720,13 @@ def find_duplicate_flights(
                 overlap_start=min(starts),
                 overlap_end=max(ends),
                 match_kind="exact",
-                detail=f"identical start minute; row counts: {row_counts}",
+                detail=f"{why}; row counts: {row_counts}",
             ))
             seen_pairs.add(frozenset(idxs))
+            # Every pair within the group, too: with three or more copies
+            # (each Dynon download repeats every flight) the overlap pass
+            # must not pair them up again and drop all but one.
+            seen_pairs.update(frozenset((a, b)) for a in idxs for b in idxs if a != b)
 
     # ── Pass 2: time-window overlap (catches near-matches the exact pass missed) ──
     n = len(flights)
@@ -990,6 +1738,9 @@ def find_duplicate_flights(
 
             df_a, info_a = flights[i]
             df_b, info_b = flights[j]
+            # Time overlap is not evidence of an identical SkyView session.
+            if info_a.source_format == "dynon" or info_b.source_format == "dynon":
+                continue
             if info_a.aircraft_ident != info_b.aircraft_ident:
                 continue
             if not info_a.aircraft_ident:

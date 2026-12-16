@@ -156,7 +156,7 @@ export function NewWorkspaceChoices({ first, onImport }: { first?: boolean; onIm
         <div style={CARD} data-testid="new-ws-logs-card">
           <div style={TITLE}>Create from logs</div>
           <div style={TEXT}>
-            Pick or drop your log files{byPath ? ", or add the folder you keep them in" : ""}. Garmin G3X, Garmin AXIS SD card, or the aircraft log from flyGarmin.
+            Pick or drop your log files{byPath ? ", or add the folder you keep them in" : ""}. Garmin G3X, Garmin AXIS SD card, aircraft logs from flyGarmin, or Dynon SkyView USER_LOG_DATA.
           </div>
           <button type="button" style={PRIMARY} disabled={busy !== null} onClick={() => void fromLogs()} data-testid="new-ws-create">
             {busy === "logs" ? "Creating…" : "Create"}

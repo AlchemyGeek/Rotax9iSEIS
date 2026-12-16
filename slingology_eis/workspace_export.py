@@ -38,6 +38,7 @@ from . import workspace as ws
 from .log_sources import DISK, LogUnavailable, areading, reading, run_now
 from .loader import (
     _AIRCRAFT_LOG_NAME, flight_fingerprint, flight_id as _compute_flight_id, load_log_bytes, source_key as _source_key,
+    DYNON_FORMATS, log_units, split_session_name,
 )
 from .resources import resource
 
@@ -96,6 +97,7 @@ DOCUMENTS: list[tuple[str, str, str]] = [
     (IMPORT_RECORD, "local", "An imported workspace's sender manifest (§7.5); no role in another export"),
     ("drive_sync.json", "local", "Google Drive sync bookkeeping for this machine (Spec 17); never exported"),
     ("channel_ranges.json", "derived", "Observed ranges of raw general-purpose channels (Log channels panel); recomputed"),
+    ("log_units.json", "local", "The log units inside this machine's multi-session files (Dynon), by folder path; rebuilt by scanning"),
     ("unreadable.json", "derived", "Logs a scan couldn't read or analyse (Spec 03 §5.1 Unreadable); recomputed by scanning"),
     ("settings_changelog.json", "retired", "Settings changelog, unread since Spec 14 v0.13"),
 ]
@@ -356,24 +358,24 @@ async def _flight_log_async(ws_dir: Path, src: ws.FlightSources, wanted_key: Opt
                 sources: Callable = DISK) -> Optional[tuple[bytes, ws.ImportRecord]]:
     """The bytes of the source the flight was analysed from (else any
     readable source), and its import record."""
-    imports = sorted(src.imports, key=lambda i: i.source_key != wanted_key)
+    imports = ws.selected_imports(src) if src.selected_key else sorted(src.imports, key=lambda i: i.source_key != wanted_key)
     for imp in imports:
-        if imp.log_folder_path == ws.UPLOADED_SOURCE:
-            p = ws_dir / "flights" / src.flight_id / imp.filename
-            if p.is_file():
-                return p.read_bytes(), imp
-            continue
-        try:
-            async with areading(sources(ws._folder_by_path(manifest, imp.log_folder_path)), imp.relative_path) as data:
-                return data, imp
-        except LogUnavailable:
-            continue
+        data = await ws.read_import_async(ws_dir, src.flight_id, imp, sources, manifest)
+        if data is not None:
+            return data, imp
     return None
 
 
 def _flight_log(*args, **kwargs):
     """`_flight_log_async` driven to the end at once (disk sources)."""
     return run_now(_flight_log_async(*args, **kwargs))
+
+
+def _units_of(data: bytes, filename: str) -> list[tuple[str, str]]:
+    try:
+        return log_units(data, filename)
+    except Exception:  # noqa: BLE001 — an unreadable file is one unit, as the scan treats it
+        return [(filename, _source_key(data))]
 
 
 async def _admission_by_key_async(ws_dir: Path, sources: Callable = DISK) -> tuple[list[dict], int]:
@@ -389,7 +391,10 @@ async def _admission_by_key_async(ws_dir: Path, sources: Callable = DISK) -> tup
         for entry in (await source.alist()) or []:
             try:
                 async with areading(source, entry.relative_path) as data:
-                    by_name.setdefault(entry.name, []).append(_source_key(data))
+                    # One entry per log unit (a Dynon file's sessions), by the
+                    # unit's name — what exclusions are recorded under.
+                    for name, key in _units_of(data, entry.name):
+                        by_name.setdefault(name, []).append(key)
             except LogUnavailable:
                 continue
     out, dropped = [], 0
@@ -399,6 +404,8 @@ async def _admission_by_key_async(ws_dir: Path, sources: Callable = DISK) -> tup
             dropped += 1
             continue
         for k in keys:
+            if e.get("source_key") and k != e["source_key"]:
+                continue
             out.append({**{k2: v for k2, v in e.items() if k2 != "filename"}, "source_key": k, "filename": e["filename"]})
     return out, dropped
 
@@ -451,6 +458,13 @@ async def export_workspace_async(ws_dir: Path, out_dir: Path, include_logs: bool
             continue
         log = (await _flight_log_async(ws_dir, src, (fa.source_keys or [None])[0], manifest, sources)) if include_logs else None
         flights.append((fid, src, fa, log))
+    if anonymise and any(any(i.via in DYNON_FORMATS for i in src.imports)
+                         for _fid, src, _fa, _log in flights):
+        # A Dynon log carries the tail number in its file name and its
+        # position in columns this anonymiser doesn't know; refusing beats
+        # an export that looks anonymous and isn't.
+        raise ExportError("Anonymise logs doesn't cover Dynon SkyView logs yet. Export without anonymising, "
+                          "or without logs.")
     if include_logs:
         unreadable = [fid for fid, _s, _f, log in flights if log is None]
         if unreadable and anonymise:
@@ -486,6 +500,7 @@ async def export_workspace_async(ws_dir: Path, out_dir: Path, include_logs: bool
         pseudonyms = _aircraft_pseudonyms(identities, settings.aircraft_aliases)
     entries = []
     used_names: set[str] = set()
+    shared_files: dict[str, str] = {}   # file key -> exported name, for multi-session files
     for n, (fid, src, fa, log) in enumerate(flights, start=1):
         sources = [{"source_key": i.source_key, "filename": i.filename} for i in src.imports]
         entry = {"flight_id": fid, "sources": sources, "date": fa.header.get("date"),
@@ -494,7 +509,16 @@ async def export_workspace_async(ws_dir: Path, out_dir: Path, include_logs: bool
                  "airport_hint": fa.header.get("airport_hint")}
         if log is not None:
             data, imp = log
-            name = imp.filename
+            name, session = split_session_name(imp.filename)
+            if session is not None and not anonymise:
+                # One session of a multi-session file: the file travels
+                # once, under its own name; the source row names the session.
+                key = _source_key(data)
+                shared = shared_files.get(key)
+                if shared is not None:
+                    entry["log_file"] = shared
+                    entries.append(entry)
+                    continue
             if anonymise:
                 identity = _log_identity(data, imp.filename)
                 data = anonymise_log(data, pseudonyms, imp.filename)
@@ -522,6 +546,8 @@ async def export_workspace_async(ws_dir: Path, out_dir: Path, include_logs: bool
             used_names.add(name)
             entry["log_file"] = name
             logs.append((name, data))
+            if session is not None and not anonymise:
+                shared_files[_source_key(data)] = name
         entries.append(entry)
 
     if anonymise:
@@ -840,21 +866,24 @@ async def match_import_async(ws_dir: Path, sources: Callable = DISK) -> dict:
     for lf in ws.load_manifest(ws_dir).log_folders:
         source = sources(lf)
         for entry in (await source.alist()) or []:
+            hits = []
             try:
                 async with areading(source, entry.relative_path) as data:
-                    key = _source_key(data)
-                    fid = fid_by_key.get(key)
-                    if fid is None:
-                        try:
-                            df, info = load_log_bytes(data, entry.name)
-                            fid = _compute_flight_id(flight_fingerprint(df, info))
-                        except Exception:
-                            fid = None
+                    for name, key in _units_of(data, entry.name):
+                        fid = fid_by_key.get(key)
+                        if fid is None:
+                            try:
+                                df, info = load_log_bytes(data, name)
+                                fid = _compute_flight_id(flight_fingerprint(df, info))
+                            except Exception:
+                                fid = None
+                        hits.append((name, fid))
             except LogUnavailable:
                 continue
-            if fid in by_fid:
-                found.setdefault(fid, {"flight_id": fid, "filename": entry.name, "date": by_fid[fid].get("date")})
-            else:
+            matched = [(name, fid) for name, fid in hits if fid in by_fid]
+            for name, fid in matched:
+                found.setdefault(fid, {"flight_id": fid, "filename": name, "date": by_fid[fid].get("date")})
+            if not matched:
                 extra.append({"filename": entry.name, "date": ws.date_from_log_filename(entry.name)})
     # Flights already in the workspace (a later Sync) count as found.
     for fid in ws.list_flight_ids(ws_dir):

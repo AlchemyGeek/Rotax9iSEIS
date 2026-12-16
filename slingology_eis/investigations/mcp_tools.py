@@ -32,6 +32,8 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
+from ..source_formats import SOURCE_FAMILIES
+
 PAGE_ROWS = 50
 SERIES_MAX_POINTS = 600
 SERIES_MAX_CHANNELS = 6
@@ -798,12 +800,12 @@ _SPLIT_HELP = (" groups: params.descriptor is channel.measure (\"rpm.swing\"); p
 TOOLS: list[Tool] = [
     Tool("flights_list", "List flights",
          "The workspace's flights, oldest first: local date and start/end time with the zone, route (airports "
-         "resolved from GPS), takeoffs and landings, the pilot's name, engine hours, source (G3X or AXIS), flight "
+         "resolved from GPS), takeoffs and landings, the pilot's name, engine hours, source family (G3X, AXIS, Dynon or Unknown), flight "
          "facts, minutes per phase and event count. Filters: date_from/date_to (local YYYY-MM-DD), source, "
          "airport (any airport on the route), name (words in the pilot's name or notes), hours_min/hours_max; "
          f"{PAGE_ROWS} per page. Example: {{\"airport\": \"KBLI\", \"date_from\": \"2026-10-01\"}}.",
          {"date_from": {**_S, "description": "Local date YYYY-MM-DD"}, "date_to": {**_S, "description": "Local date YYYY-MM-DD"},
-          "source": {"type": "string", "enum": ["G3X", "AXIS"]},
+          "source": {"type": "string", "enum": list(SOURCE_FAMILIES)},
           "airport": {**_S, "description": "An airport code on the route, e.g. KBLI"},
           "name": {**_S, "description": "Words in the flight's name or notes"}, "hours_min": _N, "hours_max": _N,
           **_PAGE}, run_flights_list, ops=("list_flights",)),

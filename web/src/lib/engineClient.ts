@@ -82,9 +82,9 @@ export interface UploadFile {
 
 export interface IngestResult {
   // "merged": the other AXIS log of a flight already here, kept as a second import (Spec 02 v0.16 §5.7).
-  classification: "new" | "duplicate" | "merged" | "ground_session" | "short_flight" | "corrupt_log";
+  classification: "new" | "updated" | "duplicate" | "merged" | "ground_session" | "short_flight" | "corrupt_log" | "unsupported";
   filename: string;
-  reason?: string; // present for ground_session/short_flight/corrupt_log
+  reason?: string; // present for skipped or unsupported logs
   flight_id?: string; // present for new/duplicate
 }
 

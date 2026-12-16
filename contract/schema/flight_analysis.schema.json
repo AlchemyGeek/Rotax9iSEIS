@@ -245,7 +245,8 @@
             "INGEST_MULTI_POWER_CYCLE", "INGEST_MISSING_CHANNEL", "INGEST_SIGNAL_GAP",
             "PHASE_TAKEOFF_NOT_DETECTED", "PHASE_NO_CLIMB", "PHASE_NO_CRUISE",
             "BASELINE_LOW_N", "MODEL_INSUFFICIENT_DATA",
-            "ENGINE_PLACEHOLDER_CONFIG", "ENGINE_CUSTOM_OVERRIDE"
+            "ENGINE_PLACEHOLDER_CONFIG", "ENGINE_CUSTOM_OVERRIDE",
+            "FUEL_PRESS_REFERENCED_TO_MAP", "ALTITUDE_REFERENCE"
           ]
         },
         "severity": { "type": "string", "enum": ["info", "warn", "error"] },

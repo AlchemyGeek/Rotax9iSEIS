@@ -28,8 +28,8 @@ from .limits import (
     check_exceedances, engine_running_s, limit_catalog, normal_range_text, overboost_wording, per_limit_metrics,
 )
 from .loader import (
-    AXIS_FORMATS, assignment_target, flight_fingerprint, flight_id as _flight_id, load_log_bytes,
-    source_key as _source_key,
+    AXIS_FORMATS, DYNON_FORMATS, assignment_target, flight_fingerprint, flight_id as _flight_id,
+    load_log_bytes, unit_source_key,
 )
 from .phases import detect_phases, phase_segments
 from .channels import CHANNEL_REGISTRY
@@ -267,6 +267,34 @@ class FlightAnalysis:
         }
 
 
+def _altitude_reference(bs: dict) -> "Diagnostic":
+    """A Dynon flight's two altitudes, told apart (loader._dynon_session_frame):
+    Baro Alt holds one setting — the fixed reference phases and the
+    maximum altitude use — and Indicated Alt (reconstructed) follows the
+    setting in the window, as the cockpit showed it."""
+    if bs["source"] == "none":
+        return Diagnostic(
+            code="ALTITUDE_REFERENCE", severity="info", scope="file",
+            message="No altimeter setting was logged. Baro Alt is pressure altitude (the standard setting, "
+                    "29.92 inHg); phases and the maximum altitude use it. The altitude the altimeter showed "
+                    "isn't known, so there is no Indicated Alt for this flight.",
+            refs={"setting_source": "none"},
+        )
+    when = "at the take-off run" if bs.get("departure_basis") == "takeoff" else "last logged"
+    changes = bs.get("changes") or 0
+    message = (f"Baro Alt holds one altimeter setting for the whole flight, {bs['departure_inhg']:.2f} inHg "
+               f"(the setting {when}); phases and the maximum altitude use it, so a setting change moves "
+               f"neither. Indicated Alt (reconstructed) is what the altimeter showed, rebuilt from the setting "
+               f"in the window at each moment ({changes} change{'' if changes == 1 else 's'} this flight).")
+    if bs.get("indicated_unknown_s"):
+        message += f" It has no value for the first {bs['indicated_unknown_s']} s, before the first logged setting."
+    return Diagnostic(
+        code="ALTITUDE_REFERENCE", severity="info", scope="file", message=message,
+        refs={"setting_source": "logged", "baro_alt_setting_inhg": f"{bs['departure_inhg']:.2f}",
+              "setting_basis": str(bs.get("departure_basis")), "setting_changes": str(changes)},
+    )
+
+
 def analyze_flight(
     log_bytes: bytes,
     filename: str,
@@ -301,7 +329,7 @@ def analyze_flight(
     df = detect_phases(df, field_elev_ft=field_elev_ft, verbose=False)
 
     fid = _flight_id(flight_fingerprint(df, info))
-    skey = _source_key(log_bytes)
+    skey = unit_source_key(log_bytes, filename)   # a Dynon session's own key (loader.log_units)
     t0 = df["datetime"].iloc[0]
     phases_present = set(df["phase"].unique()) if "phase" in df.columns else set()
     channels_present = set(df.columns)
@@ -362,14 +390,30 @@ def analyze_flight(
             message="Airborne time was detected but no TAKEOFF_ROLL/CLIMB phase was labelled.",
             refs={"airborne_rows": airborne_rows},
         ))
-    if info.source_format in AXIS_FORMATS:
-        rate, share = (("about 0.83 Hz", f"{info.filled_share:.0%}") if info.source_format == "axis"
-                       else ("about 1 Hz with sub-second jitter", f"{info.filled_share:.1%}"))
+    if info.source_format in AXIS_FORMATS + DYNON_FORMATS:
+        if info.source_format == "axis":
+            rate, share = "about 0.83 Hz", f"{info.filled_share:.0%}"
+        elif info.source_format == "dynon":
+            cadence = info.raw.get("cadence_s") or 1.0
+            rate = f"one row every {cadence:g} s" if cadence >= 1 else f"{1 / cadence:g} Hz"
+            share = f"{info.filled_share:.0%}"
+        else:
+            rate, share = "about 1 Hz with sub-second jitter", f"{info.filled_share:.1%}"
         quality.append(Diagnostic(
             code="LOG_RESAMPLED_TO_1HZ", severity="info", scope="file",
             message=f"Logged at {rate}; put on a 1-second grid — {share} of rows filled.",
             refs={"source_format": info.source_format, "filled_share": f"{info.filled_share:.3f}"},
         ))
+    if info.source_format == "dynon" and info.raw.get("fuel_press_reference") == "outside_air":
+        quality.append(Diagnostic(
+            code="FUEL_PRESS_REFERENCED_TO_MAP", severity="info", scope="file",
+            message="Fuel pressure was logged against outside air (the sensor entry without DIFF); shown and "
+                    "checked relative to manifold pressure, the regulator's reference. The logged value is kept "
+                    "as fuel_press_logged_psi.",
+            refs={k: f"{v}" for k, v in (info.raw.get("fuel_press_evidence") or {}).items()},
+        ))
+    if info.source_format == "dynon" and (info.raw.get("baro_setting") or {}).get("source"):
+        quality.append(_altitude_reference(info.raw["baro_setting"]))
     if "CRUISE" not in phases_present:
         quality.append(Diagnostic(
             code="PHASE_NO_CRUISE", severity="info", scope="flight",
@@ -404,6 +448,7 @@ def analyze_flight(
         "flight_id": fid,
         "profile_hash": profile_ref.hash,
         "params_hash": params_hash,
+        **({"recording": skey} if info.source_format == "dynon" else {}),
         "engine_major_minor": _engine_major_minor(__version__),
     })
 
@@ -443,7 +488,7 @@ def analyze_flight(
     return fa
 
 
-def with_flight_id(fa: "FlightAnalysis", flight_id: str) -> "FlightAnalysis":
+def with_flight_id(fa: "FlightAnalysis", flight_id: str, *, dynon: bool = False) -> "FlightAnalysis":
     """The analysis filed under another flight's id: a flight merged from an
     AXIS SD-card log and its aircraft log keeps the id it was first filed
     under while its analysis comes from the aircraft log (Spec 01 v0.25
@@ -454,6 +499,7 @@ def with_flight_id(fa: "FlightAnalysis", flight_id: str) -> "FlightAnalysis":
     fa.flight_id = flight_id
     fa.analysis_key = content_hash({
         "flight_id": flight_id,
+        **({"recording": fa.source_keys[0]} if dynon else {}),
         "profile_hash": (fa.provenance.get("engine_profile") or {}).get("hash"),
         "params_hash": fa.provenance.get("params_hash"),
         "engine_major_minor": _engine_major_minor(fa.provenance.get("engine_version") or __version__),

@@ -33,6 +33,7 @@ already-known imports, not by comparing paths.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import threading
 import uuid
@@ -50,12 +51,15 @@ from . import exclusions as _exclusions
 from . import serialize as _json_serialize
 from .filters import target_label
 from .limits import RETIRED_ENGINES, load_engine_config, resolve_min_flight_duration_min
+from .source_formats import FORMATS
 from .log_sources import DISK, LogEntry, LogRef, LogSource, LogUnavailable, areading, reading, run_now
 from .loader import (
     find_duplicate_flights,
     flight_fingerprint,
     flight_id as _compute_flight_id,
     load_log_bytes,
+    log_units, dynon_version, unit_source_key, is_dynon_header,
+    split_session_name,
     source_key as _source_key,
 )
 from .phases import detect_phases
@@ -78,14 +82,6 @@ def check_engine_model(engine_model: str, workspace_name: str = "") -> None:
     who = f"Workspace {workspace_name!r} uses" if workspace_name else "Engine model"
     reason = RETIRED_ENGINES.get(engine_model) or f"expected one of {', '.join(ENGINE_MODELS)}."
     raise ValueError(f"{who} engine model {engine_model!r}, which has no engine profile. {reason}")
-
-_SOURCE_FORMAT_TO_VIA = {
-    "g3x_direct": "sd_card",
-    "garmin_pilot": "garmin_pilot",
-    "axis": "axis",
-    "aircraft_log": "aircraft_log",
-    "unknown": "unknown",
-}
 
 # Spec 01 v0.25 §6.5 decision 2 / Spec 02 v0.16 §5.7: which import of a
 # flight is analysed. The aircraft log (true clock, engine start and
@@ -110,7 +106,18 @@ def analysis_order(imports: list) -> list:
 def analysed_import(src: Optional["FlightSources"]) -> Optional["ImportRecord"]:
     """The import a flight's analysis comes from, when its bytes are there
     (the first of analysis_order) — for display of name and format."""
-    return analysis_order(src.imports)[0] if src and src.imports else None
+    return next(iter(selected_imports(src)), None) if src else None
+
+
+def selected_imports(src: "FlightSources") -> list:
+    """For Dynon, only the analysed recording or a verified identical copy."""
+    if not src.selected_key:
+        return analysis_order(src.imports)
+    chosen = next((i for i in src.imports if i.source_key == src.selected_key), None)
+    if chosen is None:
+        return []
+    return [chosen] + [i for i in src.imports if i is not chosen and chosen.recording
+                       and i.recording == chosen.recording]
 
 
 def cross_format_pair(via_a: Optional[str], via_b: Optional[str]) -> bool:
@@ -121,7 +128,7 @@ def cross_format_pair(via_a: Optional[str], via_b: Optional[str]) -> bool:
 
 def via_for_source_format(source_format: Optional[str]) -> str:
     """ImportRecord.via for a loader source_format ("unknown" if none)."""
-    return _SOURCE_FORMAT_TO_VIA.get(source_format or "", "unknown")
+    return FORMATS.get(source_format or "", FORMATS["unknown"]).via
 
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -309,6 +316,15 @@ class ImportRecord:
     # without reading it. Absent until a scan has seen the file.
     size: Optional[int] = None
     mtime_ms: Optional[int] = None
+    # The physical file's own fingerprint when this import is one session of
+    # a multi-session file (loader.log_units): source_key identifies the
+    # session, file_key the bytes that hold it (what Drive stores and checks).
+    file_key: Optional[str] = None
+    recording: Optional[dict] = None  # Dynon session, row count and exact version
+
+    @property
+    def artifact_key(self) -> str:
+        return self.file_key or self.source_key
 
     def to_dict(self) -> dict:
         d = {
@@ -318,6 +334,10 @@ class ImportRecord:
         }
         if self.size is not None:
             d["size"], d["mtime_ms"] = self.size, self.mtime_ms
+        if self.file_key is not None:
+            d["file_key"] = self.file_key
+        if self.recording:
+            d["recording"] = self.recording
         return d
 
     @classmethod
@@ -326,7 +346,7 @@ class ImportRecord:
             source_key=d["source_key"], log_folder_path=d["log_folder_path"],
             relative_path=d["relative_path"], filename=d["filename"],
             imported_at=d["imported_at"], via=d.get("via", "unknown"),
-            size=d.get("size"), mtime_ms=d.get("mtime_ms"),
+            size=d.get("size"), mtime_ms=d.get("mtime_ms"), file_key=d.get("file_key"), recording=d.get("recording"),
         )
 
 
@@ -345,6 +365,8 @@ class FlightSources:
     # guarantee in §5.5 is about the not-found case, not about refusing to
     # recognize a file that reappears.
     missing: bool = False
+    # Loaded from analysis.json, never a second persisted selection.
+    selected_key: Optional[str] = field(default=None, compare=False)
 
     def to_dict(self) -> dict:
         d = {
@@ -693,7 +715,12 @@ def load_sources(ws_dir: Path, flight_id: str) -> Optional[FlightSources]:
     f = ws_dir / "flights" / flight_id / "sources.json"
     if not f.exists():
         return None
-    return FlightSources.from_dict(json.loads(f.read_text()))
+    src = FlightSources.from_dict(json.loads(f.read_text()))
+    if any(i.via == "dynon" for i in src.imports):
+        fa = load_flight_analysis(ws_dir, flight_id)
+        if fa and fa.source_keys:
+            src.selected_key = fa.source_keys[0]
+    return src
 
 
 def save_sources(ws_dir: Path, sources: FlightSources) -> None:
@@ -719,6 +746,32 @@ def save_flight_analysis(ws_dir: Path, fa: FlightAnalysis) -> None:
     if ident:
         from . import flight_ident as _flight_ident
         _flight_ident.save(ws_dir, fa, ident)
+
+
+def promote_recording(ws_dir, src, imp, fa):
+    """Publish a verified extension after analysis. Keep the previous
+    selection recoverable if a dependent per-flight write fails."""
+    old = load_flight_analysis(ws_dir, src.flight_id)
+    folder = ws_dir / "flights" / src.flight_id
+    paths = [folder / name for name in FLIGHT_DOCUMENTS] + [ws_dir / "annotations.json"]
+    before = {path: path.read_bytes() if path.exists() else None for path in paths}
+    updated = FlightSources.from_dict(src.to_dict())
+    if not any(i.source_key == imp.source_key for i in updated.imports):
+        updated.imports.append(imp)
+    updated.missing = False
+    updated.selected_key = imp.source_key
+    try:
+        save_sources(ws_dir, updated)
+        save_flight_analysis(ws_dir, fa)
+        migrate_limit_annotations(ws_dir, old, fa)
+    except Exception:
+        for path, data in before.items():
+            if data is None:
+                path.unlink(missing_ok=True)
+            elif not path.exists() or path.read_bytes() != data:
+                path.write_bytes(data)
+        raise
+    return updated
 
 
 def list_flight_ids(ws_dir: Path) -> list[str]:
@@ -1326,9 +1379,11 @@ async def find_log_file_by_name_async(manifest: WorkspaceManifest, filename: str
     display — e.g. the Flights tab's Skipped list. None if the file
     isn't in any currently-reachable watched folder (including the
     always-true case of a browser-uploaded exclusion, which was never
-    in a folder at all — its bytes were never saved anywhere).
+    in a folder at all — its bytes were never saved anywhere). A session
+    of a Dynon file (`<file>#sNN`, loader.log_units) is found by its
+    file's name; the caller loads it under the session's name.
     """
-    target = filename.lower()
+    target = split_session_name(filename)[0].lower()
     for lf in manifest.log_folders:
         source = sources(lf)
         for entry in (await source.alist()) or []:
@@ -1343,35 +1398,109 @@ def find_log_file_by_name(*args, **kwargs):
     return run_now(find_log_file_by_name_async(*args, **kwargs))
 
 
-async def read_source_bytes_async(ws_dir: Path, src: "FlightSources", sources: Callable = DISK) -> Optional[tuple[bytes, str]]:
-    """Best-effort re-read of a known flight's own source bytes — the
-    workspace's own persisted copy for an uploaded flight, or the
-    log_folders path for a scanned one. Shared by scan_workspace's
-    engine-version staleness check (below) and server.py's
-    op_get_flight_series, which otherwise only ever checked the
-    workspace's own copy — a folder-scanned flight never has one (only
-    import_files persists raw bytes into the workspace itself), so its
-    timeline silently had nowhere to read from. None if nothing's
-    reachable right now (src.missing already covers the common scan-time
-    case; this also covers a folder that's since gone offline)."""
-    manifest = None
-    for imp in analysis_order(src.imports):
-        if imp.log_folder_path == UPLOADED_SOURCE:
-            p = ws_dir / "flights" / src.flight_id / imp.filename
-            if p.is_file():
-                return p.read_bytes(), imp.filename
-            continue
-        if manifest is None:
-            try:
-                manifest = load_manifest(ws_dir)
-            except (FileNotFoundError, OSError, ValueError):
-                manifest = WorkspaceManifest(id="", name="", engine_model="")
+def matches_import(data: bytes, imp: ImportRecord) -> bool:
+    if imp.via != "dynon":
+        return True
+    if _source_key(data) != imp.artifact_key or unit_source_key(data, imp.filename) != imp.source_key:
+        return False
+    try:
+        return not imp.recording or dynon_version(data, imp.filename) == imp.recording
+    except (ValueError, KeyError, IndexError):
+        return False
+
+
+async def read_import_async(ws_dir, fid, imp, sources, manifest=None):
+    """Read the physical artifact and verify the bound logical selector."""
+    if imp.log_folder_path == UPLOADED_SOURCE:
         try:
-            async with areading(sources(_folder_by_path(manifest, imp.log_folder_path)), imp.relative_path) as data:
-                return data, imp.filename
-        except LogUnavailable:
-            continue
+            data = uploaded_path(ws_dir, fid, imp).read_bytes()
+        except OSError:
+            return None
+        return data if matches_import(data, imp) else None
+    if manifest is None:
+        try:
+            manifest = load_manifest(ws_dir)
+        except (OSError, ValueError):
+            manifest = WorkspaceManifest(id="", name="", engine_model="")
+    try:
+        async with areading(sources(_folder_by_path(manifest, imp.log_folder_path)), imp.relative_path) as data:
+            return data if matches_import(data, imp) else None
+    except LogUnavailable:
+        return None
+
+
+async def read_source_bytes_async(ws_dir: Path, src: "FlightSources", sources: Callable = DISK) -> Optional[tuple[bytes, str]]:
+    for imp in selected_imports(src):
+        data = await read_import_async(ws_dir, src.flight_id, imp, sources)
+        if data is not None:
+            return data, imp.filename
     return None
+
+
+async def flight_bytes_async(ws_dir: Path, fid: str, sources: Callable):
+    src = load_sources(ws_dir, fid)
+    if src and src.imports:
+        return await read_source_bytes_async(ws_dir, src, sources)
+    # Legacy CLI folders have no sources.json. A bare file is safe only
+    # for a single recording, never guess a SkyView session by duration.
+    d = ws_dir / "flights" / fid
+    if d.is_dir():
+        for p in d.iterdir():
+            if p.is_file() and p.name not in FLIGHT_DOCUMENTS:
+                data = p.read_bytes()
+                if len(log_units(data, p.name)) == 1:
+                    return data, p.name
+    return None
+
+
+async def match_recording(ws_dir, sources, existing, fid, incoming, data=None):
+    """Return (workspace id, promote). The head is only a lookup hint.
+
+    Existing IDs stay in place. A different download must agree through
+    every row of the shorter version, including the interpretation context.
+    Read at most one artifact at a time. No native frames are retained here.
+    """
+    version = incoming.recording
+    matches = []
+    exact = []
+    for old_id, src in existing.items():
+        selected = analysed_import(src)
+        if not selected or selected.via != "dynon":
+            continue
+        old = selected.recording
+        if not old:
+            # Pre-Stage B workspace. Never infer an alias from a minute or
+            # ordinal. Only verified original bytes can supply the evidence.
+            original = data if data is not None and matches_import(data, selected) else (
+                await read_import_async(ws_dir, old_id, selected, sources))
+            if original is None:
+                continue
+            old = selected.recording = dynon_version(original, selected.filename)
+            del original
+        if old["session"] != version["session"]:
+            continue
+        if old == version:
+            exact.append(old_id)
+            continue
+        if old["rows"] < version["rows"]:
+            if data is None:
+                data = await read_import_async(ws_dir, fid, incoming, sources)
+            if data is not None and dynon_version(data, incoming.filename, old["rows"])["digest"] == old["digest"]:
+                matches.append((old_id, True))
+        elif old["rows"] > version["rows"]:
+            got = await read_source_bytes_async(ws_dir, src, sources)
+            if got and dynon_version(*got, count=version["rows"])["digest"] == version["digest"]:
+                matches.append((old_id, False))
+            del got
+    if len(exact) == 1:
+        return exact[0], False
+    if not exact and len(matches) == 1:
+        return matches[0]
+    if fid in existing or matches or exact:
+        # Divergent tails or several plausible parents. Keep a separate
+        # version, never choose by listing order or row count alone.
+        fid = _compute_flight_id(("dynon", version["digest"], None))
+    return fid, False
 
 
 def read_source_bytes(*args, **kwargs):
@@ -1428,7 +1557,6 @@ def unreadable_reason(exc: Exception, stage: str) -> str:
 def date_from_log_filename(filename: str) -> Optional[str]:
     """G3X names logs log_YYYYMMDD_HHMMSS_<airport>.csv — the only date a
     log that hasn't been analysed yet has (Spec 03 v0.17 §5.1)."""
-    import re
     m = re.match(r"log_(\d{4})(\d{2})(\d{2})_", filename)
     return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else None
 
@@ -1442,6 +1570,59 @@ def file_stat(entry: "LogEntry") -> tuple[int, int]:
     """(size, modified time in whole milliseconds) of a listed log — the
     pair the fast path compares (Spec 02 v0.19 §5.7)."""
     return int(entry.size), int(round(entry.last_modified * 1000))
+
+
+# ── Log units of multi-session files (loader.log_units) ──────────────────────
+# A file that holds several log units (a Dynon log's power cycles) is known
+# only when every unit is: imported, excluded or unreadable. The scan records
+# each such file's units with its size and modified time, so the pending
+# check and a costly source's fast path can tell without reading the file.
+
+_UNITS_FILE = "log_units.json"
+
+
+def _inv_key(folder_path: str, rel: str) -> str:
+    return f"{folder_path}\n{rel}"
+
+
+def load_unit_inventory(ws_dir: Path) -> dict:
+    p = ws_dir / _UNITS_FILE
+    if not p.is_file():
+        return {}
+    try:
+        return json.loads(p.read_text()).get("files", {})
+    except (OSError, ValueError):
+        return {}
+
+
+def _inventory_units(inventory: dict, folder_path: str, entry: "LogEntry") -> Optional[list[tuple[str, str]]]:
+    """The units recorded for this file, if it hasn't changed since."""
+    rec = inventory.get(_inv_key(folder_path, entry.relative_path))
+    if rec is None or (rec.get("size"), rec.get("mtime_ms")) != file_stat(entry):
+        return None
+    return [(name, key) for name, key in rec.get("units", [])]
+
+
+def _bind_legacy_exclusion_keys(decisions: dict, inventory: dict, imports) -> bool:
+    """Exclusions recorded before entries carried a recording key, bound to
+    the unit key the workspace last saw under that name — only when that
+    key is unique, and never from the incoming replacement itself. The scan
+    saves the result; pending work applies it in memory, so both give the
+    same verdict before the first scan after an upgrade (B05)."""
+    previous: dict[str, set] = {}
+    for rec in inventory.values():
+        for name, key in rec.get("units", []):
+            previous.setdefault(name, set()).add(key)
+    for imp in imports:
+        if imp.via == "dynon":
+            previous.setdefault(imp.filename, set()).add(imp.source_key)
+    changed = False
+    for entry in decisions.get("entries", []):
+        keys = previous.get(entry["filename"], set())
+        if not entry.get("source_key") and len(keys) == 1:
+            entry["source_key"] = next(iter(keys))
+            changed = True
+    return changed
 
 
 async def pending_work_async(ws_dir: Path, sources: Callable = DISK) -> tuple[list[dict], list[str]]:
@@ -1475,25 +1656,33 @@ async def pending_work_async(ws_dir: Path, sources: Callable = DISK) -> tuple[li
         if entry.get("size") is not None:
             seen_as[(entry.get("log_folder"), entry.get("relative_path"))] = (entry["size"], entry["mtime_ms"])
 
+    inventory = load_unit_inventory(ws_dir)
+    _bind_legacy_exclusion_keys(exclusions_data, inventory, (i for src in all_sources for i in src.imports))
     listed: set[tuple] = set()
     new_logs: dict[str, dict] = {}
     for lf in manifest.log_folders:
         source = sources(lf)
         for entry in (await source.alist()) or []:
             listed.add((lf.path, entry.relative_path))
-            if _exclusions.is_excluded(entry.name, exclusions_data):
-                continue
-            if seen_as.get((lf.path, entry.relative_path)) == file_stat(entry):
-                continue   # unchanged since a scan saw it: known, or recorded unreadable
-            try:
-                async with areading(source, entry.relative_path) as data:
-                    skey = _source_key(data)
-            except LogUnavailable:
-                continue
-            if skey in unreadable:
-                continue
-            if skey not in known and skey not in new_logs:
-                new_logs[skey] = _pending_log(skey, lf.path, entry.relative_path, entry.name)
+            units = _inventory_units(inventory, lf.path, entry)
+            if units is None:
+                if seen_as.get((lf.path, entry.relative_path)) == file_stat(entry):
+                    continue   # unchanged since a scan saw it: known, or recorded unreadable
+                if (_exclusions.decided_by_name(entry.name, exclusions_data)
+                        and _exclusions.is_excluded(entry.name, exclusions_data)):
+                    continue   # excluded by name (a G3X/AXIS log): no read needed to know
+                try:
+                    async with areading(source, entry.relative_path) as data:
+                        units = log_units(data, entry.name)
+                except LogUnavailable:
+                    continue
+            for unit_name, skey in units:
+                if _exclusions.is_excluded(unit_name, exclusions_data, skey):
+                    continue   # a session of a Dynon file already recorded as not a flight
+                if skey in unreadable:
+                    continue
+                if skey not in known and skey not in new_logs:
+                    new_logs[skey] = _pending_log(skey, lf.path, entry.relative_path, unit_name)
 
     folder_paths = {lf.path for lf in manifest.log_folders}
     stale: list[str] = []
@@ -1506,9 +1695,9 @@ async def pending_work_async(ws_dir: Path, sources: Callable = DISK) -> tuple[li
         # Readable now? From the listing, without reading the log — except
         # an import from a folder no longer in the workspace, checked as before.
         available = False
-        for imp in analysis_order(src.imports):
+        for imp in selected_imports(src):
             if imp.log_folder_path == UPLOADED_SOURCE:
-                available = (ws_dir / "flights" / src.flight_id / imp.filename).is_file()
+                available = uploaded_path(ws_dir, src.flight_id, imp).is_file()
             elif imp.log_folder_path in folder_paths:
                 available = (imp.log_folder_path, imp.relative_path) in listed
             else:
@@ -1565,27 +1754,46 @@ def _load_import_record(ws_dir: Path) -> Optional[dict]:
     return json.loads(p.read_text()) if p.is_file() else None
 
 
-def _would_stay_excluded(filename: str, exclusions_data: dict) -> bool:
+def _would_stay_excluded(filename: str, exclusions_data: dict, skey: Optional[str] = None) -> bool:
     """Whether recording an auto-exclusion for this file now would leave it
     excluded: add_auto_exclusion writes only when no entry exists, and an
     existing entry may carry the user's override."""
-    return _exclusions._find_entry(exclusions_data, filename) is None or _exclusions.is_excluded(filename, exclusions_data)
+    return (_exclusions._find_entry(exclusions_data, filename) is None
+            or _exclusions.is_excluded(filename, exclusions_data, skey))
 
 
 def _take_turn(ws_dir, content, folder_path, rel, filename, progress, found_by_key, known, all_sources,
                stale_selected, fresh_by_fid, admission, unreadable_now, new_keys, sender_fids, planned_fids,
                candidates, result, engine_cfg, engine_model, params_now, min_flight_duration_min,
-               stat=None, stat_by_key=None) -> None:
-    """Everything one log's bytes are needed for, while they're in hand."""
-    skey = _source_key(content)
+               stat=None, stat_by_key=None, skey=None, copies=None, file_key=None) -> None:
+    """Everything one log unit's bytes are needed for, while they're in hand.
+    A unit is a file, or one session of a multi-session Dynon file
+    (loader.log_units): `filename` is then `<file>#sNN` and `skey` its key."""
+    skey = skey or _source_key(content)
     if skey in found_by_key:
-        return   # the same file reached through a second folder: the first folder claims it (§5.7)
+        # The same file reached through a second folder: the first folder
+        # claims it (§5.7). A copy under another name (every Dynon download
+        # repeats the whole log) is noted, to share the first one's exclusion.
+        if copies is not None and found_by_key[skey][2] != filename:
+            copies.setdefault(skey, []).append(filename)
+        return
     found_by_key[skey] = (folder_path, rel, filename)
     if stat_by_key is not None:
         stat_by_key[skey] = stat
 
     if skey in known:
         fid, imp = known[skey]
+        if imp.via == "dynon":
+            if not matches_import(content, imp):
+                found_by_key.pop(skey)
+                return
+            if not imp.recording:
+                imp.recording = dynon_version(content, imp.filename)
+                save_sources(ws_dir, all_sources[fid])
+            # Reconnect by path without changing the interpretation context.
+            found_by_key[skey] = (folder_path, rel, imp.filename)
+            if imp not in selected_imports(all_sources[fid]):
+                return
         if fid in stale_selected:
             imports = all_sources[fid].imports
             index = imports.index(imp)
@@ -1594,7 +1802,7 @@ def _take_turn(ws_dir, content, folder_path, rel, filename, progress, found_by_k
             if best is None or order.index(index) < order.index(best[0]):
                 progress("reanalyzing")
                 try:
-                    fresh = analyze_flight(content, filename, engine_cfg, engine_model, params=params_now)
+                    fresh = analyze_flight(content, imp.filename if imp.recording else filename, engine_cfg, engine_model, params=params_now)
                 except Exception:
                     fresh = None
                 fresh_by_fid[fid] = (index, fresh)
@@ -1604,10 +1812,17 @@ def _take_turn(ws_dir, content, folder_path, rel, filename, progress, found_by_k
     # already-known flight (flight_id is a fingerprint of content, not of
     # bytes) — that's only knowable after parsing.
     if skey in admission:
-        if _exclusions.add_imported_entry(ws_dir, filename, admission[skey]):
-            pass
+        _exclusions.add_imported_entry(ws_dir, filename, admission[skey])
+    version = None
+    if is_dynon_header(content[:4096].decode("utf-8-sig", errors="replace").split("\n", 1)[0]):
+        try:
+            version = dynon_version(content, filename)
+        except Exception:
+            pass  # the normal loader records unreadable files below
+        if version:
+            _exclusions.bind_recording(ws_dir, filename, skey, version)
     exclusions_data = _exclusions.load_exclusions(ws_dir)
-    if _exclusions.is_excluded(filename, exclusions_data):
+    if _exclusions.is_excluded(filename, exclusions_data, skey):
         return  # already recorded as not a flight (Spec 02 §5.11) — nothing new to do
     if skey in unreadable_now and (new_keys is None or skey not in new_keys):
         return  # this engine already found it unreadable — shown as Unreadable, not offered again
@@ -1615,7 +1830,7 @@ def _take_turn(ws_dir, content, folder_path, rel, filename, progress, found_by_k
         result.pending_new_logs.append(_pending_log(skey, folder_path, rel, filename))
         return
 
-    c: dict = {"skey": skey, "meta": (folder_path, rel, filename), "stat": stat}
+    c: dict = {"skey": skey, "meta": (folder_path, rel, filename), "stat": stat, "file_key": file_key}
     candidates.append(c)
     try:
         df, info = load_log_bytes(content, filename)
@@ -1629,6 +1844,7 @@ def _take_turn(ws_dir, content, folder_path, rel, filename, progress, found_by_k
     c["rows"] = len(df)
     c["fid"] = _compute_flight_id(flight_fingerprint(df, info))
     c["source_format"] = info.source_format
+    c["recording"] = info.raw.get("recording")
     try:
         phased = detect_phases(df, verbose=False)
     except Exception as e:
@@ -1640,9 +1856,9 @@ def _take_turn(ws_dir, content, folder_path, rel, filename, progress, found_by_k
     # Analyse now unless the commit step will certainly not need it.
     if c["fid"] in all_sources or c["fid"] in planned_fids:
         return   # a second export path of a flight: recorded as an import, not analysed
-    if c["category"] is not None and _would_stay_excluded(filename, exclusions_data):
+    if c["category"] is not None and _would_stay_excluded(filename, exclusions_data, skey):
         return
-    if sender_fids is not None and c["fid"] not in sender_fids and _would_stay_excluded(filename, exclusions_data):
+    if sender_fids is not None and c["fid"] not in sender_fids and _would_stay_excluded(filename, exclusions_data, skey):
         return
     progress("analyzing")
     _analyse(c, content, filename, engine_cfg, engine_model, params_now)
@@ -1662,6 +1878,8 @@ async def _analyse_candidate_async(ws_dir, c: dict, sources, manifest, engine_cf
     source = sources(_folder_by_path(manifest, folder_path))
     try:
         async with areading(source, rel) as content:
+            if c.get("recording") and unit_source_key(content, filename) != c["skey"]:
+                raise LogUnavailable("Recording changed during scan. Sync again.")
             _analyse(c, content, filename, engine_cfg, manifest.engine_model, params_now)
     except LogUnavailable as e:
         c["fa"], c["analyse_error"] = None, e
@@ -1677,17 +1895,20 @@ def _uploaded_reanalysis(ws_dir, src, best, engine_cfg, engine_model, params_now
     """The fresh analysis read_source_bytes' choice gives: the latest
     import whose bytes are available. A folder import's bytes were read on
     its turn (`best`); an uploaded import's live in the workspace."""
-    for imp in analysis_order(src.imports):
+    for imp in selected_imports(src):
         index = src.imports.index(imp)
         if best is not None and best[0] == index:
             return best[1]
         if imp.log_folder_path == UPLOADED_SOURCE:
-            p = ws_dir / "flights" / src.flight_id / imp.filename
+            p = uploaded_path(ws_dir, src.flight_id, imp)
             if p.is_file():
                 if on_progress:
                     on_progress({"phase": "reanalyzing", "current": 1, "total": 1, "filename": imp.filename})
                 try:
-                    return analyze_flight(p.read_bytes(), imp.filename, engine_cfg, engine_model, params=params_now)
+                    data = p.read_bytes()
+                    if not matches_import(data, imp):
+                        continue
+                    return analyze_flight(data, imp.filename, engine_cfg, engine_model, params=params_now)
                 except Exception:
                     return None
     return None
@@ -1785,7 +2006,7 @@ async def _merge_cross_format(ws_dir, c: dict, fid: str, all_sources: dict, know
         fresh = c.get("fa")
         if fresh is not None:
             old = load_flight_analysis(ws_dir, fid)
-            fresh = with_flight_id(fresh, fid)
+            fresh = with_flight_id(fresh, fid, dynon=bool(src.selected_key))
             save_flight_analysis(ws_dir, fresh)
             if old is not None:
                 migrate_limit_annotations(ws_dir, old, fresh)
@@ -1894,7 +2115,11 @@ async def scan_workspace_async(
     import_record = _load_import_record(ws_dir)
     sender_fids: Optional[set] = None
     admission: dict = {}
+    sender_keys = {}
     if import_record is not None:
+        sender_keys = {i["source_key"]: f["flight_id"] for f in import_record.get("manifest", [])
+                       if re.fullmatch(r"[0-9a-f]{16}", str(f.get("flight_id")))
+                       for i in f.get("sources", [])}
         sender_fids = {f["flight_id"] for f in import_record.get("manifest", [])}
         admission = {a["source_key"]: a for a in import_record.get("admission", []) if a.get("source_key")}
 
@@ -1937,14 +2162,24 @@ async def scan_workspace_async(
     # v0.19 §5.7): a listed log whose folder, path, size and modified time
     # match a known import, or a recorded unreadable log, isn't read — unless
     # its flight is being re-analysed. Disk folders are read as before.
-    seen_at: dict[tuple, tuple] = {}                     # (folder, rel) -> (source_key, (size, mtime_ms))
+    # (folder, rel) -> [(source_key, (size, mtime_ms), unit name)] — a list, since
+    # one Dynon file holds several log units (loader.log_units).
+    seen_at: dict[tuple, list] = {}
     for _skey, (_fid, _imp) in known.items():
         if _imp.size is not None:
-            seen_at[(_imp.log_folder_path, _imp.relative_path)] = (_skey, (_imp.size, _imp.mtime_ms))
+            seen_at.setdefault((_imp.log_folder_path, _imp.relative_path), []).append(
+                (_skey, (_imp.size, _imp.mtime_ms), _imp.filename))
     for _skey, _u in unreadable_now.items():
         if _u.get("size") is not None:
-            seen_at[(_u.get("log_folder"), _u.get("relative_path"))] = (_skey, (_u["size"], _u["mtime_ms"]))
+            seen_at.setdefault((_u.get("log_folder"), _u.get("relative_path")), []).append(
+                (_skey, (_u["size"], _u["mtime_ms"]), _u.get("filename")))
     candidates: list[dict] = []          # new logs to admit, in listing order
+    copies: dict[str, list[str]] = {}    # source_key -> other names of the same bytes (see _take_turn)
+    inventory = load_unit_inventory(ws_dir)   # units of multi-session files, by (folder, rel)
+    decisions = _exclusions.load_exclusions(ws_dir)
+    if _bind_legacy_exclusion_keys(decisions, inventory, (imp for _key, (_fid, imp) in known.items())):
+        _exclusions.save_exclusions(ws_dir, decisions)
+    exclusions_at_start = _exclusions.load_exclusions(ws_dir)
     planned_fids: set[str] = set()       # new flights this scan will analyse
     turn = 0
     analysed = [0]
@@ -1963,19 +2198,53 @@ async def scan_workspace_async(
                                  "analysed": analysed[0]})
 
             if getattr(source, "costly_reads", False):
-                hit = seen_at.get((lf.path, rel))
-                if hit is not None and hit[1] == file_stat(entry) and hit[0] not in found_by_key \
-                        and (hit[0] not in known or known[hit[0]][0] not in stale_selected):
-                    found_by_key[hit[0]] = (lf.path, rel, filename)
-                    stat_by_key[hit[0]] = hit[1]
-                    continue
+                inv_units = _inventory_units(inventory, lf.path, entry)
+                if inv_units is not None:
+                    # Every unit of the file accounted for: nothing to read.
+                    def _settled(name, k):
+                        if k in known:
+                            return k not in found_by_key and known[k][0] not in stale_selected
+                        return k in unreadable_now or _exclusions.is_excluded(name, exclusions_at_start, k)
+                    if all(_settled(n, k) for n, k in inv_units):
+                        for n, k in inv_units:
+                            if k in known:
+                                found_by_key[k] = (lf.path, rel, n)
+                                stat_by_key[k] = file_stat(entry)
+                        continue
+                else:
+                    hits = seen_at.get((lf.path, rel)) or []
+                    # A multi-session file is only settled through its inventory.
+                    single = all(split_session_name(hit[2] or filename)[1] is None for hit in hits)
+                    if hits and single and all(
+                            hit[1] == file_stat(entry) and hit[0] not in found_by_key
+                            and (hit[0] not in known or known[hit[0]][0] not in stale_selected)
+                            for hit in hits):
+                        for hit in hits:
+                            found_by_key[hit[0]] = (lf.path, rel, hit[2] or filename)
+                            stat_by_key[hit[0]] = hit[1]
+                        continue
             progress("reading")
             try:
                 async with areading(source, rel) as content:
-                    _take_turn(ws_dir, content, lf.path, rel, filename, progress, found_by_key, known,
-                               all_sources, stale_selected, fresh_by_fid, admission, unreadable_now, new_keys,
-                               sender_fids, planned_fids, candidates, result, engine_cfg, manifest.engine_model,
-                               params_now, min_flight_duration_min, file_stat(entry), stat_by_key)
+                    units = log_units(content, filename)
+                    multi = len(units) > 1 or units[0][0] != filename
+                    file_key = _source_key(content) if multi else None
+                    # Every SkyView file's units are recorded, a single-session
+                    # one's too: its exclusion is bound to the recording's key,
+                    # which pending work can then check without reading it.
+                    if multi or is_dynon_header(content[:4096].decode("utf-8-sig", errors="replace")
+                                                .split("\n", 1)[0]):
+                        size, mtime_ms = file_stat(entry)
+                        inventory[_inv_key(lf.path, rel)] = {"size": size, "mtime_ms": mtime_ms,
+                                                             "units": [list(u) for u in units]}
+                    else:
+                        inventory.pop(_inv_key(lf.path, rel), None)
+                    for unit_name, unit_key in units:
+                        _take_turn(ws_dir, content, lf.path, rel, unit_name, progress, found_by_key, known,
+                                   all_sources, stale_selected, fresh_by_fid, admission, unreadable_now, new_keys,
+                                   sender_fids, planned_fids, candidates, result, engine_cfg, manifest.engine_model,
+                                   params_now, min_flight_duration_min, file_stat(entry), stat_by_key, skey=unit_key,
+                                   copies=copies, file_key=file_key)
             except LogUnavailable:
                 continue   # listed but not readable now — as a file that vanished mid-walk
 
@@ -1984,6 +2253,8 @@ async def scan_workspace_async(
         if skey not in known:
             continue
         fid, imp = known[skey]
+        if imp.via == "dynon" and imp.log_folder_path == UPLOADED_SOURCE and uploaded_path(ws_dir, fid, imp).is_file():
+            continue  # keep the retained upload and its logical selector
         if imp.log_folder_path != folder_path or imp.relative_path != rel or imp.filename != filename:
             # Rename/move under a known fingerprint — rematch, not a new
             # import (§5.7).
@@ -1996,7 +2267,7 @@ async def scan_workspace_async(
             # for sources that predate it, refreshed when the file changes.
             imp.size, imp.mtime_ms = stat_by_key[skey]
             save_sources(ws_dir, all_sources[fid])
-        if all_sources[fid].missing:
+        if all_sources[fid].missing and imp in selected_imports(all_sources[fid]):
             all_sources[fid].missing = False
             save_sources(ws_dir, all_sources[fid])
             result.recovered_flight_ids.append(fid)
@@ -2066,10 +2337,13 @@ async def scan_workspace_async(
                 await _merge_cross_format(ws_dir, c, partner_fid, all_sources, known_windows, result, sources,
                                           manifest, engine_cfg, params_now)
                 continue
+        if c.get("recording") and skey in sender_keys:
+            c["fid"] = sender_keys[skey]
         if sender_fids is not None:
             if c["fid"] not in sender_fids and c["fid"] not in all_sources:
-                _exclusions.add_auto_exclusion(ws_dir, filename, "not_in_sender", _exclusions.NOT_IN_SENDER_REASON)
-                if _exclusions.is_excluded(filename, _exclusions.load_exclusions(ws_dir)):
+                _exclusions.add_auto_exclusion(ws_dir, filename, "not_in_sender", _exclusions.NOT_IN_SENDER_REASON,
+                                               key=skey, recording=c.get("recording"))
+                if _exclusions.is_excluded(filename, _exclusions.load_exclusions(ws_dir), skey):
                     result.auto_excluded.append({"filename": filename, "category": "not_in_sender",
                                                  "reason": _exclusions.NOT_IN_SENDER_REASON})
                     continue
@@ -2079,12 +2353,13 @@ async def scan_workspace_async(
             _unreadable(ws_dir, result, meta, skey, filename, c["phase_error"], "analyse", c.get("stat"))
             continue
         if c["category"] is not None:
-            _exclusions.add_auto_exclusion(ws_dir, filename, c["category"], c["reason"])
+            _exclusions.add_auto_exclusion(ws_dir, filename, c["category"], c["reason"],
+                                           key=skey, recording=c.get("recording"))
             # add_auto_exclusion() is a no-op if an entry already exists
             # — including one a user already overrode (user_override:
             # true). Re-check the current on-disk state, so an override
             # takes effect immediately, not just on the *next* scan.
-            if _exclusions.is_excluded(filename, _exclusions.load_exclusions(ws_dir)):
+            if _exclusions.is_excluded(filename, _exclusions.load_exclusions(ws_dir), skey):
                 result.auto_excluded.append({"filename": filename, "category": c["category"], "reason": c["reason"]})
                 continue
             # else: overridden — falls through and becomes a flight below.
@@ -2095,13 +2370,20 @@ async def scan_workspace_async(
         imp = ImportRecord(
             source_key=skey, log_folder_path=folder_path, relative_path=rel,
             filename=filename, imported_at=_now(), via=via_for_source_format(c["source_format"]),
-            size=size, mtime_ms=mtime_ms,
+            size=size, mtime_ms=mtime_ms, file_key=c.get("file_key"), recording=c.get("recording"),
         )
 
-        if fid in all_sources:
+        promote = False
+        if imp.recording:
+            fid, promote = await match_recording(ws_dir, sources, all_sources, fid, imp)
+
+        if fid in all_sources and not promote:
             # A new export path of a flight already in this workspace
             # (Spec 01 §6.2's "same flight, two export paths").
             all_sources[fid].imports.append(imp)
+            if all_sources[fid].missing and imp in selected_imports(all_sources[fid]):
+                all_sources[fid].missing = False
+                result.recovered_flight_ids.append(fid)
             save_sources(ws_dir, all_sources[fid])
             result.rematched_flight_ids.append(fid)
             continue
@@ -2116,15 +2398,20 @@ async def scan_workspace_async(
             _unreadable(ws_dir, result, meta, skey, filename, c["analyse_error"], "analyse", c.get("stat"))
             continue
         fa = c["fa"]
-        # fa.flight_id is computed the same way as `fid` above (same
-        # fingerprint function); use fa's own value as the source of truth.
+        if imp.recording:
+            fa = with_flight_id(fa, fid, dynon=True)
+        if promote:
+            all_sources[fid] = promote_recording(ws_dir, all_sources[fid], imp, fa)
+            result.reanalyzed_flight_ids.append(fid)
+            continue
         ident = (fa.header or {}).get("aircraft", {}).get("ident")
         different_tail = ident if (ident and primary_ident and ident != primary_ident) else None
         if primary_ident is None and ident:
             primary_ident = ident  # first flight this workspace has ever seen sets it
 
         save_flight_analysis(ws_dir, fa)
-        new_sources = FlightSources(flight_id=fa.flight_id, imports=[imp], different_tail_number=different_tail)
+        new_sources = FlightSources(flight_id=fa.flight_id, imports=[imp], different_tail_number=different_tail,
+                                    selected_key=skey if imp.recording else None)
         save_sources(ws_dir, new_sources)
         all_sources[fa.flight_id] = new_sources
         result.new_flight_ids.append(fa.flight_id)
@@ -2132,17 +2419,61 @@ async def scan_workspace_async(
         if window is not None:
             known_windows[fa.flight_id] = (ident, *window)
 
+    # A log unit excluded under one name is excluded under the other names
+    # its identical bytes were listed by, so they don't wait as new logs
+    # (a Dynon download repeats every earlier session under a new name).
+    if copies:
+        exclusions_now = _exclusions.load_exclusions(ws_dir)
+        for skey, names in copies.items():
+            first = _exclusions._find_entry(exclusions_now, found_by_key[skey][2])
+            if first is None or first.get("user_override"):
+                continue
+            for name in names:
+                reason = f"{first.get('reason', '')} (same log as {found_by_key[skey][2]})"
+                version = {"digest": first["recording_digest"]} if first.get("recording_digest") else None
+                if version:
+                    _exclusions.bind_recording(ws_dir, name, skey, version)
+                _exclusions.add_auto_exclusion(ws_dir, name, first["category"], reason, key=skey, recording=version)
+
+    _write_json(ws_dir / _UNITS_FILE, {"version": "1", "files": inventory})
+
+    # Older workspaces could already hold a complete copy as an alternate
+    # while analysis still pointed to the shorter one. Reconcile on full
+    # sync only, and only with one unambiguous, independently proven upgrade.
+    if new_keys is None and reanalyze_ids is None:
+        for fid, src in all_sources.items():
+            chosen = analysed_import(src)
+            if not chosen or not chosen.recording or fid in result.reanalyzed_flight_ids:
+                continue
+            longer = [i for i in src.imports if i.recording and i.source_key in found_by_key
+                      and i.recording["session"] == chosen.recording["session"]
+                      and i.recording["rows"] > chosen.recording["rows"]]
+            if len(longer) != 1:
+                continue
+            imp = longer[0]
+            data = await read_import_async(ws_dir, fid, imp, sources)
+            if data is None or await match_recording(ws_dir, sources, all_sources, fid, imp, data) != (fid, True):
+                continue
+            try:
+                fresh = analyze_flight(data, imp.filename, engine_cfg, manifest.engine_model, params=params_now)
+            except Exception as error:
+                _unreadable(ws_dir, result, found_by_key, imp.source_key, imp.filename, error, "analyse",
+                            stat_by_key.get(imp.source_key))
+                continue
+            all_sources[fid] = promote_recording(ws_dir, src, imp, with_flight_id(fresh, fid, dynon=True))
+            result.reanalyzed_flight_ids.append(fid)
+
     # Missing evaluation: any known flight none of whose fingerprints were
     # found this scan, and all of whose origin folders were reachable this
     # scan (so the absence is real, not just "behind an unreachable folder").
     for fid, src in all_sources.items():
         if fid in result.new_flight_ids:
             continue
-        if any(imp.log_folder_path == UPLOADED_SOURCE for imp in src.imports):
+        if any(imp.log_folder_path == UPLOADED_SOURCE for imp in selected_imports(src)):
             # Uploaded, not scanned — no folder for this scan to have
             # found it missing from; its bytes live in the workspace.
             continue
-        any_found = any(imp.source_key in found_by_key for imp in src.imports)
+        any_found = any(imp.source_key in found_by_key for imp in selected_imports(src))
         all_folders_reachable = all(imp.log_folder_path not in unreachable_folder_paths for imp in src.imports)
         if not any_found and all_folders_reachable and not src.missing:
             src.missing = True
@@ -2166,8 +2497,8 @@ async def scan_workspace_async(
                                      on_progress)
         if fresh is None:
             continue   # nothing readable, or it failed: leave the stale analysis in place rather than lose it
-        if fresh.flight_id != fid and _merged_cross_format(src):
-            fresh = with_flight_id(fresh, fid)   # an SD-card/aircraft-log pair filed under its first id
+        if fresh.flight_id != fid and (_merged_cross_format(src) or src.selected_key):
+            fresh = with_flight_id(fresh, fid, dynon=bool(src.selected_key))   # an SD-card/aircraft-log pair filed under its first id
         if fresh.flight_id != fid:
             # Source bytes changed under an unchanged path/filename (a
             # different flight now, by fingerprint) — not safely
@@ -2254,8 +2585,12 @@ async def reclassify_existing_flights_async(ws_dir: Path, sources: Callable = DI
         if category is None:
             continue
 
-        _exclusions.add_auto_exclusion(ws_dir, filename, category, reason)
-        if not _exclusions.is_excluded(filename, _exclusions.load_exclusions(ws_dir)):
+        version = info.raw.get("recording")
+        key = unit_source_key(content, filename)
+        if version:
+            _exclusions.bind_recording(ws_dir, filename, key, version)
+        _exclusions.add_auto_exclusion(ws_dir, filename, category, reason, key=key, recording=version)
+        if not _exclusions.is_excluded(filename, _exclusions.load_exclusions(ws_dir), key):
             continue  # this exact filename was already overridden — leave it as a flight
 
         remove_flight(ws_dir, fid)
@@ -2610,13 +2945,32 @@ def confirm_journal_notice(ws_dir: Path, entry_id: str, notice: str) -> Optional
         return None
 
 
+def uploaded_path(ws_dir: Path, flight_id: str, imp: "ImportRecord") -> Path:
+    """Where an uploaded import's bytes are kept: its relative_path (the
+    file's own name; for one session of a multi-session file, the whole
+    file's name, while imp.filename names the session)."""
+    return ws_dir / "flights" / flight_id / (imp.relative_path or imp.filename)
+
+
+def uploaded_copy(ws_dir: Path, flight_id: str) -> Optional[tuple[Path, str]]:
+    """(kept file, name to load it by) of the analysed uploaded import, if
+    the workspace kept it."""
+    imp = analysed_import(load_sources(ws_dir, flight_id))
+    if imp is None or imp.log_folder_path != UPLOADED_SOURCE:
+        return None
+    p = uploaded_path(ws_dir, flight_id, imp)
+    return (p, imp.filename) if p.is_file() else None
+
+
 def source_filename(ws_dir: Path, flight_id: str) -> Optional[str]:
     """The log's real file name for display: the workspace's own copy if
     it kept one, else the last import recorded in sources.json."""
     d = ws_dir / "flights" / flight_id
     src = load_sources(ws_dir, flight_id)
     imp = analysed_import(src)
-    if imp is not None and imp.log_folder_path == UPLOADED_SOURCE and (d / imp.filename).is_file():
+    if imp is not None and imp.via == "dynon":
+        return imp.filename
+    if imp is not None and imp.log_folder_path == UPLOADED_SOURCE and uploaded_path(ws_dir, flight_id, imp).is_file():
         return imp.filename   # the analysed one of two kept copies (an AXIS pair, v0.16)
     if d.is_dir():
         others = [p.name for p in d.iterdir() if p.name not in FLIGHT_DOCUMENTS]

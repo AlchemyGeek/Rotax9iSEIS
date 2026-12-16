@@ -6,7 +6,8 @@ export const SOURCE_FORMAT_LABEL: Record<LogSourceFormat, string> = {
   garmin_pilot: "Garmin Pilot",
   axis: "AXIS card",
   aircraft_log: "Aircraft log",
-  unknown: "",
+  dynon: "Dynon SkyView",
+  unknown: "Unknown",
 };
 
 // Spec 03 §5.9 — the filled-row share of a resampled log, as a person reads it.

@@ -59,7 +59,7 @@ from typing import Callable, Iterable, Optional
 
 from .. import workspace as ws
 from .. import workspace_export as wx
-from ..loader import source_key as _source_key
+from ..loader import source_key as _source_key, split_session_name
 from ..log_sources import DISK, run_now
 from .backend import DriveBackend, DriveError, DriveNotFound
 from .layout import STATE_FILE, Layout, find_folder, forget_layouts, layout, pool_id, referenced_keys  # noqa: F401
@@ -231,7 +231,12 @@ def build_manifest(ws_dir: Path, registry_path: Optional[Path] = None) -> dict:
             if imp.source_key in seen:
                 continue
             seen.add(imp.source_key)
-            imports.append({"source_key": imp.source_key, "filename": imp.filename, "via": imp.via})
+            row = {"source_key": imp.source_key, "filename": imp.filename, "via": imp.via}
+            if imp.file_key:
+                row["file_key"] = imp.file_key   # a session of a multi-session file: the pool holds the file
+            if imp.recording:
+                row["recording"] = imp.recording
+            imports.append(row)
         flights.append({"flight_id": fid, "imports": imports})
     out = {"format": MANIFEST_FORMAT, "version": MANIFEST_VERSION,
            "workspace": {"id": m.id, "name": m.name, "engine_model": m.engine_model,
@@ -249,7 +254,8 @@ def build_manifest(ws_dir: Path, registry_path: Optional[Path] = None) -> dict:
 
 
 def _manifest_keys(man: dict) -> set[str]:
-    return {i["source_key"] for f in man.get("flights", []) for i in f.get("imports", [])}
+    """The pool files a manifest references: a session's file, else the log."""
+    return {i.get("file_key") or i["source_key"] for f in man.get("flights", []) for i in f.get("imports", [])}
 
 
 def _ensure_drive_folder(ws_dir: Path, registry_path: Optional[Path]) -> None:
@@ -262,14 +268,20 @@ def _materialise(ws_dir: Path, flight: dict, pool: dict) -> None:
     imports = []
     for i in flight.get("imports", []):
         sk = i["source_key"]
-        f = pool.get(sk)
+        fk = i.get("file_key") or sk          # the pool file: a session's whole file, else the log
+        f = pool.get(fk)
         entry = pool_entry(f) if f is not None else None
-        rel = entry.relative_path if entry else f"{sk}/{i.get('filename') or sk + '.csv'}"
+        base = split_session_name(i.get("filename") or "")[0] or fk + ".csv"
+        rel = entry.relative_path if entry else f"{fk}/{base}"
         size, mtime = (ws.file_stat(entry) if entry else (None, None))
         imports.append(ws.ImportRecord(source_key=sk, log_folder_path=DRIVE_FOLDER_NAME, relative_path=rel,
                                        filename=i.get("filename") or rel.rsplit("/", 1)[-1], imported_at=_now(),
-                                       via=i.get("via", "unknown"), size=size, mtime_ms=mtime))
-    ws.save_sources(ws_dir, ws.FlightSources(flight_id=flight["flight_id"], imports=imports))
+                                       via=i.get("via", "unknown"), size=size, mtime_ms=mtime,
+                                       file_key=i.get("file_key"), recording=i.get("recording")))
+    current = ws.load_sources(ws_dir, flight["flight_id"]) or ws.FlightSources(flight["flight_id"])
+    known = {i.source_key for i in current.imports}
+    current.imports.extend(i for i in imports if i.source_key not in known)
+    ws.save_sources(ws_dir, current)
 
 
 # ── Pull ─────────────────────────────────────────────────────────────────────
@@ -365,10 +377,19 @@ def _pull(ws_dir: Path, b: DriveBackend, registry_path: Optional[Path] = None, d
             remote_flights = {f["flight_id"]: f for f in man.get("flights", [])}
             local = set(ws.list_flight_ids(ws_dir))
             new = [fid for fid in remote_flights if fid not in local]
-            if new:
+            # A promoted recording keeps its flight ID but adds a source.
+            updated = []
+            for fid in local.intersection(remote_flights):
+                dynon = [i for i in remote_flights[fid]["imports"] if i.get("via") == "dynon"]
+                if dynon:
+                    current = ws.load_sources(ws_dir, fid)
+                    keys = {i.source_key for i in current.imports} if current else set()
+                    if any(i["source_key"] not in keys for i in dynon):
+                        updated.append(fid)
+            if new or updated:
                 pool = _pool(b, lay)
                 _ensure_drive_folder(ws_dir, registry_path)
-                for fid in new:
+                for fid in new + updated:
                     _materialise(ws_dir, remote_flights[fid], pool)
                 out["flights_added"] = sorted(new)
             for fid in sorted((set(state.get("flights_seen") or []) - set(remote_flights)) & local):
@@ -442,15 +463,18 @@ def _upload_logs(ws_dir: Path, b: DriveBackend, lay: Layout, sources: Callable) 
         if src is None:
             continue
         for imp in src.imports:
-            if imp.source_key in pool or imp.log_folder_path == DRIVE_FOLDER_NAME:
+            # A session of a multi-session file is stored as its whole file,
+            # once, under the file's own fingerprint.
+            key = imp.artifact_key
+            if key in pool or imp.log_folder_path == DRIVE_FOLDER_NAME:
                 continue
-            got = run_now(ws.read_source_bytes_async(ws_dir, ws.FlightSources(fid, [imp]), sources))
-            if got is None or _source_key(got[0]) != imp.source_key:
+            data = run_now(ws.read_import_async(ws_dir, fid, imp, sources))
+            if data is None or _source_key(data) != key:
                 pending.append(imp.filename)
                 continue
-            pool[imp.source_key] = b.create_file(
-                f"{imp.source_key}.csv", lay.logs_id, got[0],
-                {APP_KIND: "log", APP_SOURCE_KEY: imp.source_key, APP_FILENAME: imp.filename})
+            pool[key] = b.create_file(
+                f"{key}.csv", lay.logs_id, data,
+                {APP_KIND: "log", APP_SOURCE_KEY: key, APP_FILENAME: split_session_name(imp.filename)[0]})
             uploaded += 1
     return uploaded, pending
 

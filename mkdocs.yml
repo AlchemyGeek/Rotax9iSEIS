@@ -61,9 +61,11 @@ plugins:
 extra_css:
   - stylesheets/extra.css
 
-# Specs are kept in docs/specs for developers and are not part of the site.
+# Specs are kept in docs/specs for developers and are not part of the site;
+# so are findings for the upstream project (docs/upstream-findings).
 exclude_docs: |
   specs/
+  upstream-findings/
   overrides/
   ROTAX 91XiS Engine Data Analytics.md
 

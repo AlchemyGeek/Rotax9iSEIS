@@ -34,6 +34,7 @@ import threading
 import time
 import json
 import re
+import shutil
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -56,8 +57,9 @@ from .limits import _resolve_engine_name, limit_catalog, load_engine_config, res
 from .loader import (
     assignment_ignore_value, assignment_target, flight_fingerprint, flight_id as _compute_flight_id, load_log_bytes,
 )
-from .loader import source_key as _source_key
-from .log_sources import LogRef, LogUnavailable, run_now
+from .loader import source_key as _source_key, log_units, split_session_name, unit_source_key, dynon_version
+from .log_sources import LogRef, LogUnavailable, run_now, unsupported_log_reason
+from .source_formats import FORMATS, VIA_FORMAT, source_label
 from .operations import (
     NO_CARD_TOPICS,
     EcuAnalysis,
@@ -198,7 +200,7 @@ def _require_active(ctx: dict) -> None:
         )
 
 
-def _classify_ingest(content: bytes, filename: str, workspace_dir: Path) -> dict:
+async def _classify_ingest(content: bytes, filename: str, workspace_dir: Path, sources) -> dict:
     """
     Classify one uploaded file before it becomes a flight (Spec 01 §7
     import_and_update, browser drag-and-drop path). Ground session /
@@ -209,17 +211,31 @@ def _classify_ingest(content: bytes, filename: str, workspace_dir: Path) -> dict
     disagree with the other two ingestion paths on what counts as a
     flight (Spec 02 §5.11.2).
     """
+    reason = unsupported_log_reason(filename)
+    if reason:
+        return {"classification": "unsupported", "filename": filename, "reason": reason}
     df, info = load_log_bytes(content, filename)
+    version = info.raw.get("recording")
+    key = unit_source_key(content, filename)
+    if version:
+        _exclusions.bind_recording(workspace_dir, filename, key, version)
     df = detect_phases(df, verbose=False)
     min_flight_duration_min = resolve_min_flight_duration_min()
     category, reason = _exclusions.classify_for_auto_exclusion(df, min_flight_duration_min)
     if category is not None:
-        _exclusions.add_auto_exclusion(workspace_dir, filename, category, reason)
-        if _exclusions.is_excluded(filename, _exclusions.load_exclusions(workspace_dir)):
+        _exclusions.add_auto_exclusion(workspace_dir, filename, category, reason, key=key, recording=version)
+        if _exclusions.is_excluded(filename, _exclusions.load_exclusions(workspace_dir), key):
             return {"classification": category, "filename": filename, "reason": reason}
         # else: this exact filename was already overridden -> falls through, becomes a flight below.
 
     fid = _compute_flight_id(flight_fingerprint(df, info))
+    if version:
+        existing = {k: src for k in ws.list_flight_ids(workspace_dir)
+                    if (src := ws.load_sources(workspace_dir, k)) is not None}
+        incoming = _uploaded_import(content, filename, key, "dynon")
+        fid, promote = await ws.match_recording(workspace_dir, sources, existing, fid, incoming, content)
+        if promote:
+            return {"classification": "updated", "filename": filename, "flight_id": fid, "source_format": "dynon"}
     if (workspace_dir / "flights" / fid / "analysis.json").exists():
         return {"classification": "duplicate", "filename": filename, "flight_id": fid}
     # Spec 02 v0.16 §5.7: the other AXIS log of a flight already here (the
@@ -638,9 +654,9 @@ def op_get_channel_registry(params: dict, ctx: dict) -> Any:
     return {"channels": channels, "slot_groups": slot_groups, "max_chart_slots": MAX_CHART_SLOTS}
 
 
-def op_ingest_log(params: dict, ctx: dict) -> Any:
+async def op_ingest_log(params: dict, ctx: dict) -> Any:
     content, filename = _log_content(params, ctx)
-    return _classify_ingest(content, filename, ctx["workspace_dir"])
+    return await _classify_ingest(content, filename, ctx["workspace_dir"], _sources(ctx))
 
 
 def op_analyze_flight(params: dict, ctx: dict) -> Any:
@@ -722,12 +738,10 @@ def _flight_summary(workspace_dir: Path, fa: FlightAnalysis) -> dict:
     phases: dict = {}
     for p in fa.phases or []:
         phases[p["phase"]] = round(phases.get(p["phase"], 0.0) + (p["end_s"] - p["start_s"]) / 60.0, 1)
-    src = ws.load_sources(workspace_dir, fa.flight_id)
-    analysed = ws.source_filename(workspace_dir, fa.flight_id)
-    via = next((i.via for i in (src.imports if src else []) if i.filename == analysed), None)
+    imp = ws.analysed_import(ws.load_sources(workspace_dir, fa.flight_id))
     m = fa.metrics or {}
     return {
-        "source": "AXIS" if via in ("axis", "aircraft_log") else "G3X",
+        "source": source_label(VIA_FORMAT.get(imp.via) if imp else None),
         "facts": {k: (m.get(k) or {}).get("value")
                   # F18: the cruise density altitude and OAT, the conditions a
                   # metric is read against (eis.metrics, flights_list).
@@ -883,11 +897,6 @@ def op_get_trends_panels(params: dict, ctx: dict) -> Any:
 
 # ── Log channels (Spec 01 v0.23 §6.5, Spec 14 v0.14 §5.3) ────────────────────
 
-_VIA_FORMAT = {"sd_card": "g3x_direct", "garmin_pilot": "garmin_pilot", "axis": "axis", "aircraft_log": "aircraft_log",
-               "uploaded": "unknown"}
-_FORMAT_LABEL = {"g3x_direct": "G3X", "garmin_pilot": "Garmin Pilot", "axis": "AXIS card", "aircraft_log": "Aircraft log"}
-
-
 def _assignments(ctx: dict) -> dict:
     if not ctx.get("active_workspace_id"):
         return {}
@@ -935,7 +944,7 @@ async def _log_channel_rows(workspace_dir: Path, sources) -> list[dict]:
         if not gp:
             continue
         src = ws.load_sources(workspace_dir, fid)
-        fmt = _VIA_FORMAT.get(ws.analysed_import(src).via, "unknown") if src and src.imports else "unknown"
+        fmt = VIA_FORMAT.get(ws.analysed_import(src).via, "unknown") if src and src.imports else "unknown"
         native = {c for c in (fa.available_channels or []) if not c.startswith("gp_analog_")} - assigned_targets
         skey = (fa.source_keys or [""])[0]
         ranges = cache.get(skey)
@@ -948,7 +957,7 @@ async def _log_channel_rows(workspace_dir: Path, sources) -> list[dict]:
         for raw in gp:
             r = rows.setdefault(raw, {"raw": raw, "label": _gp_channel_label(raw), "sources": set(), "flights": 0,
                                       "min": None, "max": None, "native": None})
-            r["sources"].add(_FORMAT_LABEL.get(fmt, fmt))
+            r["sources"].add(FORMATS[fmt].label)
             r["flights"] += 1
             lo, hi = (ranges or {}).get(raw, [None, None])
             if lo is not None:
@@ -1044,21 +1053,11 @@ async def op_get_flight_series(params: dict, ctx: dict) -> Any:
         if window[1] < window[0]:
             raise RpcError("BAD_PARAMS", "end_s is before start_s")
     workspace_dir = ctx["workspace_dir"]
-    flight_dir = workspace_dir / "flights" / flight_id
-    source_files = [p for p in flight_dir.iterdir() if p.name not in ws.FLIGHT_DOCUMENTS] if flight_dir.is_dir() else []
-    # Two kept copies (an AXIS SD-card log and its aircraft log, Spec 02
-    # v0.16 §5.7): the one the analysis comes from.
-    analysed = ws.source_filename(workspace_dir, flight_id)
-    source_files.sort(key=lambda p: p.name != analysed)
-    if source_files:
-        content, filename = source_files[0].read_bytes(), source_files[0].name
-    else:
-        src = ws.load_sources(workspace_dir, flight_id)
-        found = (await ws.read_source_bytes_async(workspace_dir, src, _sources(ctx))) if src else None
-        if found is None:
-            raise RpcError("NOT_FOUND", f"no source log reachable for flight {flight_id} "
-                                         f"(not retained in the workspace, and its log folder isn't reachable right now)")
-        content, filename = found
+    found = await ws.flight_bytes_async(workspace_dir, flight_id, _sources(ctx))
+    if found is None:
+        raise RpcError("NOT_FOUND", f"no source log reachable for flight {flight_id} "
+                       "(recording changed or unavailable, reconnect the source and sync)")
+    content, filename = found
     # `max_points` (Spec 16 §4.2's series cap): at most that many points per
     # channel — every row of a window that fits, else the min/max envelope.
     n_buckets = 400
@@ -1080,8 +1079,21 @@ def op_rebuild_fleet(params: dict, ctx: dict) -> Any:
     return fleet.to_dict()
 
 
+def _uploaded_import(content: bytes, filename: str, unit_key: str, via: str) -> "ws.ImportRecord":
+    """The import record of an uploaded log unit. One session of a
+    multi-session file (a Dynon log, loader.log_units) is kept as the whole
+    file, under the file's own name; the record names the session."""
+    base, session = split_session_name(filename)
+    return ws.ImportRecord(
+        source_key=unit_key, log_folder_path=ws.UPLOADED_SOURCE, relative_path=base,
+        filename=filename, imported_at=_now_iso(), via=via,
+        file_key=_source_key(content) if session is not None else None,
+        recording=dynon_version(content, filename) if via == "dynon" else None,
+    )
+
+
 def _merge_uploaded(content: bytes, filename: str, classification: dict, workspace_dir: Path,
-                    engine_cfg, engine_name) -> None:
+                    engine_cfg, engine_name, unit_key: Optional[str] = None) -> None:
     """An uploaded AXIS log joining the flight its other-format log made
     (Spec 02 v0.16 §5.7): kept in the flight's folder and recorded as an
     import; the aircraft log becomes the analysed source, the flight keeps
@@ -1091,11 +1103,9 @@ def _merge_uploaded(content: bytes, filename: str, classification: dict, workspa
     src = ws.load_sources(workspace_dir, fid)
     preferred = ws.via_rank(via) < ws.via_rank(ws.analysed_import(src).via)
     d = workspace_dir / "flights" / fid
-    (d / filename).write_bytes(content)
-    src.imports.append(ws.ImportRecord(
-        source_key=_source_key(content), log_folder_path=ws.UPLOADED_SOURCE, relative_path=filename,
-        filename=filename, imported_at=_now_iso(), via=via,
-    ))
+    imp = _uploaded_import(content, filename, unit_key or _source_key(content), via)
+    (d / imp.relative_path).write_bytes(content)
+    src.imports.append(imp)
     ws.save_sources(workspace_dir, src)
     if preferred:
         old = ws.load_flight_analysis(workspace_dir, fid)
@@ -1106,7 +1116,7 @@ def _merge_uploaded(content: bytes, filename: str, classification: dict, workspa
             ws.migrate_limit_annotations(workspace_dir, old, fresh)
 
 
-def op_import_files(params: dict, ctx: dict) -> Any:
+async def op_import_files(params: dict, ctx: dict) -> Any:
     """
     Workflow (Spec 01 §7 import_and_update, scoped to explicitly-uploaded
     bytes rather than a directory scan): classify each file, analyze the
@@ -1128,38 +1138,66 @@ def op_import_files(params: dict, ctx: dict) -> Any:
 
     results = []
     new_fas = []
+    # One file can hold several log units (a Dynon log's power cycles,
+    # loader.log_units): each is classified and imported on its own.
+    units = []
     for item in params["files"]:
         content, filename = _log_content(item, ctx)
-        classification = _classify_ingest(content, filename, workspace_dir)
+        try:
+            listed = log_units(content, filename)
+        except Exception:  # noqa: BLE001 — _classify_ingest reports the unreadable file
+            listed = [(filename, _source_key(content))]
+        units.extend((content, name, key) for name, key in listed)
+    for content, filename, unit_key in units:
+        classification = await _classify_ingest(content, filename, workspace_dir, _sources(ctx))
         if classification["classification"] == "merged":
-            _merge_uploaded(content, filename, classification, workspace_dir, engine_cfg, engine_name)
+            _merge_uploaded(content, filename, classification, workspace_dir, engine_cfg, engine_name, unit_key)
             results.append(classification)
             continue
-        if classification["classification"] != "new":
+        if classification["classification"] not in ("new", "updated"):
             results.append(classification)
             continue
         fa = analyze_flight(content, filename, engine_cfg, engine_name, params=ws.analysis_params(workspace_dir))
-        d = workspace_dir / "flights" / fa.flight_id
-        d.mkdir(parents=True, exist_ok=True)
-        (d / filename).write_bytes(content)
-        new_fas.append(fa)
-
         # A browser upload has no real folder reference (unlike a scanned
         # log_folders entry) — log_folder_path says so plainly rather
-        # than fabricating one.
-        imp = ws.ImportRecord(
-            source_key=_source_key(content), log_folder_path=ws.UPLOADED_SOURCE,
-            relative_path=filename, filename=filename, imported_at=_now_iso(),
-            # Spec 03 v0.22 §5.1: the format, so the Source column can name it.
-            via=ws.via_for_source_format(classification.pop("source_format", None)),
-        )
-        existing = ws.load_sources(workspace_dir, fa.flight_id)
-        if existing:
-            existing.imports.append(imp)
-            ws.save_sources(workspace_dir, existing)
-        else:
-            ws.save_sources(workspace_dir, ws.FlightSources(flight_id=fa.flight_id, imports=[imp]))
+        # than fabricating one. Spec 03 v0.22 §5.1: the format, so the
+        # Source column can name it.
+        imp = _uploaded_import(content, filename, unit_key,
+                               ws.via_for_source_format(classification.pop("source_format", None)))
+        fa = with_flight_id(fa, classification["flight_id"], dynon=bool(imp.recording))
+        d = workspace_dir / "flights" / fa.flight_id
+        created_dir = not d.exists()
+        d.mkdir(parents=True, exist_ok=True)
+        if imp.recording and (d / imp.relative_path).exists():
+            # A longer download may have the same name. Never overwrite
+            # the previous version before publishing a successful analysis.
+            imp.relative_path = f"{imp.artifact_key}.csv"
+        kept = d / imp.relative_path
+        created_file = not kept.exists()
+        kept.write_bytes(content)
+        try:
+            existing = ws.load_sources(workspace_dir, fa.flight_id)
+            if existing and imp.recording:
+                ws.promote_recording(workspace_dir, existing, imp, fa)
+            elif existing:
+                existing.imports.append(imp)
+                existing.missing = False
+                ws.save_sources(workspace_dir, existing)
+            else:
+                ws.save_sources(workspace_dir, ws.FlightSources(flight_id=fa.flight_id, imports=[imp]))
 
+            if imp.recording and not existing:
+                ws.save_flight_analysis(workspace_dir, fa)
+        except Exception:
+            # Nothing published: the copy written for it goes too, so no
+            # orphan CSV is left beside the flight's previous version, and
+            # a flight folder made for it is removed.
+            if created_file:
+                kept.unlink(missing_ok=True)
+            if created_dir:
+                shutil.rmtree(d, ignore_errors=True)
+            raise
+        new_fas.append(fa)
         results.append({**classification, "flight_id": fa.flight_id})
 
     all_fas = _load_workspace_flights(workspace_dir) + new_fas
@@ -1251,10 +1289,10 @@ async def op_list_flights_with_status(params: dict, ctx: dict) -> Any:
             "different_tail_number": src.different_tail_number if src else None,
             "filename": last_import.filename if last_import else (_source_filename(workspace_dir, fid) or ""),
             # Spec 03 v0.22 §5.1: the Source column names the format.
-            "source_format": _VIA_FORMAT.get(last_import.via, "unknown") if last_import else "unknown",
+            "source_format": VIA_FORMAT.get(last_import.via, "unknown") if last_import else "unknown",
             # Spec 03 v0.23 §5.1: the formats of the flight's other imports.
             "also_source_formats": sorted({
-                _VIA_FORMAT.get(i.via, "unknown") for i in (src.imports if src else [])
+                VIA_FORMAT.get(i.via, "unknown") for i in (src.imports if src else [])
                 if i is not last_import and i.via != (last_import.via if last_import else None)
             } - {"unknown"}),
             "log_folder": last_import.log_folder_path if last_import else "",
@@ -1446,7 +1484,10 @@ async def _enrich_exclusion_entry(entry: dict, manifest: Optional["ws.WorkspaceM
     if log is None:
         return entry
     try:
-        df, info = load_log_bytes(await log.aread_bytes(), entry["filename"])
+        data = await log.aread_bytes()
+        if entry.get("source_key") and entry["source_key"] != unit_source_key(data, entry["filename"]):
+            return entry
+        df, info = load_log_bytes(data, entry["filename"])
         df = detect_phases(df, verbose=False)
         start, end = df["datetime"].iloc[0], df["datetime"].iloc[-1]
         airborne_s = sum(
@@ -1521,12 +1562,12 @@ async def op_include_excluded_log(params: dict, ctx: dict) -> Any:
     except ValueError as e:
         raise RpcError("NOT_FOUND", str(e))
     scan_result = await ws.scan_workspace_async(workspace_dir, ctx["registry_path"], sources=_sources(ctx))
-    if scan_result.new_flight_ids:
+    if scan_result.new_flight_ids or scan_result.reanalyzed_flight_ids:
         ws.rebuild_fleet(workspace_dir)
     return {"filename": filename, "included": True, "scan_result": scan_result.to_dict()}
 
 
-async def _find_excluded_log(ctx: dict, filename: str) -> "LogRef":
+async def _excluded_bytes(ctx: dict, filename: str) -> bytes:
     _require_active(ctx)
     try:
         manifest = ws.load_manifest(ctx["workspace_dir"])
@@ -1535,7 +1576,15 @@ async def _find_excluded_log(ctx: dict, filename: str) -> "LogRef":
     log = await ws.find_log_file_by_name_async(manifest, filename, _sources(ctx))
     if log is None:
         raise RpcError("NOT_FOUND", f"{filename} not found in any watched folder")
-    return log
+    try:
+        data = await log.aread_bytes()
+    except LogUnavailable:
+        raise RpcError("NOT_FOUND", f"{filename} can't be read right now")
+    entries = _exclusions.load_exclusions(ctx["workspace_dir"])["entries"]
+    key = next((e.get("source_key") for e in entries if e["filename"] == filename), None)
+    if key and key != unit_source_key(data, filename):
+        raise RpcError("NOT_FOUND", "Recording changed. Sync before previewing it.")
+    return data
 
 
 async def op_preview_excluded_log(params: dict, ctx: dict) -> Any:
@@ -1549,12 +1598,8 @@ async def op_preview_excluded_log(params: dict, ctx: dict) -> Any:
     Include it — without first having to bring it into the workspace to
     look.
     """
-    log = await _find_excluded_log(ctx, params["filename"])
+    content = await _excluded_bytes(ctx, params["filename"])
     engine_cfg, engine_name = _current_engine(ctx)
-    try:
-        content = await log.aread_bytes()
-    except LogUnavailable:
-        raise RpcError("NOT_FOUND", f"{params['filename']} can't be read right now")
     fa = analyze_flight(content, params["filename"], engine_cfg, engine_name, params=_analysis_params(ctx))
     # Spec 03 v0.22 §5.9: the header names the source format and, for a
     # resampled log, the share of filled rows.
@@ -1567,11 +1612,7 @@ async def op_get_excluded_log_series(params: dict, ctx: dict) -> Any:
     channels = params.get("channels")
     if not channels:
         raise RpcError("BAD_PARAMS", "channels is required")
-    log = await _find_excluded_log(ctx, params["filename"])
-    try:
-        content = await log.aread_bytes()
-    except LogUnavailable:
-        raise RpcError("NOT_FOUND", f"{params['filename']} can't be read right now")
+    content = await _excluded_bytes(ctx, params["filename"])
     return _downsample_series(content, params["filename"], _expand_channels(channels),
                               assignments=_assignments(ctx))
 

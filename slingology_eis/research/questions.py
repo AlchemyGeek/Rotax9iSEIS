@@ -191,14 +191,13 @@ def _fixed_caveats(test_id: str, slices: list[dict], channels: list[str], window
                    "oscillations alias, so they are never counted as a prominent period.")
     srcs = _sources(slices)
     if len(srcs) > 1:
-        out.append("The set mixes G3X and AXIS slices. The G3X records some channels damped (manifold pressure "
-                   "ripple is smaller on G3X than on AXIS for the same oscillation), so results are given per "
-                   "source and a damped channel is not pooled across sources without saying so.")
-    axis = [s for s in slices if s["context"].get("source") == "AXIS"]
-    filled = [s["quality"].get("filled_share") or 0 for s in axis]
-    if filled and max(filled) > 0:
-        out.append(f"AXIS frames are put on a 1-second grid; {fmt(100 * float(np.mean(filled)), nd=1)} % of AXIS "
-                   "seconds were filled in and are excluded from period, rate and lag descriptors.")
+        out.append(f"Sources in this set include {', '.join(srcs)}. Differences in recording and channel "
+                   "damping can affect comparisons across sources.")
+    for source in ("AXIS", "Dynon"):
+        filled = [s["quality"].get("filled_share") or 0 for s in slices if s["context"].get("source") == source]
+        if filled and max(filled) > 0:
+            out.append(f"{source} frames use a 1-second grid. On average, {fmt(100 * float(np.mean(filled)), nd=1)} % "
+                       "of seconds were filled and excluded from period, rate and lag descriptors.")
     for ch in channels:
         w = windows.get(ch)
         if not w:
@@ -662,7 +661,7 @@ def unusual(slice_set: dict, channels: list[str], params: dict, references: list
                    "convention, not a limit.")
     if len(srcs) > 1 and not by_source:
         caveats.append(f"Sources pooled: a source has fewer than {N_MIN} slices, so slices are compared across "
-                       "sources; a channel the G3X damps can make AXIS slices stand out.")
+                       "sources. Differences in channel damping can make one source stand out.")
     chart = {"kind": "ranked", "descriptor_column": "descriptor", "highlight": [slices[t[1]]["slice_id"] for t in listed]}
     summary = {"slices": n, "stand_out": len(standing), "listed": [slices[t[1]]["slice_id"] for t in listed],
                "z_min": z_min, "by_source": by_source}

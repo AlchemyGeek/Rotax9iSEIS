@@ -57,8 +57,23 @@ class LogUnavailable(Exception):
     """A log the source can't supply (gone, unreadable, refused by the page)."""
 
 
+# Files a Dynon SkyView writes next to its USER_LOG_DATA logs that are not
+# engine logs (alerts and the black box); its .sfg/.dfg configuration files
+# and DIAGNOSTIC_DATA.zip are already left out by the suffix.
+_NOT_A_LOG = ("ALERT_DATA", "BLACK_BOX_LOG_DATA")
+
+
+def unsupported_log_reason(name: str) -> Optional[str]:
+    """SkyView side files can have the same header as a user log."""
+    upper = PurePosixPath(name).name.upper()
+    for tag in _NOT_A_LOG:
+        if tag in upper:
+            return f"Dynon {tag} files are unsupported. Choose a USER_LOG_DATA CSV."
+    return None
+
+
 def is_log_name(name: str) -> bool:
-    return PurePosixPath(name).suffix.lower() == ".csv"
+    return PurePosixPath(name).suffix.lower() == ".csv" and unsupported_log_reason(name) is None
 
 
 def listing_order(entry: LogEntry) -> tuple:
@@ -98,7 +113,7 @@ class DiskLogSource(LogSource):
         if not self.folder.is_dir():
             return None
         out = []
-        for p in sorted(p for p in self.folder.rglob("*") if p.is_file() and p.suffix.lower() == ".csv"):
+        for p in sorted(p for p in self.folder.rglob("*") if p.is_file() and is_log_name(p.name)):
             st = p.stat()
             out.append(LogEntry(relative_path=p.relative_to(self.folder).as_posix(), size=st.st_size,
                                 last_modified=st.st_mtime))

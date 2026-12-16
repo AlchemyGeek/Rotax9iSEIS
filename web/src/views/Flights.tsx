@@ -317,15 +317,16 @@ export function Flights() {
     async (fileList: File[]) => {
       if (!fileList.length) return;
       setImporting(true);
-      const newResults: IngestResult[] = [];
+      const newResults: (IngestResult & { unit: "file" | "session" })[] = [];
       let failed: string | null = null;
       for (let i = 0; i < fileList.length; i++) {
         const f = fileList[i];
-        setBanner({ kind: "progress", text: `Analyzing ${i + 1} of ${fileList.length}`, detail: f.name });
+        setBanner({ kind: "progress", text: `Analyzing file ${i + 1} of ${fileList.length}`, detail: f.name });
         try {
           const upload: UploadFile = { content: await f.arrayBuffer(), filename: f.name };
           const res = await client.importFiles([upload]);
-          newResults.push(res.results[0]);
+          const unit = res.results.length > 1 ? "session" : "file";
+          for (const result of res.results) newResults.push({ ...result, unit });
         } catch (e) {
           failed = `Couldn't reach the local server (${e instanceof Error ? e.message : String(e)}). Run \`slingology-eis serve\` and try again.`;
           break;
@@ -334,14 +335,25 @@ export function Flights() {
       setPendingUploads((prev) => prev.filter((f) => !fileList.includes(f)));
       await refresh();
       setImporting(false);
-      const count = (c: IngestResult["classification"][]) => newResults.filter((r) => c.includes(r.classification)).length;
+      const added = newResults.filter((r) => r.classification === "new").length;
+      const updated = newResults.filter((r) => r.classification === "updated").length;
+      const merged = newResults.filter((r) => r.classification === "merged").length;
+      const skipped = (classes: IngestResult["classification"][]) => {
+        const rows = newResults.filter((r) => classes.includes(r.classification));
+        const sessions = rows.filter((r) => r.unit === "session").length;
+        const files = rows.length - sessions;
+        return [files && plural(files, "file"), sessions && plural(sessions, "session")].filter(Boolean).join(" and ");
+      };
+      const duplicates = skipped(["duplicate"]);
+      const excluded = skipped(["ground_session", "short_flight", "corrupt_log"]);
       const lines = [
-        count(["new"]) ? `${plural(count(["new"]), "new flight")} analyzed` : "",
-        count(["duplicate"]) ? `${plural(count(["duplicate"]), "file")} skipped — already in this workspace` : "",
-        count(["merged"]) ? `${plural(count(["merged"]), "file")} added to a flight already here — the same flight's other AXIS log` : "",
-        count(["ground_session", "short_flight", "corrupt_log"])
-          ? `${plural(count(["ground_session", "short_flight", "corrupt_log"]), "file")} skipped — not a flight (ground session, short flight, or corrupt log; recorded in Skipped)`
-          : "",
+        added ? `${plural(added, "new flight")} analyzed` : "",
+        updated ? `${plural(updated, "flight")} updated from a longer recording` : "",
+        duplicates ? `${duplicates} skipped — already in this workspace` : "",
+        merged ? `${plural(merged, "file")} added to a flight already here — the same flight's other AXIS log` : "",
+        excluded ? `${excluded} skipped — ground session, short flight, or corrupt log (recorded in Skipped)` : "",
+        ...newResults.filter((r) => r.classification === "unsupported")
+          .map((r) => `${r.filename} — ${r.reason ?? "Unsupported log format"}`),
         failed ?? "",
       ].filter(Boolean);
       setBanner({ kind: "summary", lines: lines.length ? lines : ["Nothing new in those files."] });
@@ -1137,7 +1149,7 @@ export function Flights() {
             </div>
             <div style={{ flexGrow: 1 }}>
               <div style={{ fontSize: 14, fontWeight: 700 }}>Drop your engine logs here</div>
-              <div style={{ fontSize: 11, color: "var(--text-tertiary)" }}>Garmin G3X (SD card or Garmin Pilot), Garmin AXIS SD card, or the aircraft log Garmin Pilot downloads from flyGarmin</div>
+              <div style={{ fontSize: 11, color: "var(--text-tertiary)" }}>Garmin G3X (SD card or Garmin Pilot), Garmin AXIS SD card, aircraft logs from flyGarmin, or Dynon SkyView USER_LOG_DATA</div>
               <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
                 or{" "}
                 <a href="#" onClick={(e) => { e.preventDefault(); inputRef.current?.click(); }}>choose files</a>

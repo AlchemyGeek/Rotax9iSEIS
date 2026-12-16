@@ -85,6 +85,15 @@ _c("co_ppm", "ppm", "Cabin carbon monoxide", "raw", "CO", "cabin")
 # ── Flight ────────────────────────────────────────────────────────────────
 _c("press_alt_ft", "ft", "Pressure altitude", "raw", "Press Alt", "flight")
 _c("baro_alt_ft", "ft", "Baro-corrected altitude", "raw", "Baro Alt", "flight")
+# Dynon SkyView logs no indicated altitude: its Baro Alt holds the departure
+# setting for the whole flight (a fixed reference, for phases and the maximum
+# altitude), and this is the cockpit indication rebuilt from pressure altitude
+# and the setting in the window at each moment (loader._dynon_session_frame).
+_c("indicated_alt_ft", "ft",
+   "Indicated altitude as the altimeter showed it, reconstructed from pressure altitude and the "
+   "altimeter setting in the window at each moment (Dynon SkyView logs; not used for phases or "
+   "the maximum altitude)",
+   "derived", "Indicated Alt (reconstructed)", "flight")
 _c("gps_alt_ft", "ft", "GPS altitude", "raw", "GPS Alt", "flight")
 _c("vs_fpm", "ft/min", "Vertical speed", "raw", "Vertical Speed", "flight")
 _c("ias_kt", "kt", "Indicated airspeed", "raw", "IAS", "flight")

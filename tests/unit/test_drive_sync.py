@@ -591,3 +591,38 @@ def test_sign_in_from_the_page_and_sign_out(isolated_packaged_home, monkeypatch,
     assert st["state"] == "done" and st["auth"]["signed_in"] is True
     assert host.dispatch("drive_sign_out", {}, ctx)["signed_out"] is True
     assert host.dispatch("drive_sign_in_status", {}, ctx)["auth"]["signed_in"] is False
+
+
+def test_dynon_upload_folder_and_second_machine(drive, machines, tmp_path):
+    from .test_dynon_loader import NAME, _csv, _flight
+    a = machines("a")
+    wid = a.call("create_workspace", {"name": "test", "engine_model": "912iS"})["id"]
+    data = _csv(_flight("2026-12-12 10:00:00"), _flight(n_cruise=900))
+    results = a.call("import_files", {"files": [{"filename": NAME, "content": data}]})["results"]
+    folder = tmp_path / "watched"
+    folder.mkdir()
+    (folder / NAME).write_bytes(data)
+    a.call("add_log_folder", {"path": str(folder)})
+    a.call("scan_workspace", {})
+
+    def ends(machine):
+        return [machine.call("get_flight_series", {"flight_id": r["flight_id"], "channels": ["rpm"]})
+                ["rpm"][-1][0] for r in results]
+
+    assert ends(a) == [789, 989]
+    a.call("drive_link_workspace")
+    assert len(_pool_file_ids(drive, ds.layout(drive))) == 1
+    b = machines("b")
+    b.call("drive_discover_workspaces")
+    b.call("switch_workspace", {"workspace_id": wid})
+    assert ends(b) == ends(a)
+    # A different climb/descent is not an extension. Append stationary rows instead.
+    prefix = _flight("2026-12-12 10:00:00")
+    from .test_dynon_loader import _session
+    longer = _csv(prefix + _session(30, anchor="2026-12-12 10:00:00", st0=len(prefix) + 0.06))
+    answer = a.call("import_files", {"files": [{"filename": NAME, "content": longer}]})
+    assert answer["results"][0]["classification"] == "updated"
+    a.call("drive_sync_workspace")
+    b.call("drive_sync_workspace")
+    assert ends(b) == ends(a) == [819, 989]
+    assert len(_pool_file_ids(drive, ds.layout(drive))) == 2

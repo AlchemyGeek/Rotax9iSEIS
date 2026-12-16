@@ -78,18 +78,86 @@ def save_exclusions(workspace_dir: Path, exclusions: dict) -> None:
     tmp.replace(path)
 
 
-def is_excluded(filename: str, exclusions: dict) -> bool:
+def _rolling_name(filename: str) -> bool:
+    """A name a SkyView download reuses for different recordings: a session
+    selector, or a USER_LOG_DATA file (its sessions roll out over time)."""
+    return "#s" in filename or "USER_LOG_DATA" in filename.upper()
+
+
+def _manual(entry: dict) -> bool:
+    """A decision the user made (an exclusion or an override), not one the
+    scan can simply make again from the recording."""
+    return entry.get("source") == "user" or bool(entry.get("user_override"))
+
+
+def bind_recording(workspace_dir: Path, filename: str, key: str, version: dict) -> None:
+    """A rolling file may reuse a name/slot. Retire only that slot's old
+    decision, retaining overrides for the exact recording if it reappears.
+
+    A manual decision recorded before entries carried a recording key has
+    no evidence of which recording it meant. It is bound to the recording
+    now under its name (`bound_on_upgrade`) rather than retired, so the
+    user's decision keeps its effect; from then on a different recording
+    under the name retires it as usual."""
+    doc = load_exclusions(workspace_dir)
+    old = _find_entry(doc, filename)
+    if old and old.get("source_key") == key:
+        if not old.get("recording_digest"):
+            old["recording_digest"] = version["digest"]
+            save_exclusions(workspace_dir, doc)
+        return
+    digest = version["digest"]
+    if old and not old.get("source_key") and _manual(old):
+        old.update(source_key=key, recording_digest=digest, bound_on_upgrade=True)
+        save_exclusions(workspace_dir, doc)
+        return
+    entries = doc["entries"]
+    if old:
+        # Keep unbound legacy decisions for review without assigning them to new bytes.
+        entries.remove(old)
+        doc.setdefault("recording_history", []).append(old)
+    same = next((e for e in entries + doc.get("recording_history", [])
+                 if (e.get("recording_digest") == digest or e.get("source_key") == key)
+                 and (e.get("user_override") or e.get("source") == "user")), None)
+    if same:
+        entries.append(dict(same, filename=filename, source_key=key, recording_digest=digest))
+    if old or same:
+        save_exclusions(workspace_dir, doc)
+
+
+def is_excluded(filename: str, exclusions: dict, source_key: Optional[str] = None) -> bool:
     """
     Return True if this filename should be excluded from analysis.
     Respects user_override: an overridden entry returns False.
+
+    `source_key` is the log unit's key; every caller that has one passes it,
+    so one entry gets one verdict on every path (scan, pending work, upload,
+    CLI). An entry bound to a recording applies only to that recording. A
+    legacy entry (no key) on a rolling SkyView name settles nothing about
+    the recording now under that name, unless the user made it.
     """
     entry = _find_entry(exclusions, filename)
     if entry is None:
         return False
+    if source_key:
+        if entry.get("source_key"):
+            if source_key != entry["source_key"]:
+                return False
+        elif _rolling_name(filename) and not _manual(entry):
+            return False   # an auto decision on a rolling name: the recording is re-evaluated
     return not entry.get("user_override", False)
 
 
-def add_auto_exclusion(workspace_dir: Path, filename: str, category: str, reason: str) -> None:
+def decided_by_name(filename: str, exclusions: dict) -> bool:
+    """Whether is_excluded's verdict for this name doesn't depend on the
+    recording's key, so it can be given without reading the file: an entry
+    with no key, on a name that isn't rolling or that the user decided."""
+    entry = _find_entry(exclusions, filename)
+    return entry is not None and not entry.get("source_key") and (not _rolling_name(filename) or _manual(entry))
+
+
+def add_auto_exclusion(workspace_dir: Path, filename: str, category: str, reason: str, *,
+                       key: Optional[str] = None, recording: Optional[dict] = None) -> None:
     """
     Write an auto-exclusion entry if one doesn't already exist for this
     filename. Idempotent — re-running detection on the same file doesn't
@@ -102,6 +170,7 @@ def add_auto_exclusion(workspace_dir: Path, filename: str, category: str, reason
     exclusions.setdefault("entries", []).append({
         "filename": filename,
         "source": "auto",
+        **({"source_key": key, "recording_digest": recording["digest"]} if recording else {}),
         "reason": reason,
         "category": category,
         "excluded_at": _now_iso(),
@@ -121,6 +190,7 @@ def add_imported_entry(workspace_dir: Path, filename: str, entry: dict) -> bool:
     exclusions["entries"].append({
         "filename": filename,
         "source": entry.get("source", "auto"),
+        **{k: entry[k] for k in ("source_key", "recording_digest") if k in entry},
         "reason": entry.get("reason", ""),
         "category": entry.get("category", "user_defined"),
         "excluded_at": entry.get("excluded_at") or _now_iso(),
@@ -132,12 +202,18 @@ def add_imported_entry(workspace_dir: Path, filename: str, entry: dict) -> bool:
     return True
 
 
-def add_user_exclusion(workspace_dir: Path, filename: str, reason: str) -> None:
+def add_user_exclusion(workspace_dir: Path, filename: str, reason: str, *,
+                       key: Optional[str] = None, recording: Optional[dict] = None) -> None:
     """
     Add a user-defined exclusion entry. If an entry (auto or user) already
     exists for this filename, it's replaced with a fresh user_defined one
     — an explicit user exclusion always wins over a prior auto-exclusion
     for the same file.
+
+    A SkyView name is reused for different recordings, so the entry names
+    the recording it excludes: `key`/`recording` when the caller read the
+    log (the one under the name now), else the recording the replaced
+    entry was already bound to. G3X and AXIS entries stay keyless.
     """
     exclusions = load_exclusions(workspace_dir)
     entries = exclusions.setdefault("entries", [])
@@ -150,6 +226,10 @@ def add_user_exclusion(workspace_dir: Path, filename: str, reason: str) -> None:
         "excluded_at": _now_iso(),
         "user_override": False,
     }
+    if key:
+        new_entry.update(source_key=key, **({"recording_digest": recording["digest"]} if recording else {}))
+    elif existing is not None and existing.get("source_key"):
+        new_entry.update({k: existing[k] for k in ("source_key", "recording_digest") if existing.get(k)})
     if existing is not None:
         entries[entries.index(existing)] = new_entry
     else:

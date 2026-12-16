@@ -46,7 +46,8 @@ def fingerprints(ws_dir: Path) -> tuple[dict, dict]:
         analysed = ws.source_filename(ws_dir, fid)
         keys = [i.source_key for i in imports if i.filename == analysed] + [i.source_key for i in imports]
         fa = ws.load_flight_analysis(ws_dir, fid)
-        keys += list((fa.source_keys if fa else None) or [])
+        analysed_keys = list((fa.source_keys if fa else None) or [])
+        keys = analysed_keys + keys if src and src.selected_key else keys + analysed_keys
         keys = [k for k in dict.fromkeys(keys) if k]
         if keys:
             out[fid] = FP_PREFIX + keys[0]

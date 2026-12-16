@@ -188,6 +188,23 @@ def _fake_set(slices):
 CFG = load_engine_config("916iS")
 
 
+def test_cached_dynon_slices_do_not_keep_a_legacy_g3x_label():
+    from slingology_eis.research.slices import _slice_from_cache
+
+    entry = {"slice": "s", "flight": "f", "source_key": "k", "kind": "phase", "label": "Cruise",
+             "start_s": 10, "end_s": 60, "anchor_s": 10, "quality": {},
+             "context": {"source_format": "dynon", "source": "G3X"}}
+    assert _slice_from_cache(entry).context["source"] == "Dynon"
+
+
+def test_mixed_dynon_sources_are_named_without_assuming_axis():
+    slices = [_fake_slice(1, source="Dynon"), _fake_slice(2, source="G3X")]
+    slices[0]["quality"]["filled_share"] = 0.5
+    caveats = " ".join(Q._fixed_caveats("cycling", slices, [], {}))
+    assert "Dynon" in caveats and "G3X" in caveats and "AXIS" not in caveats
+    assert "50" in caveats
+
+
 def test_cycling_finding_carries_recurrence_and_source_split():
     slices = [_fake_slice(i) for i in range(20)] + [_fake_slice(20 + i, source="AXIS") for i in range(5)]
     slices += [_fake_slice(40, swing=70, prominent=False)]

@@ -55,7 +55,8 @@ vi.mock("../lib/engineClient", () => {
       return { ...empty, new_flight_ids: added.map((f) => f.flight_id), reanalyzed_flight_ids: redo, pending_new_logs: [], pending_reanalysis_flight_ids: [] };
     },
     importFiles: async (files: { filename: string }[]) => {
-      calls.importFiles(files.map((f) => f.filename));
+      const results = calls.importFiles(files.map((f) => f.filename));
+      if (results) return { results, flight_count: state.flights.length, fleet_key: "k" };
       state.flights.push(flightRow(`up_${files[0].filename}`, "2026-04-01"));
       return { results: [{ filename: files[0].filename, classification: "new" }], flight_count: state.flights.length, fleet_key: "k" };
     },
@@ -80,7 +81,7 @@ function logFile(name: string) {
 describe("Flights — adding logs and Sync consent", () => {
   beforeEach(() => {
     calls.scan.mockClear();
-    calls.importFiles.mockClear();
+    calls.importFiles.mockReset();
     state.folders = ["/logs"];
     state.flights = [flightRow("f1", "2026-02-01"), flightRow("f2", "2026-02-02")];
     state.newLogs = [];
@@ -92,6 +93,17 @@ describe("Flights — adding logs and Sync consent", () => {
     renderFlights();
     expect(await screen.findByTestId("onboarding-drop")).toBeTruthy();
     expect(screen.queryByText("Add logs…")).toBeNull();
+  });
+
+  it("shows Dynon and the distinct Garmin export paths", async () => {
+    const paths = ["g3x_direct", "garmin_pilot", "axis", "aircraft_log", "dynon", "unknown"] as const;
+    state.flights = paths.map((source_format, i) => ({
+      ...flightRow(`source_${i}`, "2026-02-01"), source_format,
+    }));
+    renderFlights();
+    for (const label of ["G3X", "Garmin Pilot", "AXIS card", "Aircraft log", "Dynon SkyView", "Unknown"]) {
+      expect(await screen.findByText(label)).toBeTruthy();
+    }
   });
 
   it("with a folder: no drop panel, Add logs… beside Sync", async () => {
@@ -166,6 +178,41 @@ describe("Flights — adding logs and Sync consent", () => {
     await waitFor(() => expect(screen.queryAllByTestId("pending-row")).toHaveLength(0));
   });
 
+  it.each([
+    [["updated"], ["1 flight updated from a longer recording"]],
+    [["ground_session", "new"], ["1 new flight analyzed", "1 session skipped"]],
+    [["new", "new", "duplicate"], ["2 new flights analyzed", "1 session skipped — already"]],
+    [[], ["Nothing new in those files."]],
+    [["unsupported"], ["Choose a USER_LOG_DATA CSV."]],
+  ])("reports all outcomes from one upload %j", async (classes, expected) => {
+    calls.importFiles.mockReturnValueOnce(classes.map((classification, i) => ({
+      filename: `dynon.csv#s0${i + 1}`, classification,
+      reason: classification === "unsupported" ? "Choose a USER_LOG_DATA CSV." : undefined,
+    })));
+    renderFlights();
+    const page = await screen.findByTestId("flights-page");
+    await act(async () => {
+      fireEvent.drop(page, { dataTransfer: { files: [logFile("dynon.csv")] } });
+    });
+    for (const message of expected) {
+      expect(screen.getByTestId("flights-banner").textContent).toContain(message);
+    }
+  });
+
+  it("counts skipped files and sessions separately in a mixed drop", async () => {
+    calls.importFiles.mockReturnValueOnce([{ classification: "duplicate", filename: "garmin.csv" }])
+      .mockReturnValueOnce([{ classification: "new", filename: "dynon.csv#s01" },
+                            { classification: "duplicate", filename: "dynon.csv#s02" }]);
+    renderFlights();
+    const page = await screen.findByTestId("flights-page");
+    await act(async () => {
+      fireEvent.drop(page, { dataTransfer: { files: [logFile("garmin.csv"), logFile("dynon.csv")] } });
+    });
+    const banner = screen.getByTestId("flights-banner").textContent;
+    expect(banner).toContain("1 file and 1 session skipped");
+    expect(banner).toContain("1 new flight analyzed");
+  });
+
   it(`a single dropped file analyses at once; ${DROP_PROMPT_THRESHOLD} or more ask first`, async () => {
     renderFlights();
     const page = await screen.findByTestId("flights-page");
@@ -173,6 +220,7 @@ describe("Flights — adding logs and Sync consent", () => {
       fireEvent.drop(page, { dataTransfer: { files: [logFile("log_20260401_120000_KAWO.csv")] } });
     });
     await waitFor(() => expect(calls.importFiles).toHaveBeenCalledWith(["log_20260401_120000_KAWO.csv"]));
+    expect(await screen.findByText("1 new flight analyzed")).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: "Analyze now?" })).toBeNull();
 
     const many = Array.from({ length: DROP_PROMPT_THRESHOLD }, (_, i) => logFile(`log_2026050${i + 1}_120000_KAWO.csv`));

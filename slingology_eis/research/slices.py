@@ -30,16 +30,12 @@ import numpy as np
 
 from .. import __version__
 from .. import workspace as ws
-from ..loader import AXIS_FORMATS, load_log_bytes
+from ..loader import load_log_bytes
+from ..source_formats import source_label
 from . import descriptors as D
 from .rules import RuleError, apply_rule, normalise_hand_slice, normalise_rule, rule_hash
 
 CONTEXT_CHANNELS = ("press_alt_ft", "da_ft", "oat_c", "tach_time_h")
-
-
-def source_label(source_format: Optional[str]) -> str:
-    """The §5.6 source facet: AXIS (SD card or aircraft log) or G3X."""
-    return "AXIS" if source_format in AXIS_FORMATS else "G3X"
 
 
 @dataclass
@@ -109,12 +105,7 @@ async def flight_log_bytes(ws_dir: Path, flight_id: str, sources) -> Optional[tu
     """The analysed log of a flight: the workspace's own copy when it kept
     one, else read through the flight's log folder (as the Flight view's
     timeline does)."""
-    d = ws_dir / "flights" / flight_id
-    analysed = ws.source_filename(ws_dir, flight_id)
-    if analysed and (d / analysed).is_file():
-        return (d / analysed).read_bytes(), analysed
-    src = ws.load_sources(ws_dir, flight_id)
-    return (await ws.read_source_bytes_async(ws_dir, src, sources)) if src else None
+    return await ws.flight_bytes_async(ws_dir, flight_id, sources)
 
 
 def _grid(df, channels: set) -> tuple[int, dict, np.ndarray, np.ndarray]:
@@ -243,9 +234,13 @@ class Cache:
 
 
 def _slice_from_cache(e: dict) -> Slice:
+    # Older caches labeled every non-AXIS format G3X. Reuse the measured
+    # descriptors but resolve the family from the original format on read.
+    context = dict(e["context"])
+    context["source"] = source_label(context.get("source_format"))
     s = Slice(slice_id=e["slice"], flight=e["flight"], source_key=e["source_key"], kind=e["kind"],
               rule_id=e.get("rule_id"), label=e["label"], start_s=e["start_s"], end_s=e["end_s"],
-              anchor_s=e["anchor_s"], offset_s=e.get("offset_s", 0), context=e["context"], quality=e["quality"])
+              anchor_s=e["anchor_s"], offset_s=e.get("offset_s", 0), context=context, quality=e["quality"])
     s._pass1 = dict(e.get("period") or {})
     return s
 

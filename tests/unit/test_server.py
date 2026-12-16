@@ -311,8 +311,9 @@ def test_get_channel_registry(server):
     assert result["max_chart_slots"] == 6
     assert result["slot_groups"] == [{"id": "egt_cyl", "label": "Cylinder EGTs (1–4)", "members": ["egt1_f", "egt2_f", "egt3_f", "egt4_f"]}]
     ids = {c["id"] for c in result["channels"]}
-    # 36 named channels + Spec 01 v0.23's raw general-purpose analogs 1–16.
-    assert len(ids) == 52 and {f"gp_analog_{n}" for n in range(1, 17)} <= ids
+    # 37 named channels (the 37th, indicated_alt_ft, Dynon's reconstructed
+    # indication) + Spec 01 v0.23's raw general-purpose analogs 1–16.
+    assert len(ids) == 53 and {f"gp_analog_{n}" for n in range(1, 17)} <= ids
     assert "rpm" in ids
     # Carried AXIS state is not chartable.
     assert not {"on_ground", "flight_time_h", "tach_time_h"} & ids

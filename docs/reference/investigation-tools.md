@@ -13,7 +13,7 @@ Every result is `{engine_version, workspace_id, result}`. Tools marked **writes*
 | [`guide`](#guide) |  | How to investigate with EIS, in one document: the method (one flight first, then across the flights; the mechanism as a hypothesis; alternatives ruled out; what it means and what to do; no verdict words without their reference), the tool map with every parameter form and an example, the notebook rules, this aircraft's record and the owner's notes, its documents, and the workspace in use (flights, date span, open inbox candidates) |
 | [`workspaces_list`](#workspaces_list) |  | The aircraft's workspaces (and any other aircraft's), with the one these tools use |
 | [`workspace_use`](#workspace_use) | writes | Use another of the aircraft's workspaces for the rest of this conversation (not the EIS pages) |
-| [`flights_list`](#flights_list) |  | The workspace's flights, oldest first: local date and start/end time with the zone, route (airports resolved from GPS), takeoffs and landings, the pilot's name, engine hours, source (G3X or AXIS), flight facts, minutes per phase and event count |
+| [`flights_list`](#flights_list) |  | The workspace's flights, oldest first: local date and start/end time with the zone, route (airports resolved from GPS), takeoffs and landings, the pilot's name, engine hours, source family (G3X, AXIS, Dynon or Unknown), flight facts, minutes per phase and event count |
 | [`flights_find`](#flights_find) |  | Flights for a description in words, best first (at most 10), each with what matched: dates ("Oct 24", "2026-10-24", "last Friday", a month or weekday), airports by code or name ("KBLI", "Bellingham"), counts ("three landings", "two stops", "touch and go"), words of the pilot's flight name |
 | [`flight_get`](#flight_get) |  | One flight: header, phases, flight facts, events (limit exceedances and CAS) and the topic findings the Flight view shows |
 | [`series_get`](#series_get) |  | Channels of one flight over a window (seconds from the log's start) |
@@ -71,13 +71,13 @@ Use another of the aircraft's workspaces for the rest of this conversation (not 
 
 ## `flights_list`
 
-The workspace's flights, oldest first: local date and start/end time with the zone, route (airports resolved from GPS), takeoffs and landings, the pilot's name, engine hours, source (G3X or AXIS), flight facts, minutes per phase and event count. Filters: date_from/date_to (local YYYY-MM-DD), source, airport (any airport on the route), name (words in the pilot's name or notes), hours_min/hours_max; 50 per page. Example: {"airport": "KBLI", "date_from": "2026-10-01"}.
+The workspace's flights, oldest first: local date and start/end time with the zone, route (airports resolved from GPS), takeoffs and landings, the pilot's name, engine hours, source family (G3X, AXIS, Dynon or Unknown), flight facts, minutes per phase and event count. Filters: date_from/date_to (local YYYY-MM-DD), source, airport (any airport on the route), name (words in the pilot's name or notes), hours_min/hours_max; 50 per page. Example: {"airport": "KBLI", "date_from": "2026-10-01"}.
 
 | Parameter | Type | |
 |---|---|---|
 | `date_from` | string | Local date YYYY-MM-DD |
 | `date_to` | string | Local date YYYY-MM-DD |
-| `source` | `G3X` \| `AXIS` |  |
+| `source` | `G3X` \| `AXIS` \| `Dynon` \| `Unknown` |  |
 | `airport` | string | An airport code on the route, e.g. KBLI |
 | `name` | string | Words in the flight's name or notes |
 | `hours_min` | number |  |

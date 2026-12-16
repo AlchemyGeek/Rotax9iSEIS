@@ -31,7 +31,7 @@ EIS measures **slices**, not whole flights. A slice is a stretch of one flight, 
 | Phase | Optionally, only within (or outside) phases EIS already identifies | — |
 | Pad | Optionally, seconds added before and after | 0 |
 
-**Context each slice carries:** log source (G3X or AXIS), the phases it spans, pressure and density altitude, outside air temperature, engine hours, its flight and local start time. Logs are once a second; AXIS logs are resampled to one second at import, with filled rows marked and left out of rate and period measurements. The G3X damps some channels: the same manifold-pressure oscillation leaves 2 inHg of ripple on a G3X log and 5–7 inHg on an AXIS log, so sources are never pooled on such a channel.
+**Context each slice carries:** log source (G3X, AXIS, Dynon or Unknown), the phases it spans, pressure and density altitude, outside air temperature, engine hours, its flight and local start time. Analysis uses a one-second grid. AXIS and Dynon imports mark filled rows so rate and period measurements can exclude them. Dynon keeps the first recorded sample in each occupied second. The G3X damps some channels: the same manifold-pressure oscillation leaves 2 inHg of ripple on a G3X log and 5–7 inHg on an AXIS log, so sources are never pooled on such a channel.
 
 ## Measurements on each slice
 

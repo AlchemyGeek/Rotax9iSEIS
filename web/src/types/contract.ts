@@ -1186,7 +1186,7 @@ export interface StorageUsage {
 
 // ── Log sources (Spec 01 v0.23 §6.5) ─────────────────────────────────────────
 
-export type LogSourceFormat = "g3x_direct" | "garmin_pilot" | "axis" | "aircraft_log" | "unknown";
+export type LogSourceFormat = "g3x_direct" | "garmin_pilot" | "axis" | "aircraft_log" | "dynon" | "unknown";
 
 // Spec 14 v0.14 §5.3 — a raw general-purpose channel seen in the workspace's
 // logs, and its assignment to a registry channel (none by default).

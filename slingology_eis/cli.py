@@ -26,7 +26,7 @@ from .contract import content_hash
 from .limits import _resolve_engine_name, limit_catalog, load_engine_config
 from .loader import deduplicate_flights, find_duplicate_flights, flight_fingerprint
 from .loader import flight_id as _compute_flight_id
-from .loader import load_directory, load_log
+from .loader import load_directory, load_log, load_log_bytes, log_units, split_session_name
 from .operations import (
     EcuAnalysis,
     FlightAnalysis,
@@ -130,6 +130,36 @@ def _resolve_log_path(log_arg: str, logs_dir: Path) -> Path:
     if p.is_absolute() or p.exists():
         return p
     return logs_dir / log_arg
+
+
+def _log_at(log_arg: str, logs_dir: Path) -> tuple[Path, str]:
+    """A log argument as (physical file, name to load it by). A Dynon
+    session is named `<file>#sNN`: the suffix selects a session inside the
+    file and is never part of the path (loader.split_session_name)."""
+    base, idx = split_session_name(Path(log_arg).name)
+    if idx is None:
+        path = _resolve_log_path(log_arg, logs_dir)
+        return path, path.name
+    return _resolve_log_path(str(Path(log_arg).with_name(base)), logs_dir), Path(log_arg).name
+
+
+def _log_units_of(logs: list[tuple[Path, str]]):
+    """(physical file, bytes, unit name) for each (file, name) asked for:
+    a name with a session selector is that session; a plain name is every
+    log unit of the file — one, or one per session of a multi-session
+    Dynon file. A file that can't be read yields no bytes, so its error is
+    reported where it is analysed."""
+    for p, name in logs:
+        try:
+            data = p.read_bytes()
+        except OSError:
+            yield p, None, name
+            continue
+        if split_session_name(name)[1] is not None:
+            yield p, data, name
+            continue
+        for unit, _key in log_units(data, p.name):
+            yield p, data, unit
 
 
 # ── anonymize (Spec 01 §10) ──────────────────────────────────────────────────
@@ -288,12 +318,12 @@ def _load_flight_analyses(
     fas = []
     source_paths: dict[str, Path] = {}
     for df, info in flights:
-        fname = df["_source_file"].iloc[0]
-        path = logs_dir / fname
+        fname = df["_source_file"].iloc[0]        # a unit name: `<file>#sNN` for a Dynon session
+        path = logs_dir / split_session_name(fname)[0]
         try:
             fa = analyze_flight(path.read_bytes(), fname, engine_cfg, engine_name)
             fas.append(fa)
-            source_paths[fa.flight_id] = path
+            source_paths[fa.flight_id] = (path, fname)
             _log(f"  ✓ {fname}", quiet)
         except Exception as e:
             _log(f"  ✗ {fname}: {e}", quiet)
@@ -307,6 +337,36 @@ def _fleet_analysis_from_dict(d: dict) -> FleetAnalysis:
         quality=d.get("quality", []), provenance=d.get("provenance", {}),
         cylinder_balance=d.get("cylinder_balance"),
     )
+
+
+def _is_dynon(data: bytes) -> bool:
+    from .loader import is_dynon_header
+    return is_dynon_header(data[:4096].decode("utf-8-sig", errors="replace").split("\n", 1)[0])
+
+
+def _session_import(data: bytes, physical: str, unit_name: str) -> "_workspace.ImportRecord":
+    """The workspace's own copy of a SkyView file, as the import of one
+    session (as host.import_files records an upload): the file's key only
+    when the unit is a session of a multi-session file."""
+    from .loader import dynon_version, source_key, unit_source_key
+    from datetime import datetime, timezone
+    session = split_session_name(unit_name)[1] is not None
+    return _workspace.ImportRecord(
+        source_key=unit_source_key(data, unit_name), log_folder_path=_workspace.UPLOADED_SOURCE,
+        relative_path=physical, filename=unit_name,
+        imported_at=datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        via="dynon", file_key=source_key(data) if session else None, recording=dynon_version(data, unit_name))
+
+
+def _save_import(workspace_dir: Path, flight_id: str, imp: "_workspace.ImportRecord") -> None:
+    """Add the import to the flight's sources.json, keeping any the app
+    recorded; the same recording isn't added twice."""
+    src = _workspace.load_sources(workspace_dir, flight_id)
+    if src is None:
+        src = _workspace.FlightSources(flight_id=flight_id, imports=[])
+    if not any(i.source_key == imp.source_key for i in src.imports):
+        src.imports.append(imp)
+        _workspace.save_sources(workspace_dir, src)
 
 
 def _write_workspace(
@@ -335,9 +395,18 @@ def _write_workspace(
             _fi.save(workspace_dir, fa, fa.ident)
         src = (source_paths or {}).get(fa.flight_id)
         if src is not None:
+            src, unit_name = src if isinstance(src, tuple) else (src, src.name)
             dest = d / src.name
+            data = src.read_bytes()
             if not dest.exists():
-                dest.write_bytes(src.read_bytes())
+                dest.write_bytes(data)
+            if unit_name != src.name or _is_dynon(data):
+                # A SkyView recording: the flight records which session of
+                # the kept file is its own (a multi-session file holds them
+                # all) and its recording version, so the app's matching,
+                # charts and Drive sync know it (Stage B). G3X and AXIS CLI
+                # workspaces stay as they were.
+                _save_import(workspace_dir, fa.flight_id, _session_import(data, src.name, unit_name))
     fleet_dir = workspace_dir / "fleet"
     fleet_dir.mkdir(parents=True, exist_ok=True)
     (fleet_dir / "analysis.json").write_text(_json_serialize.dumps(fleet.to_dict(), indent=2))
@@ -405,10 +474,10 @@ def cmd_flight(args) -> int:
     logs_dir = resolve_logs_dir(args.logs)
     engine_name = _resolve_engine_name(args.engine)
     engine_cfg = load_engine_config(engine_name)
-    log_path = _resolve_log_path(args.log, logs_dir)
+    log_path, unit_name = _log_at(args.log, logs_dir)
     if not log_path.exists():
         raise CliOperationError(f"Log not found: {log_path}")
-    fa = analyze_flight(log_path.read_bytes(), log_path.name, engine_cfg, engine_name)
+    fa = analyze_flight(log_path.read_bytes(), unit_name, engine_cfg, engine_name)
     d = fa.to_dict()
     if args.anonymize:
         d = anonymize(d)
@@ -427,18 +496,20 @@ def cmd_ecu(args) -> int:
     engine_name = _resolve_engine_name(args.engine)
     engine_cfg = load_engine_config(engine_name)
     if args.paths:
-        log_paths = [_resolve_log_path(p, logs_dir) for p in args.paths]
+        logs = [_log_at(p, logs_dir) for p in args.paths]
     else:
-        log_paths = sorted(logs_dir.glob("*.csv"))
+        logs = [(p, p.name) for p in sorted(logs_dir.glob("*.csv"))]
     fas = []
-    for p in log_paths:
+    for p, data, name in _log_units_of(logs):
         try:
-            fas.append(analyze_flight(p.read_bytes(), p.name, engine_cfg, engine_name))
+            if data is None:
+                data = p.read_bytes()   # raises the read error, reported below
+            fas.append(analyze_flight(data, name, engine_cfg, engine_name))
         except Exception as e:
             # One log this app can't read must not stop the rest (Spec 03 §5.1
             # "Unreadable"); say which, and why.
             reason = _workspace.unreadable_reason(e, "read" if isinstance(e, ValueError) else "analyse")
-            _log(f"skipped {p.name}: {reason}", args.quiet)
+            _log(f"skipped {name}: {reason}", args.quiet)
     ea = analyze_ecu(fas)
     d = ea.to_dict()
     if args.json:
@@ -474,10 +545,10 @@ def cmd_report(args) -> int:
     workspace_dir = resolve_workspace_dir(args.workspace)
     engine_name = _resolve_engine_name(args.engine)
     engine_cfg = load_engine_config(engine_name)
-    log_path = _resolve_log_path(args.log, logs_dir)
+    log_path, unit_name = _log_at(args.log, logs_dir)
     if not log_path.exists():
         raise CliOperationError(f"Log not found: {log_path}")
-    fa = analyze_flight(log_path.read_bytes(), log_path.name, engine_cfg, engine_name)
+    fa = analyze_flight(log_path.read_bytes(), unit_name, engine_cfg, engine_name)
     fleet = _load_or_build_fleet(logs_dir, workspace_dir, engine_cfg, engine_name, args.quiet)
     rules = json.loads(resource("insight_rules.json").read_text())
     # Spec 09: the same limit filters the web UI saved for this workspace.
@@ -501,25 +572,27 @@ def cmd_import(args) -> int:
     if args.paths:
         # Explicit files/folders named on the command line: analyze exactly
         # what was asked for, no ground-session filtering or dedup magic.
-        log_paths: list[Path] = []
+        logs: list[tuple[Path, str]] = []
         for p in args.paths:
             pp = Path(p)
             if pp.is_dir():
-                log_paths.extend(sorted(pp.glob("*.csv")))
+                logs.extend((f, f.name) for f in sorted(pp.glob("*.csv")))
             else:
-                log_paths.append(_resolve_log_path(p, logs_dir))
-        if not log_paths:
+                logs.append(_log_at(p, logs_dir))
+        if not logs:
             raise CliOperationError("No logs to import.")
         fas = []
-        source_paths: dict[str, Path] = {}
-        for p in log_paths:
+        source_paths: dict[str, tuple[Path, str]] = {}
+        for p, data, name in _log_units_of(logs):
             try:
-                fa = analyze_flight(p.read_bytes(), p.name, engine_cfg, engine_name)
+                if data is None:
+                    data = p.read_bytes()   # raises the read error, reported below
+                fa = analyze_flight(data, name, engine_cfg, engine_name)
                 fas.append(fa)
-                source_paths[fa.flight_id] = p
-                _log(f"  ✓ {p.name}", args.quiet)
+                source_paths[fa.flight_id] = (p, name)
+                _log(f"  ✓ {name}", args.quiet)
             except Exception as e:
-                _log(f"  ✗ {p.name}: {e}", args.quiet)
+                _log(f"  ✗ {name}: {e}", args.quiet)
         excluded = []
     else:
         # No paths given: import everything in --logs, with the same
@@ -582,10 +655,10 @@ def cmd_flights(args) -> int:
             # best-effort, since it's opt-in and only runs for excluded
             # files, not the whole fleet.
             date = None
-            log_path = logs_dir / entry["filename"]
+            log_path = logs_dir / split_session_name(entry["filename"])[0]
             if log_path.exists():
                 try:
-                    edf, _einfo = load_log(log_path)
+                    edf, _einfo = load_log_bytes(log_path.read_bytes(), entry["filename"])
                     date = edf["datetime"].iloc[0].strftime("%Y-%m-%d")
                 except Exception:
                     pass
@@ -627,12 +700,29 @@ def cmd_flights(args) -> int:
 
 def cmd_exclude(args) -> int:
     workspace_dir = resolve_workspace_dir(args.workspace)
-    _exclusions.add_user_exclusion(workspace_dir, args.filename, args.reason)
+    key, recording = _recording_of(args)
+    _exclusions.add_user_exclusion(workspace_dir, args.filename, args.reason, key=key, recording=recording)
     if args.json:
         _print_json({"filename": args.filename, "excluded": True})
     else:
         print(f"Excluded {args.filename}: {args.reason}")
     return 0
+
+
+def _recording_of(args) -> tuple[Optional[str], Optional[dict]]:
+    """(unit key, recording version) of the SkyView log `exclude` names, if
+    it can be read now: an exclusion of a SkyView name binds to the
+    recording under it. (None, None) for a G3X/AXIS log, or a log that
+    can't be found — the entry then keeps a prior binding, if any."""
+    from .loader import dynon_version, unit_source_key
+    try:
+        path, name = _log_at(args.filename, resolve_logs_dir(args.logs))
+        data = path.read_bytes()
+        if not _is_dynon(data):
+            return None, None
+        return unit_source_key(data, name), dynon_version(data, name)
+    except Exception:  # noqa: BLE001 — no logs folder, no such log, or not one session: keep what's recorded
+        return None, None
 
 
 def cmd_include(args) -> int:
@@ -675,14 +765,15 @@ def cmd_rules_try(args) -> int:
     engine_cfg = load_engine_config(engine_name)
 
     if args.flight:
-        log_path = _resolve_log_path(args.flight, logs_dir)
+        log_path, unit_name = _log_at(args.flight, logs_dir)
     else:
         candidates = sorted(logs_dir.glob("*.csv"))
         if not candidates:
             raise CliOperationError(f"No .csv logs found in {logs_dir} to try rules against.")
         log_path = candidates[0]
+        unit_name = log_path.name
         _log(f"No --flight given, using {log_path.name}", args.quiet)
-    fa = analyze_flight(log_path.read_bytes(), log_path.name, engine_cfg, engine_name)
+    fa = analyze_flight(log_path.read_bytes(), unit_name, engine_cfg, engine_name)
     fleet = _load_or_build_fleet(logs_dir, workspace_dir, engine_cfg, engine_name, args.quiet)
 
     old_rules = json.loads(resource("insight_rules.json").read_text())
