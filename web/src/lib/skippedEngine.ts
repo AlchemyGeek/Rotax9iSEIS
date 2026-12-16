@@ -16,3 +16,9 @@ export function engineLine(e: ExclusionEntry): string | null {
   }
   return e.engine_data ? "Engine not running" : "No engine data — avionics on, engine off";
 }
+
+/** A Ground session row: "engine ran 8 min" / "engine ran < 1 min" / "engine off". */
+export function engineRunLabel(min: number): string {
+  if (min <= 0) return "engine off";
+  return min < 1 ? "engine ran < 1 min" : `engine ran ${Math.round(min)} min`;
+}

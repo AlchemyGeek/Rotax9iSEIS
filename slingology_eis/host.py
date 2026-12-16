@@ -1322,6 +1322,9 @@ async def op_list_flights_with_status(params: dict, ctx: dict) -> Any:
             "takeoffs": ident.get("takeoffs"),
             "landings": ident.get("landings"),
             "name": (names.get(fid) or {}).get("name") or None,
+            # #8: a ground session's engine running time (0: engine off),
+            # from its phases; None for any other row.
+            "engine_run_min": round(_exclusions.engine_run_min(fa), 1) if status == "ground_session" else None,
         })
     # Spec 03 §5.1 "Unreadable": logs the scan couldn't read or analyse,
     # with the reason — not "Needs analysis", which they'd never leave.

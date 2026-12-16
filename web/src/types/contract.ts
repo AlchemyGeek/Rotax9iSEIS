@@ -947,6 +947,8 @@ export interface HourMeter {
 }
 
 export interface FlightTableRow {
+  /** #8: a Ground session row's engine running time in minutes; 0 = engine off. */
+  engine_run_min?: number | null;
   flight_id: string | null;
   source_key?: string;
   upload_key?: string;

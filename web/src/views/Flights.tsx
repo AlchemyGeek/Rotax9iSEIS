@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { engineLine } from "../lib/skippedEngine";
+import { engineLine, engineRunLabel } from "../lib/skippedEngine";
 import { NewWorkspaceChoices } from "../components/NewWorkspace";
 import { ImportWorkspaceDialog } from "../components/ImportWorkspaceDialog";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -1495,6 +1495,12 @@ export function Flights() {
                           {row.status === "missing" || row.status === "folder_unreachable" ? "⚠ " : ""}
                           {STATUS_LABEL[row.status]}
                         </span>
+                        {row.status === "ground_session" && row.engine_run_min != null && (
+                          // #8: whether the engine ran — a ground run, or avionics only.
+                          <div data-testid="ground-engine" style={{ fontSize: 11, color: "var(--text-secondary)", marginTop: 2 }}>
+                            {engineRunLabel(row.engine_run_min)}
+                          </div>
+                        )}
                       </td>
                       <td className="mono" onClick={() => navigate(`/flights/${fid}`)} style={{ ...SOURCE_CELL, fontSize: 10, color: "var(--text-tertiary)", cursor: "pointer" }} title={`${row.filename} — ${row.log_folder}`}>
                         {row.source_format && SOURCE_FORMAT_LABEL[row.source_format] && (

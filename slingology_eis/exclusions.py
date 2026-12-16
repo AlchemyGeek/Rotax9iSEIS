@@ -323,6 +323,19 @@ def airborne_min(fa) -> float:
                if p.get("phase") in AIRBORNE_PHASES) / 60.0
 
 
+# Phases in which the engine isn't running (phases.py's own names).
+_ENGINE_OFF_PHASES = ("PRE_START", "SHUTDOWN")
+
+
+def engine_run_min(fa) -> float:
+    """Minutes a stored flight's engine ran: the length of its phases other
+    than pre-start and shutdown (engine start, warm-up, taxi, ...). 0 for an
+    avionics-only session. For the Flights row of a ground session (#8)."""
+    phases = fa.get("phases") if isinstance(fa, dict) else getattr(fa, "phases", None)
+    return sum(float(p["end_s"]) - float(p["start_s"]) for p in (phases or [])
+               if p.get("phase") not in _ENGINE_OFF_PHASES) / 60.0
+
+
 def is_short_flight(fa, min_flight_duration_min: int) -> bool:
     """A flight airborne for less than min_flight_duration_min (but airborne):
     an ordinary flight, in the reference set, labelled *Short flight*

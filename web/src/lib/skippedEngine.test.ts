@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { engineLine } from "./skippedEngine";
+import { engineLine, engineRunLabel } from "./skippedEngine";
 import type { ExclusionEntry } from "../types/contract";
 
 const e = (x: Partial<ExclusionEntry>) =>
@@ -19,5 +19,13 @@ describe("a skipped ground session says why (#8)", () => {
 
   it("says nothing when the server couldn't open the log", () => {
     expect(engineLine(e({}))).toBeNull();
+  });
+});
+
+describe("a Ground session row says whether the engine ran (#8)", () => {
+  it("gives minutes, under a minute, or engine off", () => {
+    expect(engineRunLabel(8.2)).toBe("engine ran 8 min");
+    expect(engineRunLabel(0.4)).toBe("engine ran < 1 min");
+    expect(engineRunLabel(0)).toBe("engine off");
   });
 });

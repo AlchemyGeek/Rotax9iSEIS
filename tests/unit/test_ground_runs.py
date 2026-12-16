@@ -162,3 +162,17 @@ def test_a_skipped_short_flight_is_reopened(isolated_packaged_home):  # noqa: F8
     statuses = sorted(r["status"] for r in _rows(ctx))
     assert statuses == ["analyzed", "short_flight"]
     assert X.load_exclusions(d)["entries"] == []
+
+
+def test_a_ground_session_row_says_how_long_the_engine_ran(isolated_packaged_home):  # noqa: F811
+    """An engine run, and an engine-off session the pilot included: both
+    Ground session rows; the row says which (#8)."""
+    ctx = _ctx()
+    host.dispatch("create_workspace", {"name": "gr", "engine_model": "912iS"}, ctx)
+    host.dispatch("import_files", {"files": [{"content": _one_file(_skyview(), _run(), _off()), "filename": NAME}]}, ctx)
+    off, = host.dispatch("list_exclusions", {}, ctx)["entries"]
+    host.dispatch("include_excluded_log", {"filename": off["filename"]}, ctx)
+    rows = {r["filename"]: r for r in _rows(ctx)}
+    runs = sorted(r["engine_run_min"] for r in rows.values() if r["status"] == "ground_session")
+    assert runs[0] == 0 and runs[1] > 5
+    assert all(r["engine_run_min"] is None for r in rows.values() if r["status"] != "ground_session")
