@@ -238,6 +238,9 @@ class AirframeInfo:
     # Empty where only engine_hours/airframe_hours are known (G3X:
     # operations fills in).
     meters: list = field(default_factory=list)
+    # The primary meter's end reading was present but rejected (reset,
+    # fault): engine_hours_end is then unknown, not estimated (#8 R07).
+    engine_hours_end_rejected: bool = False
 
     @classmethod
     def from_row(cls, row_text: str) -> "AirframeInfo":
@@ -246,11 +249,11 @@ class AirframeInfo:
         pairs = re.findall(r'(\w+)="([^"]*)"', row_text)
         d = {k: v for k, v in pairs}
         try:
-            af_h = float(d.get("airframe_hours", "").replace(",", "."))
+            af_h = _hours_value(d.get("airframe_hours", "").replace(",", "."))   # #8 R08
         except ValueError:
             af_h = None
         try:
-            eng_h = float(d.get("engine_hours", "").replace(",", "."))
+            eng_h = _hours_value(d.get("engine_hours", "").replace(",", "."))   # #8 R08
         except ValueError:
             eng_h = None
         return cls(
@@ -1061,8 +1064,7 @@ def _load_dynon(data: bytes, filename: str, max_fill_gap_s: float,
     def _hours(col, last=False):
         if col not in sess.columns:
             return None
-        v = pd.to_numeric(sess[col], errors="coerce").dropna()
-        v = v[v > 0]
+        v = pd.to_numeric(sess[col], errors="coerce").map(_hours_value).dropna()   # #8 R08
         return float(v.iloc[-1] if last else v.iloc[0]) if len(v) else None
 
     # Primary meter (#8 R02): Tach, else Hobbs, as engine_hours always was;
@@ -1336,8 +1338,12 @@ def _load_axis(text: str, filename: str, info: AirframeInfo, max_fill_gap_s: flo
     if tach is None:
         tach = chan
     elif chan is not None:
+        # A header reading wins; a missing one comes from the channel. A
+        # rejected header end stays rejected rather than being replaced.
+        use_chan_end = tach["end"] is None and not tach["end_rejected"]
         tach = _meter("tach", "Tach", tach["start"] if tach["start"] is not None else chan["start"],
-                      tach["end"] if tach["end"] is not None else chan["end"])
+                      chan["end"] if use_chan_end else tach["end"],
+                      end_rejected=chan["end_rejected"] if use_chan_end else tach["end_rejected"])
     _set_meters(info, [tach, head.get("hobbs")], "tach")
     info.airframe_hours = None
 
@@ -1355,7 +1361,8 @@ METER_EDGE_S = 180.0
 
 
 def _hours_value(x) -> Optional[float]:
-    """A usable hour-meter reading: finite and above zero (0 is an unset meter)."""
+    """A usable hour-meter reading: finite and above zero (0 is an unset
+    meter). One rule for every format (#8 R08)."""
     try:
         v = float(x)
     except (TypeError, ValueError):
@@ -1363,29 +1370,49 @@ def _hours_value(x) -> Optional[float]:
     return v if v == v and v not in (float("inf"), float("-inf")) and v > 0 else None
 
 
-def _meter(meter: str, label: str, start, end) -> Optional[dict]:
-    """One meter entry; None with neither end. An end below the start is a
-    reset or a bad reading, so it is dropped rather than shown."""
-    start, end = _hours_value(start), _hours_value(end)
-    if start is None and end is None:
+def _present(x) -> bool:
+    """Whether the log has a reading at all (an unusable one included)."""
+    return x is not None and str(x).strip() != "" and not (isinstance(x, float) and x != x)
+
+
+def _meter(meter: str, label: str, start, end, end_rejected: bool = False) -> Optional[dict]:
+    """One meter entry; None with neither end. A reading that is present but
+    unusable, or an end below the start (a reset), is *rejected*, which is
+    not the same as *missing*: a missing primary end is estimated, a
+    rejected one never is (#8 R07). A rejected start leaves no start."""
+    s_v, e_v = _hours_value(start), _hours_value(end)
+    end_rejected = end_rejected or (_present(end) and e_v is None)
+    if s_v is not None and e_v is not None and e_v < s_v:
+        e_v, end_rejected = None, True
+    if s_v is None and e_v is None:
         return None
-    if start is not None and end is not None and end < start:
-        end = None
-    return {"meter": meter, "label": label, "start": start, "end": end, "primary": False}
+    return {"meter": meter, "label": label, "start": s_v, "end": e_v, "primary": False, "end_rejected": end_rejected}
 
 
 def _channel_meter(meter: str, label: str, t, values) -> Optional[dict]:
     """A meter from a channel: its first and last usable readings, each kept
-    only if seen within METER_EDGE_S of the recording's start or end."""
-    v = pd.to_numeric(pd.Series(list(values)), errors="coerce").map(_hours_value)
+    only if seen within METER_EDGE_S of the recording's start or end.
+    A meter never runs backwards, so any drop between usable readings is a
+    reset or a fault and the end is rejected (R07). One observation is one
+    reading: it is the start (or, failing that, the end), never both (R09)."""
+    raw = pd.to_numeric(pd.Series(list(values)), errors="coerce")
+    v = raw.map(_hours_value)
     t = pd.to_numeric(pd.Series(list(t)), errors="coerce")
     ok = v.notna() & t.notna()
     if not ok.any():
         return None
     first, last = ok.idxmax(), ok[::-1].idxmax()
-    start = v[first] if t[first] - t.dropna().iloc[0] <= METER_EDGE_S else None
-    end = v[last] if t.dropna().iloc[-1] - t[last] <= METER_EDGE_S else None
-    return _meter(meter, label, start, end)
+    t0, t1 = t.dropna().iloc[0], t.dropna().iloc[-1]
+    start = v[first] if t[first] - t0 <= METER_EDGE_S else None
+    end = v[last] if t1 - t[last] <= METER_EDGE_S else None
+    if first == last and start is not None:
+        end = None
+    reset = bool((v[ok].diff() < 0).any())
+    # A non-zero, unusable reading after the last usable one (inf, a
+    # negative) is a fault at the end too; trailing zeros are an unset meter.
+    tail = raw[last + 1:]
+    faulty_tail = bool((tail.notna() & (tail != 0) & tail.map(_hours_value).isna()).any())
+    return _meter(meter, label, start, None if reset or faulty_tail else end, end_rejected=reset or faulty_tail)
 
 
 def _set_meters(info: "AirframeInfo", meters: list, primary: Optional[str]) -> None:
@@ -1400,6 +1427,8 @@ def _set_meters(info: "AirframeInfo", meters: list, primary: Optional[str]) -> N
     info.meters = meters
     info.engine_hours = prim["start"] if prim else None
     info.engine_hours_end = prim["end"] if prim else None
+    # A rejected primary end is not estimated (R07): operations reads this.
+    info.engine_hours_end_rejected = bool(prim and prim.get("end_rejected"))
 
 
 def _aircraft_log_info(meta_row: str, filename: str) -> AirframeInfo:

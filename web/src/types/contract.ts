@@ -940,6 +940,9 @@ export interface HourMeter {
   primary: boolean;
   /** Only the primary meter's end is ever estimated (start + duration). */
   end_estimated: boolean;
+  /** The log has an end reading but it was rejected (a reset, a fault):
+   *  end is null and is never estimated (#8 R07). */
+  end_rejected: boolean;
 }
 
 export interface FlightTableRow {

@@ -432,7 +432,10 @@ def analyze_flight(
         # The meter's own end reading when the log has one (aircraft log
         # tach1In, Spec 01 v0.26); otherwise start + duration.
         "engine_hours_end": (
-            info.engine_hours_end if info.engine_hours_end is not None
+            # A rejected end reading (reset, fault) is unknown, not
+            # estimated (#8 R07, Spec 01 §8.3.1).
+            None if getattr(info, "engine_hours_end_rejected", False)
+            else info.engine_hours_end if info.engine_hours_end is not None
             else round(info.engine_hours + fm.duration_min / 60, 2) if info.engine_hours is not None
             else None
         ),
@@ -495,10 +498,12 @@ def analyze_flight(
 
 def _meters(info, engine_hours_end) -> list[dict]:
     """The header's meters (#8, Spec 01 v0.34 §8.3.1). A G3X records only
-    engine_hours (its Engine meter, primary) and airframe_hours, so those
-    become the meters. Only the primary meter's missing end is estimated,
+    engine_hours (its Engine meter, primary) and airframe_hours, already
+    validated by the loader like every format's readings (R08), so those
+    become the meters. Only the primary meter's *missing* end is estimated,
     and it is engine_hours_end itself (start + duration), so the meter and
-    the analytics never disagree; no other meter is ever estimated."""
+    the analytics never disagree; a *rejected* end is never estimated (R07),
+    and no other meter is ever estimated (R05)."""
     meters = [dict(m) for m in (info.meters or [])]
     if not meters:
         if info.engine_hours is not None:
@@ -509,8 +514,9 @@ def _meters(info, engine_hours_end) -> list[dict]:
                            "end": None, "primary": False})
     for m in meters:
         m["primary"] = bool(m.get("primary"))
+        m["end_rejected"] = bool(m.get("end_rejected"))
         m["end_estimated"] = False
-        if m["primary"] and m["end"] is None and engine_hours_end is not None:
+        if m["primary"] and m["end"] is None and not m["end_rejected"] and engine_hours_end is not None:
             m["end"], m["end_estimated"] = engine_hours_end, True
     return meters
 

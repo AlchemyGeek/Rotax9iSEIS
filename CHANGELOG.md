@@ -30,9 +30,10 @@ to re-analyse every stored flight. Until a flight is re-analysed it shows its en
 - **AXIS engine hours at the end of a flight** are the last tach reading in the log, no longer the
   start plus the flight's duration. Trends and the Events tach axis use the same figure. An aircraft
   log whose header lacks its tach reading takes it from the tach channel.
-- **Readings that can't be trusted are left out:** zero, reset or invalid readings, and a reading
-  first or last seen more than three minutes from the recording's edge (a SkyView's CAN engine time
-  that stopped mid-flight, say). Nothing is filled in from the other end.
+- **Readings that can't be trusted are left out:** zero, reset or invalid readings, from every log
+  format, and a reading first or last seen more than three minutes from the recording's edge (a
+  SkyView's CAN engine time that stopped mid-flight, say). Nothing is filled in from the other end,
+  and a meter that ran backwards gets no estimated end: its end engine hours are left unknown.
 - **Insights column:** *info* for a flight with only informational insights, *none* for no findings,
   and *—* only when the flight hasn't been assessed.
 - **Add recording name** replaces *+ name*.

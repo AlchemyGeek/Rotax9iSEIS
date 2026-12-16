@@ -24,6 +24,8 @@ export function meterSpan(m: HourMeter): string {
 
 export function meterTitle(m: HourMeter, at: "end" | "span"): string {
   const est = m.end_estimated ? " The end is estimated from the flight's duration: the log doesn't record it." : "";
-  const gap = m.start == null ? " The log has no reading at the start." : m.end == null ? " The log has no reading at the end." : "";
+  const gap = m.end_rejected
+    ? " The end reading was rejected: the meter went backwards or read invalid, so it isn't shown or estimated."
+    : m.start == null ? " The log has no reading at the start." : m.end == null ? " The log has no reading at the end." : "";
   return (at === "end" ? `${m.label} hours at the end of the flight.` : `${m.label} hours, start → end.`) + est + gap;
 }
