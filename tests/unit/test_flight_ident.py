@@ -60,11 +60,13 @@ def test_route_counts_and_the_logs_zone():
     assert f["max_altitude_ft"] == 1500
 
 
-def test_no_zone_uses_the_longitude_and_daylight_saving():
-    # A clock without a zone (the AXIS's +00:00): times are UTC; local from the longitude, DST by region.
+def test_no_zone_uses_the_airports_zone_and_daylight_saving():
+    # A clock without a zone (the AXIS's +00:00): times are UTC; local from the
+    # departure airport's zone (D25), DST by region.
     summer, phases = _flight(offset="+00:00", day="2026-07-04", start="22:00:00")
     f = FI.compute(summer, phases)
-    assert f["tz_source"] == "longitude" and f["utc_offset"] == "-07:00" and f["tz_abbrev"] == "PDT"
+    assert f["tz_source"] == "airport" and f["utc_offset"] == "-07:00" and f["tz_abbrev"] == "PDT"
+    assert f["tz_zone"] == "America/Los_Angeles"
     assert f["start_local"] == "2026-07-04T15:00:00-07:00" and f["utc_start"] == "2026-07-04T22:00:00Z"
     winter, phases = _flight(day="2026-12-04", start="22:00:00")
     w = FI.compute(winter, phases)
