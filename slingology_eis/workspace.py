@@ -847,8 +847,6 @@ def file_uploaded(ws_dir: Path, content: bytes, imp: "ImportRecord", fa) -> None
             save_sources(ws_dir, FlightSources(flight_id=fa.flight_id, imports=[imp]))
         if imp.recording and not existing:
             save_flight_analysis(ws_dir, fa)
-        if not existing:
-            hold_out_short_flights(ws_dir, [fa])   # Spec 02 v0.30
     except Exception:
         if created_file:
             kept.unlink(missing_ok=True)
@@ -2735,11 +2733,6 @@ async def scan_workspace_async(
         migrate_limit_annotations(ws_dir, fa, fresh)
         result.reanalyzed_flight_ids.append(fid)
 
-    # Spec 02 v0.30: a new short flight starts out of the reference set.
-    if result.new_flight_ids:
-        hold_out_short_flights(ws_dir, [fa for fid in result.new_flight_ids
-                                        if (fa := load_flight_analysis(ws_dir, fid)) is not None])
-
     # Spec 16 §4.4: flight identification facts (route, local times,
     # takeoffs and landings) for every flight lacking them — new,
     # re-analysed, or stored before they existed. Facts, not analysis.
@@ -2773,21 +2766,6 @@ def scan_workspace(*args, **kwargs):
 
 
 GROUND_RUNS_REVIEWED = "admission_reviewed"
-
-
-def hold_out_short_flights(ws_dir: Path, fas) -> list[str]:
-    """Newly filed flights airborne for less than min_flight_duration_min
-    are held out of the reference set (a FleetSelection exclusion with a
-    reason), once, when filed: the pilot's *In reference* toggle includes
-    one, and it stays included. Spec 02 v0.30 §5.11.2."""
-    from .limits import resolve_min_flight_duration_min as _min
-    n = _min()
-    out = []
-    for fa in fas:
-        if _exclusions.is_short_flight(fa, n):
-            exclude_flight(ws_dir, fa.flight_id, _exclusions.SHORT_FLIGHT_REASON.format(n=n))
-            out.append(fa.flight_id)
-    return out
 
 
 async def reopen_ground_runs_async(ws_dir: Path, sources: Callable = DISK,

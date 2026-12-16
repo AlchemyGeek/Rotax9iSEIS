@@ -332,18 +332,6 @@ def _load_flight_analyses(
         except Exception as e:
             _log(f"  ✗ {fname}: {e}", quiet)
     _distinct_recording_ids(fas, sources)
-    # Spec 02 v0.30: a short flight starts out of the reference set; a
-    # workspace that has filed it decides (the pilot may have included it).
-    from .limits import resolve_min_flight_duration_min as _min
-    n = _min()
-    filed = set(_workspace.list_flight_ids(workspace_dir)) if workspace_dir else set()
-    held = {e["flight_id"] for e in _workspace.load_selection(workspace_dir).excluded} if workspace_dir else set()
-    have = {e["flight_id"] for e in excluded}
-    for fa in fas:
-        if fa.flight_id in have or not _exclusions.is_short_flight(fa, n):
-            continue
-        if fa.flight_id not in filed or fa.flight_id in held:
-            excluded.append({"flight_id": fa.flight_id, "reason": _exclusions.SHORT_FLIGHT_REASON.format(n=n)})
     return fas, excluded, sources
 
 
@@ -822,7 +810,7 @@ def cmd_flights(args) -> int:
     print("─" * 70)
     for r in included_rows:
         where = ("ground run — not in baselines" if r["ground_run"]
-                 else "short flight — out of baselines unless included" if r["short_flight"] else "✓ in baselines")
+                 else "✓ in baselines (short flight)" if r["short_flight"] else "✓ in baselines")
         print(f"{r['date']}  {r['filename']:<32}  {r['duration_min']:>3} min  {where}")
 
     if args.show_excluded:

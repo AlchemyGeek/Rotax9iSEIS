@@ -1281,7 +1281,7 @@ async def op_list_flights_with_status(params: dict, ctx: dict) -> Any:
             # never in the reference set (update_fleet leaves it out).
             status = "ground_session"
         elif _exclusions.is_short_flight(fa, min_flight_min):
-            # Spec 02 v0.30: a flight, held out of reference when filed.
+            # Spec 02 v0.30: an ordinary flight, in reference, labelled.
             status = "short_flight"
 
         h = fa.header

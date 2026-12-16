@@ -114,7 +114,7 @@ def test_uploading_a_skipped_ground_run_again_files_it_and_clears_the_entry(isol
     assert host.dispatch("list_exclusions", {}, ctx)["entries"] == []
 
 
-# ── Short flights (Spec 02 v0.30 rule 2) ─────────────────────────────────────
+# ── Short flights (Spec 02 v0.30 rule 2: ordinary flights) ─────────────────────────────────────
 
 def _short():
     """A SkyView flight airborne about 5 minutes: under the 10-minute minimum."""
@@ -134,18 +134,16 @@ def _skyview_n(n_cruise):
     return csv_(session_(len(prof), anchor="2026-12-08 17:00:10", values=values))
 
 
-def test_a_short_flight_is_a_flight_held_out_of_reference(isolated_packaged_home):  # noqa: F811
+def test_a_short_flight_is_an_ordinary_flight_in_reference(isolated_packaged_home):  # noqa: F811
+    """Owner: short flights are flown for analysis (a prop pitch test)."""
     ctx = _ctx()
     host.dispatch("create_workspace", {"name": "sf", "engine_model": "912iS"}, ctx)
     host.dispatch("import_files", {"files": [{"content": _short(), "filename": NAME}]}, ctx)
     row, = _rows(ctx)
-    assert row["status"] == "short_flight" and row["in_baselines"] is False
-    assert row["excluded_reason"] == "short flight — under 10 airborne minutes"
+    assert (row["status"], row["in_baselines"], row["excluded_reason"]) == ("short_flight", True, None)
     assert host.dispatch("list_exclusions", {}, ctx)["entries"] == []
-    # The pilot includes it: it joins the reference set and stays there.
-    host.dispatch("include_flight", {"flight_id": row["flight_id"]}, ctx)
-    row, = _rows(ctx)
-    assert (row["status"], row["in_baselines"]) == ("short_flight", True)
+    fleet = host.dispatch("get_fleet", {}, ctx)
+    assert row["flight_id"] in fleet.get("fleet", fleet)["flight_ids"]
 
 
 def test_a_skipped_short_flight_is_reopened(isolated_packaged_home):  # noqa: F811

@@ -325,11 +325,9 @@ def airborne_min(fa) -> float:
 
 def is_short_flight(fa, min_flight_duration_min: int) -> bool:
     """A flight airborne for less than min_flight_duration_min (but airborne):
-    a flight, held out of the reference set when filed (Spec 02 v0.30)."""
+    an ordinary flight, in the reference set, labelled *Short flight*
+    (Spec 02 v0.30). Pattern work and test flights are analysis data."""
     return min_flight_duration_min > 0 and 0 < airborne_min(fa) < min_flight_duration_min
-
-
-SHORT_FLIGHT_REASON = "short flight — under {n} airborne minutes"
 
 
 def classify_for_auto_exclusion(
@@ -367,9 +365,9 @@ def classify_for_auto_exclusion(
         return None, None
 
     # A short flight (airborne, under min_flight_duration_min) is no longer
-    # skipped: it is a flight, held out of the reference set when filed
-    # (Spec 02 v0.30; workspace.hold_out_short_flights). Pattern work is
-    # flying — the owner's 8.6-minute circuit was being hidden.
+    # skipped: it is an ordinary flight, labelled Short flight (Spec 02
+    # v0.30). The owner's 8.6-minute circuits testing a prop pitch change
+    # were being hidden.
 
     gap = df["datetime"].diff().max()
     if pd.notna(gap) and gap > pd.Timedelta(minutes=5):
