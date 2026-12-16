@@ -855,6 +855,25 @@ def file_uploaded(ws_dir: Path, content: bytes, imp: "ImportRecord", fa) -> None
         raise
 
 
+def uploaded_copies(ws_dir: Path, filename: str) -> list[Path]:
+    """The workspace's own copies of an uploaded file (file_uploaded keeps
+    each in the folder of a flight it produced). A skipped session of an
+    uploaded SkyView file has no flight of its own, but its file's copy is
+    kept with a sibling session's flight; this finds it by the file's name.
+    Every copy is returned (a longer download is kept beside the earlier
+    one); the caller picks the one whose recording matches."""
+    base, _ = split_session_name(filename)
+    out = []
+    for fid in list_flight_ids(ws_dir):
+        src = load_sources(ws_dir, fid)
+        for imp in (src.imports if src else []):
+            if imp.log_folder_path == UPLOADED_SOURCE and split_session_name(imp.filename)[0] == base:
+                p = ws_dir / "flights" / fid / imp.relative_path
+                if p.is_file() and p not in out:
+                    out.append(p)
+    return out
+
+
 def list_flight_ids(ws_dir: Path) -> list[str]:
     flights_dir = ws_dir / "flights"
     if not flights_dir.is_dir():

@@ -1582,15 +1582,23 @@ async def _excluded_bytes(ctx: dict, filename: str) -> bytes:
         manifest = ws.load_manifest(ctx["workspace_dir"])
     except (FileNotFoundError, OSError):
         raise RpcError("NOT_FOUND", f"{filename} not found in any watched folder")
+    entries = _exclusions.load_exclusions(ctx["workspace_dir"])["entries"]
+    key = next((e.get("source_key") for e in entries if e["filename"] == filename), None)
     log = await ws.find_log_file_by_name_async(manifest, filename, _sources(ctx))
     if log is None:
-        raise RpcError("NOT_FOUND", f"{filename} not found in any watched folder")
+        # An uploaded file (no watched folder): the workspace keeps its own
+        # copy with a flight the same file produced. Pick the copy that
+        # holds this recording.
+        for path in ws.uploaded_copies(ctx["workspace_dir"], filename):
+            data = path.read_bytes()
+            if not key or key == unit_source_key(data, filename):
+                return data
+        raise RpcError("NOT_FOUND", f"{filename} isn't in a watched folder, and the workspace keeps no copy "
+                       "of it: an uploaded file is kept only when one of its sessions became a flight")
     try:
         data = await log.aread_bytes()
     except LogUnavailable:
         raise RpcError("NOT_FOUND", f"{filename} can't be read right now")
-    entries = _exclusions.load_exclusions(ctx["workspace_dir"])["entries"]
-    key = next((e.get("source_key") for e in entries if e["filename"] == filename), None)
     if key and key != unit_source_key(data, filename):
         raise RpcError("NOT_FOUND", "Recording changed. Sync before previewing it.")
     return data
