@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import threading
 import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -416,18 +417,39 @@ _MAX_STEP_S = 600.0
 _MAX_SESSION_S = 48 * 3600.0
 
 
+# The last file parsed (a scan loads every session of one file from the same
+# bytes). The server answers each request on its own thread, so the cache
+# and every parse's anchor memo are read and published under one lock
+# (D23): a lookup can't meet a half-replaced cache, and every caller of one
+# file gets one parse and one memo. Parsing itself runs outside the lock.
 _DYNON_CACHE: dict = {}
+_DYNON_LOCK = threading.Lock()
 
 
 def _dynon_parse(data: bytes) -> _DynonParse:
-    """The file's rows split into sessions, cached for the last file seen
-    (a scan loads every session of one file from the same bytes)."""
+    """The file's rows split into sessions, cached for the last file seen."""
+    key = (len(data), hashlib.sha1(data).digest())
+    with _DYNON_LOCK:
+        hit = _DYNON_CACHE.get(key)
+    if hit is not None:
+        return hit
+    parsed = _parse_dynon_bytes(data)
+    with _DYNON_LOCK:
+        # Another thread may have published the same file meanwhile: keep
+        # theirs, so the file's callers share one parse and its memo.
+        hit = _DYNON_CACHE.get(key)
+        if hit is not None:
+            return hit
+        _DYNON_CACHE.clear()
+        _DYNON_CACHE[key] = parsed
+    return parsed
+
+
+def _parse_dynon_bytes(data: bytes) -> _DynonParse:
+    """The file's rows split into sessions (uncached; see _dynon_parse)."""
     import csv
     import io
 
-    key = (len(data), hashlib.sha1(data).digest())
-    if key in _DYNON_CACHE:
-        return _DYNON_CACHE[key]
     text = data.decode("utf-8-sig", errors="replace")
     lines = text.splitlines()
     header_line = lines[0] if lines else ""
@@ -484,8 +506,6 @@ def _dynon_parse(data: bytes) -> _DynonParse:
     parsed = _DynonParse(frame=df, sessions=sessions, dropped_rows=dropped, can_temp_unit=unit,
                          can_temp_unit_source=unit_source, rows=rows, row_hashes=hashes[~spike.to_numpy()],
                          header_hash=hashlib.sha256(header_line.encode()).hexdigest())
-    _DYNON_CACHE.clear()
-    _DYNON_CACHE[key] = parsed
     return parsed
 
 
@@ -544,9 +564,13 @@ def _session_anchors(p: _DynonParse, filename: str) -> dict:
     the session before it (the clock is then inferred, see
     flight_fingerprint). Computed once per file and file-name date."""
     name_date = dynon_name_info(filename)["date"]
-    if name_date not in p.anchors:
-        p.anchors[name_date] = _compute_session_anchors(p, name_date)
-    return p.anchors[name_date]
+    with _DYNON_LOCK:
+        memo = p.anchors.get(name_date)
+    if memo is None:
+        computed = _compute_session_anchors(p, name_date)   # reads the parse only
+        with _DYNON_LOCK:
+            memo = p.anchors.setdefault(name_date, computed)   # the first published wins
+    return memo
 
 
 def _compute_session_anchors(p: _DynonParse, name_date: str) -> dict:
