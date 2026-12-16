@@ -832,6 +832,31 @@ def log_units(data: bytes, filename: str) -> list[tuple[str, str]]:
     return [(name, unit_source_key(data, name)) for _s, name in units]
 
 
+def log_unit_dates(data: bytes, filename: str) -> dict[str, str]:
+    """{unit name: "YYYY-MM-DD"} for the sessions of a SkyView file that
+    the log's own clock dates (GPS, System Time or a neighbour): the date
+    the session's analysis carries, its first row's UTC date. A session
+    dated only by the file name (when the log was downloaded) is left out,
+    as is every other format, whose file names are read elsewhere. Costs
+    nothing more when log_units has just read the same bytes (D21)."""
+    head = data[:4096].decode("utf-8-sig", errors="replace").split("\n", 1)[0]
+    if unsupported_log_reason(filename) or not is_dynon_header(head):
+        return {}
+    try:
+        p = _dynon_parse(data)
+        anchors = _session_anchors(p, filename)
+        out = {}
+        for s, name in _dynon_units(p, filename):
+            start, clock = anchors[s]
+            if clock == "file_name":
+                continue
+            first = np.floor(float(p.session(s)["Session Time"].iloc[0]))
+            out[name] = (start + pd.Timedelta(seconds=first)).strftime("%Y-%m-%d")
+        return out
+    except Exception:
+        return {}
+
+
 def unit_source_key(data: bytes, filename: str) -> str:
     """source_key of one log unit (see log_units): the file's own key, or
     for a session of a split file a key of the file plus its suffix."""

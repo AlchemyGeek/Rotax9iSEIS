@@ -231,4 +231,15 @@ describe("Flights — adding logs and Sync consent", () => {
     expect(screen.getAllByTestId("pending-row")).toHaveLength(DROP_PROMPT_THRESHOLD);
     expect(calls.importFiles).toHaveBeenCalledTimes(1);
   });
+
+  it("a dropped SkyView file waiting to be analysed shows its download date, labelled (D21)", async () => {
+    renderFlights();
+    const page = await screen.findByTestId("flights-page");
+    const many = Array.from({ length: DROP_PROMPT_THRESHOLD },
+      (_, i) => logFile(`2026-12-1${i}-N000DY-SN00001-17.6.0.30385-USER_LOG_DATA.csv`));
+    fireEvent.drop(page, { dataTransfer: { files: many } });
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Analyze now?" })).getByText("Not now"));
+    const labels = screen.getAllByTestId("download-date").map((e) => e.textContent).sort();
+    expect(labels).toEqual(many.map((_, i) => `2026-12-1${i} downloaded`).sort());
+  });
 });

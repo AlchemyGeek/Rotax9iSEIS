@@ -132,9 +132,29 @@ function rowKey(row: FlightTableRow): string {
   return row.flight_id ?? (row.source_key ? `log:${row.source_key}` : `upload:${row.upload_key}`);
 }
 
-function dateFromFilename(name: string): string {
+// The date a log not analysed yet is shown with (D21; workspace.log_date):
+// a G3X name's date is the flight's; a SkyView name's is the day the log
+// was downloaded, so it is marked as such.
+const DYNON_NAME = /(\d{4}-\d{2}-\d{2})-.+?-SN\w+?-\d[\d.]*(?:-[A-Za-z]+)*-USER_LOG_DATA(?:-PART_\d+)?(?:\.csv)?$/;
+
+function dateFromFilename(name: string): Pick<FlightTableRow, "date" | "date_basis"> {
   const m = /^log_(\d{4})(\d{2})(\d{2})_/.exec(name);
-  return m ? `${m[1]}-${m[2]}-${m[3]}` : "";
+  if (m) return { date: `${m[1]}-${m[2]}-${m[3]}`, date_basis: null };
+  const d = DYNON_NAME.exec(name);
+  return d ? { date: d[1], date_basis: "download" } : { date: "", date_basis: null };
+}
+
+const DOWNLOAD_DATE_TITLE = "The date this log was downloaded from the SkyView, not the date it was flown.";
+
+function unanalysedDate(row: FlightTableRow) {
+  if (!row.date) return "—";
+  if (row.date_basis !== "download") return row.date;
+  return (
+    <span data-testid="download-date" title={DOWNLOAD_DATE_TITLE}>
+      {row.date}
+      <span style={{ fontSize: 10, color: "var(--text-tertiary)" }}> downloaded</span>
+    </span>
+  );
 }
 
 // The analysed flights in a group — the only selectable rows.
@@ -689,7 +709,7 @@ export function Flights() {
   const allRows = useMemo<FlightTableRow[]>(() => [
     ...rows,
     ...pendingUploads.map((f): FlightTableRow => ({
-      flight_id: null, upload_key: f.name, date: dateFromFilename(f.name), airport: "—", duration_min: null,
+      flight_id: null, upload_key: f.name, ...dateFromFilename(f.name), airport: "—", duration_min: null,
       engine_hours: null, insight_count: null, worst_severity: null, in_baselines: null, status: "needs_analysis",
       filename: f.name, log_folder: "dropped files",
     })),
@@ -842,7 +862,7 @@ export function Flights() {
     return (
       <tr key={rowKey(row)} data-testid="unreadable-row" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
         <td />
-        <td className="mono">{row.date || "—"} &middot; —</td>
+        <td className="mono">{unanalysedDate(row)} &middot; —</td>
         <td>{dash}</td>
         <td>{dash}</td>
         <td>{dash}</td>
@@ -866,7 +886,7 @@ export function Flights() {
     return (
       <tr key={key} data-testid="pending-row" onClick={() => setOfferKey(offered ? null : key)} style={{ borderBottom: "1px solid var(--border-subtle)", cursor: "pointer" }}>
         <td />
-        <td className="mono">{row.date || "—"} &middot; —</td>
+        <td className="mono">{unanalysedDate(row)} &middot; —</td>
         <td>{dash}</td>
         <td>{dash}</td>
         <td>{dash}</td>

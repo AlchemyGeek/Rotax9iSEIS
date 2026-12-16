@@ -58,7 +58,7 @@ from .loader import (
     flight_fingerprint,
     flight_id as _compute_flight_id,
     load_log_bytes,
-    log_units, dynon_version, unit_source_key, is_dynon_header,
+    log_units, log_unit_dates, dynon_name_info, dynon_version, unit_source_key, is_dynon_header,
     split_session_name,
     source_key as _source_key,
 )
@@ -1561,9 +1561,27 @@ def date_from_log_filename(filename: str) -> Optional[str]:
     return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else None
 
 
-def _pending_log(skey: str, folder_path: str, rel: str, filename: str) -> dict:
+def log_date(filename: str, recorded: Optional[str] = None) -> tuple[Optional[str], Optional[str]]:
+    """(date, basis) for a log that has no analysis to take its date from
+    (D21): the date its own clock gives where the scan or a read found it
+    (a SkyView session, see loader.log_unit_dates), else the date a G3X
+    file name carries — both the date its analysis will show, basis None.
+    Else a SkyView file name's date, which is when the log was downloaded,
+    not when it was flown: basis "download", so it is never shown as the
+    flight's date. Else no date."""
+    if recorded:
+        return recorded, None
+    d = date_from_log_filename(filename)
+    if d:
+        return d, None
+    d = dynon_name_info(filename)["date"]
+    return (d, "download") if d else (None, None)
+
+
+def _pending_log(skey: str, folder_path: str, rel: str, filename: str, recorded: Optional[str] = None) -> dict:
+    date, basis = log_date(filename, recorded)
     return {"source_key": skey, "log_folder": folder_path, "relative_path": rel,
-            "filename": filename, "date": date_from_log_filename(filename)}
+            "filename": filename, "date": date, "date_basis": basis}
 
 
 def file_stat(entry: "LogEntry") -> tuple[int, int]:
@@ -1593,6 +1611,18 @@ def load_unit_inventory(ws_dir: Path) -> dict:
         return json.loads(p.read_text()).get("files", {})
     except (OSError, ValueError):
         return {}
+
+
+def inventory_date(inventory: dict, folder_path: str, rel: str, unit_name: str,
+                   stat: Optional[tuple] = None) -> Optional[str]:
+    """A unit's own date as the scan recorded it (log_unit_dates), when the
+    file's record is current: unchanged since, where the caller knows the
+    file's (size, modified time). None for an inventory written before
+    dates were recorded."""
+    rec = inventory.get(_inv_key(folder_path, rel))
+    if not rec or (stat is not None and (rec.get("size"), rec.get("mtime_ms")) != tuple(stat)):
+        return None
+    return (rec.get("dates") or {}).get(unit_name)
 
 
 def _inventory_units(inventory: dict, folder_path: str, entry: "LogEntry") -> Optional[list[tuple[str, str]]]:
@@ -1674,15 +1704,19 @@ async def pending_work_async(ws_dir: Path, sources: Callable = DISK) -> tuple[li
                 try:
                     async with areading(source, entry.relative_path) as data:
                         units = log_units(data, entry.name)
+                        dates = log_unit_dates(data, entry.name)   # the same parse: no extra read
                 except LogUnavailable:
                     continue
+            else:
+                dates = (inventory.get(_inv_key(lf.path, entry.relative_path)) or {}).get("dates") or {}
             for unit_name, skey in units:
                 if _exclusions.is_excluded(unit_name, exclusions_data, skey):
                     continue   # a session of a Dynon file already recorded as not a flight
                 if skey in unreadable:
                     continue
                 if skey not in known and skey not in new_logs:
-                    new_logs[skey] = _pending_log(skey, lf.path, entry.relative_path, unit_name)
+                    new_logs[skey] = _pending_log(skey, lf.path, entry.relative_path, unit_name,
+                                                  dates.get(unit_name))
 
     folder_paths = {lf.path for lf in manifest.log_folders}
     stale: list[str] = []
@@ -1827,7 +1861,9 @@ def _take_turn(ws_dir, content, folder_path, rel, filename, progress, found_by_k
     if skey in unreadable_now and (new_keys is None or skey not in new_keys):
         return  # this engine already found it unreadable — shown as Unreadable, not offered again
     if new_keys is not None and skey not in new_keys:
-        result.pending_new_logs.append(_pending_log(skey, folder_path, rel, filename))
+        result.pending_new_logs.append(_pending_log(
+            skey, folder_path, rel, filename,
+            log_unit_dates(content, split_session_name(filename)[0]).get(filename)))
         return
 
     c: dict = {"skey": skey, "meta": (folder_path, rel, filename), "stat": stat, "file_key": file_key}
@@ -2236,7 +2272,8 @@ async def scan_workspace_async(
                                                 .split("\n", 1)[0]):
                         size, mtime_ms = file_stat(entry)
                         inventory[_inv_key(lf.path, rel)] = {"size": size, "mtime_ms": mtime_ms,
-                                                             "units": [list(u) for u in units]}
+                                                             "units": [list(u) for u in units],
+                                                             "dates": log_unit_dates(content, filename)}
                     else:
                         inventory.pop(_inv_key(lf.path, rel), None)
                     for unit_name, unit_key in units:

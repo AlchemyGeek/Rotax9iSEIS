@@ -925,14 +925,17 @@ export type FlightRowStatus =
   | "unreadable";
 
 // A needs_analysis row has no results yet: flight_id, duration, insights
-// and reference membership are null, the date comes from the file name,
-// and source_key (a folder log) or upload_key (a dropped file waiting in
+// and reference membership are null, the date comes from the file name
+// (or a SkyView session's own clock, see date_basis), and source_key (a folder log) or upload_key (a dropped file waiting in
 // the browser) says which log it is.
 export interface FlightTableRow {
   flight_id: string | null;
   source_key?: string;
   upload_key?: string;
   date: string;
+  // D21: "download" when a log not analysed yet has only its SkyView file
+  // name's date — the day it was downloaded, not the day it was flown.
+  date_basis?: "download" | null;
   airport: string;
   duration_min: number | null;
   engine_hours: number | null;
