@@ -883,7 +883,7 @@ def log_units(data: bytes, filename: str) -> list[tuple[str, str]]:
     that can't be split is one unit, so its error surfaces where a
     single log's would."""
     head = data[:4096].decode("utf-8-sig", errors="replace").split("\n", 1)[0]
-    if unsupported_log_reason(filename) or not is_dynon_header(head):
+    if unsupported_log_reason(filename, head) or not is_dynon_header(head):
         return [(filename, source_key(data))]
     try:
         units = _dynon_units(_dynon_parse(data), filename)
@@ -904,7 +904,7 @@ def log_unit_dates(data: bytes, filename: str) -> dict[str, str]:
     as is every other format, whose file names are read elsewhere. Costs
     nothing more when log_units has just read the same bytes (D21)."""
     head = data[:4096].decode("utf-8-sig", errors="replace").split("\n", 1)[0]
-    if unsupported_log_reason(filename) or not is_dynon_header(head):
+    if unsupported_log_reason(filename, head) or not is_dynon_header(head):
         return {}
     try:
         p = _dynon_parse(data)
@@ -1150,10 +1150,10 @@ def load_log_bytes(
     """
     import io
 
-    reason = unsupported_log_reason(split_session_name(filename)[0])
+    text = data.decode("utf-8-sig", errors="replace")
+    reason = unsupported_log_reason(split_session_name(filename)[0], text.split("\n", 1)[0])
     if reason:
         raise ValueError(reason)
-    text = data.decode("utf-8-sig", errors="replace")
     if is_dynon_header(text.split("\n", 1)[0]):
         return _load_dynon(data, filename, max_fill_gap_s, channel_assignments)
     buf = io.StringIO(text)

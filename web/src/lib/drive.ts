@@ -46,7 +46,7 @@ export function conflictLabel(path: string): string {
 // What a sync did, in a line (Spec 17 §8): shown when Sync now, or turning
 // sync on, finishes.
 export interface DriveSyncResult {
-  pull?: { pulled?: string[]; flights_added?: string[]; flights_removed?: string[] } | null;
+  pull?: { pulled?: string[]; flights_added?: string[]; flights_updated?: string[]; flights_removed?: string[] } | null;
   push?: { pushed?: string[]; logs_uploaded?: number } | null;
   conflicts?: unknown[];
   drive_copy_deleted?: boolean;
@@ -60,11 +60,13 @@ export function syncSummary(r: DriveSyncResult | null | undefined, at: Date = ne
   const logs = r.push?.logs_uploaded ?? 0;
   const got = r.pull?.pulled?.length ?? 0;
   const added = r.pull?.flights_added?.length ?? 0;
+  const updated = r.pull?.flights_updated?.length ?? 0;
   const removed = r.pull?.flights_removed?.length ?? 0;
   const parts: string[] = [];
   if (sent || logs) parts.push(`sent ${[sent && plural(sent, "change"), logs && plural(logs, "log")].filter(Boolean).join(" and ")}`);
   if (got) parts.push(`received ${plural(got, "change")}`);
   if (added) parts.push(`${plural(added, "flight")} added from another computer`);
+  if (updated) parts.push(`${plural(updated, "flight")} updated from another computer`);
   if (removed) parts.push(`${plural(removed, "flight")} removed on another computer`);
   const conflicts = r.conflicts?.length ?? 0;
   const tail = conflicts ? ` ${plural(conflicts, "conflict")} to look at below.` : "";

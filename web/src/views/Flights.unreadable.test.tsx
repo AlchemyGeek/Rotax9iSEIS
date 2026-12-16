@@ -24,6 +24,10 @@ vi.mock("../lib/engineClient", () => {
       insight_count: 0, worst_severity: null, in_baselines: true, status: "analyzed",
       filename: "aircraft-log-N1-2026-11-04T194056.csv", log_folder: "/logs", source_format: "aircraft_log",
       also_source_formats: ["axis"],
+    }, {
+      flight_id: "f_old", source_key: "k4", date: "2025-06-01", airport: "—", duration_min: 50, engine_hours: 100.1,
+      insight_count: 0, worst_severity: null, in_baselines: true, status: "analyzed",
+      filename: "log_20250601_120000_KAWO.csv", log_folder: "/logs", source_format: "unknown",
     }] }),
     listExclusions: async () => ({ entries: [], summary: {} }),
     getImportInfo: async () => ({ imported: false }),
@@ -51,7 +55,9 @@ describe("Flights — an unreadable log", () => {
 
   it("names the log's format in the Source column (Spec 03 v0.22 §5.1)", async () => {
     render(<MemoryRouter initialEntries={["/flights"]}><Flights /></MemoryRouter>);
+    // An import recorded before formats were (v0.22) names none: nothing, not "Unknown".
     expect((await screen.findAllByTestId("source-format")).map((e) => e.textContent).sort()).toEqual(["AXIS card", "Aircraft log"]);
+    expect(document.body.textContent).not.toContain("Unknown");
   });
 
   it("a flight with both AXIS logs shows the analysed one first, then the other (Spec 03 v0.23 §5.1)", async () => {

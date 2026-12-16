@@ -361,7 +361,8 @@ def _pull(ws_dir: Path, b: DriveBackend, registry_path: Optional[Path] = None, d
         state = load_state(ws_dir)
         lay = layout(b)
         remote = _remote_files(b, state["folder_id"])
-        out = {"pulled": [], "deleted_locally": [], "flights_added": [], "flights_removed": [], "conflicts": []}
+        out = {"pulled": [], "deleted_locally": [], "flights_added": [], "flights_updated": [], "flights_removed": [],
+               "conflicts": []}
         take = set(take_drive)
 
         mf = remote.pop(DRIVE_MANIFEST, None)
@@ -392,6 +393,9 @@ def _pull(ws_dir: Path, b: DriveBackend, registry_path: Optional[Path] = None, d
                 for fid in new + updated:
                     _materialise(ws_dir, remote_flights[fid], pool)
                 out["flights_added"] = sorted(new)
+                # A flight here that another computer extended with a longer
+                # SkyView download (a promoted recording): reported, not silent.
+                out["flights_updated"] = sorted(updated)
             for fid in sorted((set(state.get("flights_seen") or []) - set(remote_flights)) & local):
                 ws.remove_flight(ws_dir, fid)
                 removed_fids.add(fid)
@@ -597,7 +601,7 @@ def sync(ws_dir: Path, b: DriveBackend, sources: Callable = DISK, registry_path:
     pushed = push(ws_dir, b, sources, registry_path)
     if pushed["manifest_conflict"]:
         again = pull(ws_dir, b, registry_path)
-        for k in ("pulled", "flights_added", "flights_removed", "deleted_locally"):
+        for k in ("pulled", "flights_added", "flights_updated", "flights_removed", "deleted_locally"):
             pulled[k] = sorted(set(pulled[k]) | set(again[k]))
         pushed = push(ws_dir, b, sources, registry_path)
     return {"pull": pulled, "push": pushed, "conflicts": pushed["conflicts"]}

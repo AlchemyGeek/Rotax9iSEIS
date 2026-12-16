@@ -7,7 +7,9 @@ export const SOURCE_FORMAT_LABEL: Record<LogSourceFormat, string> = {
   axis: "AXIS card",
   aircraft_log: "Aircraft log",
   dynon: "Dynon SkyView",
-  unknown: "Unknown",
+  // Imports recorded before Spec 03 v0.22 have no format: nothing is shown
+  // rather than "Unknown" (the engine still names the family "Unknown").
+  unknown: "",
 };
 
 // Spec 03 §5.9 — the filled-row share of a resampled log, as a person reads it.

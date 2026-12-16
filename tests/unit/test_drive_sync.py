@@ -623,6 +623,9 @@ def test_dynon_upload_folder_and_second_machine(drive, machines, tmp_path):
     answer = a.call("import_files", {"files": [{"filename": NAME, "content": longer}]})
     assert answer["results"][0]["classification"] == "updated"
     a.call("drive_sync_workspace")
-    b.call("drive_sync_workspace")
+    got = b.call("drive_sync_workspace")
     assert ends(b) == ends(a) == [819, 989]
+    # The second computer is told which flight another computer extended.
+    assert got["sync"]["pull"]["flights_updated"] == [results[0]["flight_id"]]
+    assert got["sync"]["pull"]["flights_added"] == []
     assert len(_pool_file_ids(drive, ds.layout(drive))) == 2

@@ -211,7 +211,7 @@ async def _classify_ingest(content: bytes, filename: str, workspace_dir: Path, s
     disagree with the other two ingestion paths on what counts as a
     flight (Spec 02 §5.11.2).
     """
-    reason = unsupported_log_reason(filename)
+    reason = unsupported_log_reason(filename, content[:4096].decode("utf-8-sig", errors="replace").split("\n", 1)[0])
     if reason:
         return {"classification": "unsupported", "filename": filename, "reason": reason}
     df, info = load_log_bytes(content, filename)

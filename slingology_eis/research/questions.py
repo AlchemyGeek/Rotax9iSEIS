@@ -190,7 +190,13 @@ def _fixed_caveats(test_id: str, slices: list[dict], channels: list[str], window
         out.append(f"Logs are 1 Hz: periods below about {PERIOD_FLOOR_S:g} s are unreliable and faster "
                    "oscillations alias, so they are never counted as a prominent period.")
     srcs = _sources(slices)
-    if len(srcs) > 1:
+    garmin_pair = {"G3X", "AXIS"} <= set(srcs)
+    if garmin_pair:
+        # The specific, measured case (Session E), worded as it always was.
+        out.append("The set mixes G3X and AXIS slices. The G3X records some channels damped (manifold pressure "
+                   "ripple is smaller on G3X than on AXIS for the same oscillation), so results are given per "
+                   "source and a damped channel is not pooled across sources without saying so.")
+    if len(srcs) > 1 and set(srcs) - {"G3X", "AXIS"}:
         out.append(f"Sources in this set include {', '.join(srcs)}. Differences in recording and channel "
                    "damping can affect comparisons across sources.")
     for source in ("AXIS", "Dynon"):

@@ -1127,8 +1127,10 @@ def cmd_drive(args) -> int:
     else:
         res = r["sync"]
         pull, push = res["pull"], res["push"]
+        updated = len(pull.get("flights_updated") or [])
         print(f"Pulled {len(pull['pulled'])} document(s), {len(pull['flights_added'])} flight(s) added, "
-              f"{len(pull['flights_removed'])} removed; pushed {len(push['pushed'])} document(s), "
+              + (f"{updated} updated, " if updated else "")
+              + f"{len(pull['flights_removed'])} removed; pushed {len(push['pushed'])} document(s), "
               f"{push['logs_uploaded']} log(s) uploaded.")
         if push["logs_pending"]:
             print(f"  {len(push['logs_pending'])} log(s) couldn't be read now and will go on the next sync.")

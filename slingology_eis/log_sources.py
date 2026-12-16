@@ -63,11 +63,17 @@ class LogUnavailable(Exception):
 _NOT_A_LOG = ("ALERT_DATA", "BLACK_BOX_LOG_DATA")
 
 
-def unsupported_log_reason(name: str) -> Optional[str]:
-    """SkyView side files can have the same header as a user log."""
+def unsupported_log_reason(name: str, first_line: Optional[str] = None) -> Optional[str]:
+    """SkyView side files can have the same header as a user log. Judged by
+    the name alone where the bytes aren't read (folder discovery); where
+    they are, only a SkyView-family file (its first column the session
+    clock, as the side files' all are) is rejected, so a Garmin log that
+    happens to carry such a name still loads."""
     upper = PurePosixPath(name).name.upper()
     for tag in _NOT_A_LOG:
         if tag in upper:
+            if first_line is not None and not first_line.lstrip("\ufeff \t\"").startswith("Session Time"):
+                return None
             return f"Dynon {tag} files are unsupported. Choose a USER_LOG_DATA CSV."
     return None
 

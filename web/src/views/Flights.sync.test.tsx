@@ -101,9 +101,12 @@ describe("Flights — adding logs and Sync consent", () => {
       ...flightRow(`source_${i}`, "2026-02-01"), source_format,
     }));
     renderFlights();
-    for (const label of ["G3X", "Garmin Pilot", "AXIS card", "Aircraft log", "Dynon SkyView", "Unknown"]) {
+    for (const label of ["G3X", "Garmin Pilot", "AXIS card", "Aircraft log", "Dynon SkyView"]) {
       expect(await screen.findByText(label)).toBeTruthy();
     }
+    // An import with no recorded format (before Spec 03 v0.22) names none.
+    expect(screen.getAllByTestId("source-format")).toHaveLength(5);
+    expect(screen.queryByText("Unknown")).toBeNull();
   });
 
   it("with a folder: no drop panel, Add logs… beside Sync", async () => {
