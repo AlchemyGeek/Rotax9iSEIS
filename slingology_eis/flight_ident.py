@@ -13,11 +13,20 @@ the bundled airport table (slingology_eis/airports/, OurAirports):
     takeoffs, landings         ground→air and air→ground transitions
     max_altitude_ft            indicated (baro) altitude
     start_local, end_local     ISO times with the flight's UTC offset
-    utc_offset, tz_source      "log" (the log's own zone) or "longitude"
-                               (the log carries none: the standard offset of
-                               the longitude, with daylight saving by the
-                               departure's region in the US, Canada and Europe)
-    tz_abbrev                  "PDT", … where the region says, else "UTC−07:00"
+    utc_offset, tz_source      "log" (the log's own zone); else "airport" (D25:
+                               the standard offset of the departure airport's
+                               time zone, or of the airport nearest the first
+                               GPS fix, with daylight saving by its region in
+                               the US, Canada and Europe); else "longitude"
+                               (no airport within ZONE_RADIUS_KM: the
+                               longitude's standard offset, a fallback); else
+                               "none" (no GPS fix: UTC)
+    tz_abbrev, tz_zone         "PDT", … where the region says, else "UTC−07:00";
+                               the IANA zone where an airport gave it
+    end_utc_offset,            the arrival's own zone, by the same rules from
+    end_tz_abbrev, end_tz_zone the arrival airport (or the last fix): end_local
+                               is in it. Start, the timeline and the local date
+                               stay in the departure's zone.
 
 On the ground: a ground phase (taxi, the rolls, run-up, shutdown), the
 log's own on-ground flag, or — for a touch-and-go, which neither the
@@ -42,9 +51,12 @@ from typing import Optional
 
 import numpy as np
 
-IDENT_VERSION = 1
+IDENT_VERSION = 2   # 2: time zones from the airport table (D25)
 FILENAME = "ident.json"
 AIRPORT_RADIUS_KM = 3.0
+# The airport whose time zone a flight's start (or end) takes when it didn't
+# start (end) at one: the nearest within this distance of the fix (D25).
+ZONE_RADIUS_KM = 150.0
 TOUCHDOWN_AGL_FT = 50.0
 MIN_GROUND_S = 2
 MIN_AIRBORNE_S = 30
@@ -66,6 +78,9 @@ def airports() -> dict:
         "municipality": [r["municipality"] for r in rows], "region": [r["region"] for r in rows],
         "lat": np.array([float(r["lat"]) for r in rows]), "lon": np.array([float(r["lon"]) for r in rows]),
         "elev": np.array([float(r["elev_ft"]) if r["elev_ft"] else np.nan for r in rows]),
+        # D25: the IANA zone and its standard UTC offset (airports/trim.py).
+        "tz": [r.get("tz") or "" for r in rows],
+        "std": np.array([float(r["std_offset_min"]) if r.get("std_offset_min") else np.nan for r in rows]),
     }
 
 
@@ -113,6 +128,17 @@ def nearest(lat: float, lon: float, within_km: float = AIRPORT_RADIUS_KM) -> Opt
     d = _km(lat, lon, a["lat"][cand], a["lon"][cand])
     j = int(np.argmin(d))
     return int(cand[j]) if d[j] <= within_km else None
+
+
+def zone_airport(lat: float, lon: float, within_km: float = ZONE_RADIUS_KM) -> Optional[int]:
+    """The airport nearest a fix within `within_km` that has a time zone."""
+    if lat is None or lon is None or not np.isfinite(lat) or not np.isfinite(lon):
+        return None
+    a = airports()
+    d = _km(lat, lon, a["lat"], a["lon"])
+    d = np.where(np.isfinite(a["std"]), d, np.inf)
+    j = int(np.argmin(d))
+    return j if d[j] <= within_km else None
 
 
 def search(text: str) -> list[int]:
@@ -293,19 +319,49 @@ def compute(df, phases: list[dict]) -> dict:
     # reports +00:00 and UTC times): the clock is UTC, the zone unknown.
     tz_source = "log"
     utc_start = None
+    zone = end_zone = ""
+    end_offset, end_region = None, region
     if offset is None or (offset == 0 and lon_med is not None and abs(round(lon_med / 15)) >= 1):
-        tz_source = "longitude" if lon_med is not None else "none"
-        utc_start = start_naive
-        if lon_med is not None and start_naive is not None:
+        # The clock is UTC (D25): the zone is the departure airport's (or
+        # that of the airport nearest the first fix), its arrival time in the
+        # arrival airport's; the longitude only when no airport is near.
+        utc_start, utc_end = start_naive, end_naive
+        a = airports()
+        fixes = np.nonzero(fix)[0]
+        first = (lat[fixes[0]], lon[fixes[0]]) if len(fixes) else (None, None)
+        last = (lat[fixes[-1]], lon[fixes[-1]]) if len(fixes) else (None, None)
+        z_dep = dep_i if dep_i is not None and np.isfinite(a["std"][dep_i]) else zone_airport(*first)
+        z_arr = arr.get("_i") if arr else None
+        if z_arr is None or not np.isfinite(a["std"][z_arr]):
+            z_arr = zone_airport(*last)
+        if z_arr is None:
+            z_arr = z_dep
+
+        def local(z, utc):
+            std = int(a["std"][z])
+            r = a["region"][z] or None
+            return std + (60 if _dst(r, (utc + timedelta(minutes=std)).date()) else 0), r
+
+        if z_dep is not None and utc_start is not None:
+            tz_source, zone = "airport", a["tz"][z_dep]
+            offset, region = local(z_dep, utc_start)
+            end_offset, end_region = local(z_arr, utc_end)
+            end_zone = a["tz"][z_arr]
+        elif lon_med is not None and start_naive is not None:
+            tz_source = "longitude"
             std = int(round(lon_med / 15)) * 60
             offset = std + (60 if _dst(region, start_naive.date()) else 0)
         else:
-            offset = 0
+            tz_source, offset = "none", 0
         if start_naive is not None:
             start_naive = start_naive + timedelta(minutes=offset)
-            end_naive = end_naive + timedelta(minutes=offset)
+            end_naive = end_naive + timedelta(minutes=end_offset if end_offset is not None else offset)
+    if end_offset is None:
+        end_offset = offset
     day = start_naive.date() if start_naive else date.today()
+    end_day = end_naive.date() if end_naive else day
     off = _fmt_offset(offset)
+    end_off = _fmt_offset(end_offset)
     out = {
         "version": IDENT_VERSION,
         "dep_airport": dep["airport"] if dep else None,
@@ -315,8 +371,11 @@ def compute(df, phases: list[dict]) -> dict:
         "takeoffs": int(takeoffs), "landings": int(landings),
         "max_altitude_ft": float(np.nanmax(alt)) if np.isfinite(alt).any() else None,
         "start_local": start_naive.isoformat(timespec="seconds") + off if start_naive else None,
-        "end_local": end_naive.isoformat(timespec="seconds") + off if end_naive else None,
+        "end_local": end_naive.isoformat(timespec="seconds") + end_off if end_naive else None,
         "utc_offset": off, "tz_source": tz_source, "tz_abbrev": abbrev(offset, region, day),
+        "tz_zone": zone or None,
+        "end_utc_offset": end_off, "end_tz_abbrev": abbrev(end_offset, end_region, end_day),
+        "end_tz_zone": end_zone or zone or None,
         "local_date": day.isoformat() if start_naive else None,
     }
     if utc_start is None and start_naive is not None:
