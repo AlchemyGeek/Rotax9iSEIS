@@ -436,6 +436,10 @@ def analyze_flight(
             else round(info.engine_hours + fm.duration_min / 60, 2) if info.engine_hours is not None
             else None
         ),
+        # #8: every hour meter the log records, start and end, labelled; an
+        # end the log doesn't record is estimated from the duration and
+        # marked. The first is the one engine_hours_* come from.
+        "meters": _meters(info, fm.duration_min),
         # Only Garmin's own log_YYYYMMDD_HHMMSS_<airport>.csv names carry an
         # airport (Spec 02 v0.12): an anonymised copy's flight_001.csv has none.
         "airport_hint": _airport_from_filename(filename),
@@ -486,6 +490,23 @@ def analyze_flight(
     except Exception:   # noqa: BLE001 — a flight that won't identify is still analysed
         fa.ident = None
     return fa
+
+
+def _meters(info, duration_min: float) -> list[dict]:
+    """The flight's hour meters for display (#8). A G3X header gives the
+    engine and airframe hours at the start only."""
+    meters = [dict(m) for m in (info.meters or [])]
+    if not meters:
+        if info.engine_hours is not None:
+            meters.append({"meter": "engine", "label": "Engine", "start": info.engine_hours,
+                           "end": info.engine_hours_end})
+        if info.airframe_hours is not None:
+            meters.append({"meter": "airframe", "label": "Airframe", "start": info.airframe_hours, "end": None})
+    for k, m in enumerate(meters):
+        m["end_estimated"] = False
+        if k == 0 and m["end"] is None and m["start"] is not None:
+            m["end"], m["end_estimated"] = round(m["start"] + duration_min / 60, 2), True
+    return meters
 
 
 def with_flight_id(fa: "FlightAnalysis", flight_id: str, *, dynon: bool = False) -> "FlightAnalysis":

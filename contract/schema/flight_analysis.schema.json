@@ -23,6 +23,21 @@
         "start_utc": { "type": "string" },
         "engine_hours_start": { "type": ["number", "null"] },
         "engine_hours_end": { "type": ["number", "null"] },
+        "meters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["meter", "label", "start", "end", "end_estimated"],
+            "properties": {
+              "meter": { "type": "string" },
+              "label": { "type": "string" },
+              "start": { "type": ["number", "null"] },
+              "end": { "type": ["number", "null"] },
+              "end_estimated": { "type": "boolean" }
+            }
+          }
+        },
         "airport_hint": { "type": ["string", "null"] },
         "aircraft": {
           "type": "object",

@@ -148,6 +148,8 @@ export interface FlightAnalysis {
     date: string;
     start_utc: string | null;
     engine_hours_start: number | null;
+    // #8 (engine 1.3.1): every hour meter the log records; the first is the one engine_hours_* come from.
+    meters?: HourMeter[];
     engine_hours_end: number | null;
     airport_hint: string | null;
     aircraft: { ident: string | null; system_id: string | null };
@@ -928,6 +930,14 @@ export type FlightRowStatus =
 // and reference membership are null, the date comes from the file name
 // (or a SkyView session's own clock, see date_basis), and source_key (a folder log) or upload_key (a dropped file waiting in
 // the browser) says which log it is.
+export interface HourMeter {
+  meter: string;
+  label: string;
+  start: number | null;
+  end: number | null;
+  end_estimated?: boolean;
+}
+
 export interface FlightTableRow {
   flight_id: string | null;
   source_key?: string;
@@ -936,6 +946,9 @@ export interface FlightTableRow {
   // D21: "download" when a log not analysed yet has only its SkyView file
   // name's date — the day it was downloaded, not the day it was flown.
   date_basis?: "download" | null;
+  // #8: the hour meter engine_hours is read from — "Tach", "Hobbs", "Engine"…,
+  // its readings at start and end, and whether the end is estimated.
+  meter?: HourMeter | null;
   airport: string;
   duration_min: number | null;
   engine_hours: number | null;

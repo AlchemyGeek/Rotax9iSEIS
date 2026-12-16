@@ -57,7 +57,7 @@ export function FlightName({ flightId, name, editable, onSaved }: {
         title={name ? "Rename this flight" : "Name this flight (searchable)"}
         style={{ background: "none", border: "none", padding: 0, cursor: "text", fontSize: 11, color: name ? "var(--text-secondary)" : "var(--text-tertiary)", fontFamily: "var(--font-sans, inherit)" }}
       >
-        {name || "+ name"}
+        {name || "Add recording name"}
       </button>
     </div>
   );

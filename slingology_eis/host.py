@@ -1277,6 +1277,9 @@ async def op_list_flights_with_status(params: dict, ctx: dict) -> Any:
             "airport": h.get("airport_hint") or "—",
             "duration_min": fa.metrics.get("duration_min", {}).get("value"),
             "engine_hours": h.get("engine_hours_end"),
+            # #8: the meter engine_hours is read from, labelled (absent in an
+            # analysis stored before 1.3.1).
+            "meter": (h.get("meters") or [None])[0],
             "insight_count": len(insights),
             "worst_severity": worst,
             "event_counts": event_counts,

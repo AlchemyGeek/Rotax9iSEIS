@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { insightsCell } from "./flightEventCounts";
+import { insightsCell, noEventsCell } from "./flightEventCounts";
 import type { FlightTableRow } from "../types/contract";
 
 function row(extra: Partial<FlightTableRow>): FlightTableRow {
@@ -28,5 +28,14 @@ describe("Flights → Insights column (Spec 03 v0.43 §5.1)", () => {
   it("falls back to the insight count on a row without event_counts, never for info", () => {
     expect(insightsCell(row({ insight_count: 2, worst_severity: "watch" }))?.count).toBe(2);
     expect(insightsCell(row({ insight_count: 2, worst_severity: "info" }))).toBeNull();
+  });
+});
+
+describe("noEventsCell (#8)", () => {
+  it("tells info-only, no findings and not assessed apart", () => {
+    expect(noEventsCell(row({ flight_id: "f", insight_count: 1, worst_severity: "info", event_counts: {} }))).toEqual(
+      { text: "info", tooltip: "1 informational insight — no event at a limit. Open the flight to read it." });
+    expect(noEventsCell(row({ flight_id: "f", insight_count: 0, event_counts: {} })).text).toBe("none");
+    expect(noEventsCell(row({ flight_id: null, insight_count: null })).text).toBe("—");
   });
 });

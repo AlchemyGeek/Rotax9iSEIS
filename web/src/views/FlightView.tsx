@@ -27,6 +27,7 @@ import { flightFacts } from "../lib/flightFacts";
 import { buildEventRows, insightEventId, type EventRow } from "../lib/flightEvents";
 import { REFERENCE_DERIVED_TOPICS, topicCardModel } from "../lib/topicRoster";
 import { isCasInsightEvent } from "../types/contract";
+import { hours, meterSpan, meterTitle } from "../lib/hourMeters";
 import type {
   Annotation, CasEvent, ExceedanceEvent, FilterTarget, FlightAnalysis, Insight, InsightSeverity, InsightSet,
   ReferenceChangeMarker, ReferenceState, RuleSet,
@@ -538,7 +539,17 @@ export function FlightView() {
           <div style={{ display: "flex", alignItems: "baseline", gap: 18 }}>
             <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>{h.date}</h1>
             <span className="mono" style={{ fontSize: 13, color: "var(--text-secondary)" }}>
-              {durationStr} &middot; {h.engine_hours_start ?? "—"} engine hrs &middot; {h.airport_hint ?? "—"}
+              {durationStr} &middot;{" "}
+              {h.meters?.length ? (
+                h.meters.map((m, i) => (
+                  <span key={m.meter} data-testid="flight-meter" title={meterTitle(m, "span")}>
+                    {i > 0 && " · "}{meterSpan(m)}
+                  </span>
+                ))
+              ) : (
+                <>{hours(h.engine_hours_start)} engine hrs</>
+              )}{" "}
+              &middot; {h.airport_hint ?? "—"}
             </span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6, flexWrap: "wrap" }}>

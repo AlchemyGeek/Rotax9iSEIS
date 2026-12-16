@@ -232,6 +232,10 @@ class AirframeInfo:
     # AXIS frames are put on a 1 s grid (Spec 01 §6.5); share of rows filled.
     filled_share: float = 0.0
     raw: dict = field(default_factory=dict)
+    # Every hour meter the log records, as read (#8): [{"meter", "label",
+    # "start", "end"}], the one engine_hours comes from first. Empty where
+    # only engine_hours/airframe_hours are known (G3X: operations fills in).
+    meters: list = field(default_factory=list)
 
     @classmethod
     def from_row(cls, row_text: str) -> "AirframeInfo":
@@ -1060,11 +1064,16 @@ def _load_dynon(data: bytes, filename: str, max_fill_gap_s: float,
         return float(v.iloc[-1] if last else v.iloc[0]) if len(v) else None
 
     tach_col = "Tach Time" if _hours("Tach Time") is not None else "Hobbs Time"
+    meters = [{"meter": m, "label": label, "start": _hours(col), "end": _hours(col, last=True)}
+              for m, label, col in (("tach", "Tach", "Tach Time"), ("engine_time", "CAN engine", "ENGINE TIME (CAN)"),
+                                    ("hobbs", "Hobbs", "Hobbs Time"))
+              if _hours(col) is not None]
+    meters.sort(key=lambda m: m["meter"] != ("tach" if tach_col == "Tach Time" else "hobbs"))
     info = AirframeInfo(
         aircraft_ident=names["ident"], product="SkyView", software_version=names["firmware"],
         system_id=names["serial"], source_format="dynon",
         airframe_hours=_hours("Hobbs Time"),
-        engine_hours=_hours(tach_col), engine_hours_end=_hours(tach_col, last=True),
+        engine_hours=_hours(tach_col), engine_hours_end=_hours(tach_col, last=True), meters=meters,
         filled_share=float(df.attrs.get("filled_share", 0.0)),
         raw={
             "session": units.index((s, unit_name)) + 1, "sessions": len(units),
@@ -1320,6 +1329,9 @@ def _load_axis(text: str, filename: str, info: AirframeInfo, max_fill_gap_s: flo
     elif "tach_time_h" in df.columns and df["tach_time_h"].notna().any():
         info.engine_hours = float(df["tach_time_h"].dropna().iloc[0])
     info.airframe_hours = None
+    if info.source_format != "aircraft_log" and "tach_time_h" in df.columns and df["tach_time_h"].notna().any():
+        tach = df["tach_time_h"].dropna()
+        info.meters = [{"meter": "tach", "label": "Tach", "start": float(tach.iloc[0]), "end": float(tach.iloc[-1])}]
 
     _apply_channel_assignments(df, channel_assignments)
     return _finish_frame(df, filename), info
@@ -1343,6 +1355,15 @@ def _aircraft_log_info(meta_row: str, filename: str) -> AirframeInfo:
     except ValueError:
         eng_h_end = None
     m = _AIRCRAFT_LOG_NAME.match(Path(filename).name)
+
+    def num(key):
+        try:
+            return float(d.get(key, ""))
+        except ValueError:
+            return None
+    meters = [{"meter": meter, "label": label, "start": num(out_), "end": num(in_)}
+              for meter, label, out_, in_ in (("tach", "Tach", "tach1Out", "tach1In"), ("hobbs", "Hobbs", "hobbsOut", "hobbsIn"))
+              if num(out_) is not None]
     return AirframeInfo(
         aircraft_ident=m.group(1) if m else "",
         product="AXIS",
@@ -1350,6 +1371,7 @@ def _aircraft_log_info(meta_row: str, filename: str) -> AirframeInfo:
         engine_hours_end=eng_h_end,
         airframe_hours=None,
         raw={**d, "_aircraft_log": True},
+        meters=meters,
     )
 
 

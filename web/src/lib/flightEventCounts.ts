@@ -23,3 +23,25 @@ export function insightsCell(row: FlightTableRow): InsightsCell | null {
   const tooltip = present.map((s) => `${counts[s]} ${s} event${counts[s] === 1 ? "" : "s"}`).join(" · ");
   return { severity: present[0], count: counts[present[0]]!, tooltip };
 }
+
+// #8: what the Insights column says when no event is at or above watch, so
+// it agrees with the flight page: informational insights only, no findings,
+// or not assessed at all (a log not analysed, unreadable, or a ground run).
+export interface NoEventsCell {
+  text: string;
+  tooltip: string;
+}
+
+export function noEventsCell(row: FlightTableRow): NoEventsCell {
+  const n = row.insight_count;
+  if (n == null || !row.flight_id) return { text: "—", tooltip: "Not assessed" };
+  if (n > 0) {
+    return { text: "info", tooltip: `${n} informational insight${n === 1 ? "" : "s"} — no event at a limit. Open the flight to read ${n === 1 ? "it" : "them"}.` };
+  }
+  return { text: "none", tooltip: "No findings" };
+}
+
+/** The event tooltip, with how events relate to the flight page's insights. */
+export function eventsTooltip(cell: InsightsCell): string {
+  return `${cell.tooltip}. One insight on the flight page can hold several events.`;
+}

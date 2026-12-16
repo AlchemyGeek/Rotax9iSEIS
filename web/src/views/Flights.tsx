@@ -14,13 +14,14 @@ import { canKeepFolders, droppedFolders, type FolderState } from "../lib/pageFol
 import type { FolderPicking } from "../lib/browserClient";
 import { EXCLUSION_CATEGORY_COLOR, EXCLUSION_CATEGORY_LABEL } from "../lib/exclusions";
 import { SOURCE_FORMAT_LABEL } from "../lib/sourceFormat";
+import { hours, meterEnd, meterTitle } from "../lib/hourMeters";
 import type {
   ExclusionEntry, FlightFindResult, FlightRowStatus, FlightTableRow, ImportInfo,
   ScanOptions, ScanProgress, ScanResult, SenderMissingFlight, WorkspaceManifest,
 } from "../types/contract";
 import { useFilterAttention } from "../lib/filterAttention";
 import { DROP_PROMPT_THRESHOLD, plural, promptText } from "../lib/flightsSync";
-import { insightsCell } from "../lib/flightEventCounts";
+import { eventsTooltip, insightsCell, noEventsCell } from "../lib/flightEventCounts";
 
 const client = getEngineClient();
 
@@ -1449,17 +1450,20 @@ export function Flights() {
                       </td>
                       <td className="mono" onClick={() => navigate(`/flights/${fid}`)} style={{ cursor: "pointer" }}>
                         {row.duration_min != null ? formatDuration(row.duration_min) : "—"}
-                        {row.engine_hours != null && ` · ${row.engine_hours}h`}
+                        {row.meter ? (
+                          <span data-testid="flight-meter" title={meterTitle(row.meter, "end")}> · {meterEnd(row.meter)}</span>
+                        ) : row.engine_hours != null && ` · ${hours(row.engine_hours)} h`}
                       </td>
                       <td onClick={() => navigate(`/flights/${fid}`)} style={{ cursor: "pointer" }}>
                         {cell ? (
-                          <span data-testid="flight-insights-cell" title={cell.tooltip} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span data-testid="flight-insights-cell" title={eventsTooltip(cell)} style={{ display: "flex", alignItems: "center", gap: 6 }}>
                             <SeverityBadge severity={cell.severity} size="sm" />
                             <span className="mono" style={{ fontSize: 11, color: "var(--text-tertiary)" }}>{cell.count}</span>
                           </span>
-                        ) : (
-                          <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>—</span>
-                        )}
+                        ) : (() => {
+                          const none = noEventsCell(row);
+                          return <span data-testid="flight-insights-none" title={none.tooltip} style={{ fontSize: 11, color: "var(--text-tertiary)" }}>{none.text}</span>;
+                        })()}
                       </td>
                       <td onClick={(e) => e.stopPropagation()}>
                         {row.excluded_reason ? (
