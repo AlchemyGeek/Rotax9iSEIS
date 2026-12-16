@@ -565,6 +565,18 @@ def _session_anchors(p: _DynonParse, filename: str) -> dict:
     time of day from System Time; one without either starts a second after
     the session before it (the clock is then inferred, see
     flight_fingerprint). Computed once per file and file-name date."""
+    return _anchor_memo(p, filename)[0]
+
+
+def _session_date_sources(p: _DynonParse, filename: str) -> dict:
+    """{session id: "gps" | "file_name"}: where each session's calendar date
+    came from, apart from where its time of day did (C1). A session timed
+    by System Time takes its date from a neighbour or the file name; only a
+    date that traces back to a GPS clock is the date it was flown."""
+    return _anchor_memo(p, filename)[1]
+
+
+def _anchor_memo(p: _DynonParse, filename: str) -> tuple:
     name_date = dynon_name_info(filename)["date"]
     with _DYNON_LOCK:
         memo = p.anchors.get(name_date)
@@ -591,14 +603,16 @@ def _gps_start(sess: pd.DataFrame) -> Optional[pd.Timestamp]:
     return a
 
 
-def _compute_session_anchors(p: _DynonParse, name_date: str) -> dict:
+def _compute_session_anchors(p: _DynonParse, name_date: str) -> tuple[dict, dict]:
     out = {}
     spans = {}
+    dated = {}   # session -> where its calendar date came from (C1)
     for s in p.sessions:
         sess = p.session(s)
         a = _gps_start(sess)
         if a is not None:
             out[s] = (a, "gps")
+            dated[s] = "gps"
             spans[s] = (a, a + pd.Timedelta(seconds=float(sess["Session Time"].iloc[-1])))
     for k, s in enumerate(p.sessions):
         if s in out:
@@ -606,15 +620,17 @@ def _compute_session_anchors(p: _DynonParse, name_date: str) -> dict:
         sess = p.session(s)
         length = pd.Timedelta(seconds=float(sess["Session Time"].iloc[-1]))
         sod = _system_time_anchor(sess)
-        prev = next((spans[q] for q in reversed(p.sessions[:k]) if q in spans), None)
-        nxt = next((spans[q] for q in p.sessions[k + 1:] if q in spans), None)
+        pq = next((q for q in reversed(p.sessions[:k]) if q in spans), None)
+        nq = next((q for q in p.sessions[k + 1:] if q in spans), None)
+        prev = spans[pq] if pq is not None else None
+        nxt = spans[nq] if nq is not None else None
         if sod is None:
             # No clock at all: after the session before it (chained, so two
             # such sessions in a row don't share a start), else the file's date.
             if prev is not None:
-                t, how = (prev[1] + pd.Timedelta(seconds=1)).ceil("s"), "neighbour"
+                t, how, dated[s] = (prev[1] + pd.Timedelta(seconds=1)).ceil("s"), "neighbour", dated[pq]
             elif name_date:
-                t, how = pd.Timestamp(name_date), "file_name"
+                t, how, dated[s] = pd.Timestamp(name_date), "file_name", "file_name"
             else:
                 continue
             out[s] = (t, how)
@@ -622,20 +638,21 @@ def _compute_session_anchors(p: _DynonParse, name_date: str) -> dict:
             continue
         tod = pd.Timedelta(seconds=sod)
         if prev is not None:
-            t = prev[1].normalize() + tod
+            t, dated[s] = prev[1].normalize() + tod, dated[pq]
             if t < prev[1]:
                 t += pd.Timedelta(days=1)
         elif nxt is not None:
-            t = nxt[0].normalize() + tod
+            t, dated[s] = nxt[0].normalize() + tod, dated[nq]
             if t > nxt[0]:
                 t -= pd.Timedelta(days=1)
         elif name_date:
-            t = pd.Timestamp(name_date) + tod
+            # The time of day is the display's; the date is the download's.
+            t, dated[s] = pd.Timestamp(name_date) + tod, "file_name"
         else:
             continue
         out[s] = (t, "system_time")
         spans[s] = (t, t + length)
-    return out
+    return out, dated
 
 
 def _first_reading(sess: pd.DataFrame, sources: list, can_unit: str) -> Optional[pd.Series]:
@@ -879,9 +896,11 @@ def log_units(data: bytes, filename: str) -> list[tuple[str, str]]:
 
 def log_unit_dates(data: bytes, filename: str) -> dict[str, str]:
     """{unit name: "YYYY-MM-DD"} for the sessions of a SkyView file that
-    the log's own clock dates (GPS, System Time or a neighbour): the date
+    the log's own clock dates: a GPS fix, or a neighbour whose date traces
+    back to one (System Time gives only the time of day). That is the date
     the session's analysis carries, its first row's UTC date. A session
-    dated only by the file name (when the log was downloaded) is left out,
+    whose date comes from the file name (when the log was downloaded) is
+    left out,
     as is every other format, whose file names are read elsewhere. Costs
     nothing more when log_units has just read the same bytes (D21)."""
     head = data[:4096].decode("utf-8-sig", errors="replace").split("\n", 1)[0]
@@ -891,10 +910,11 @@ def log_unit_dates(data: bytes, filename: str) -> dict[str, str]:
         p = _dynon_parse(data)
         anchors = _session_anchors(p, filename)
         out = {}
+        dated = _session_date_sources(p, filename)
         for s, name in _dynon_units(p, filename):
-            start, clock = anchors[s]
-            if clock == "file_name":
-                continue
+            start, _clock = anchors[s]
+            if dated.get(s) != "gps":
+                continue   # its date is the download's, however its time of day was found (C1)
             first = np.floor(float(p.session(s)["Session Time"].iloc[0]))
             out[name] = (start + pd.Timedelta(seconds=first)).strftime("%Y-%m-%d")
         return out

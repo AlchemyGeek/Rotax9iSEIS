@@ -173,3 +173,26 @@ def test_an_unreadable_session_keeps_its_own_date(registry_server, tmp_path, mon
     rpc(url, "scan_workspace", {})
     row = _rows(url)[f"{NAME}#s02"]
     assert (row["status"], row["date"], row["date_basis"]) == ("unreadable", "2026-12-11", None)
+
+
+# ── C1: the calendar date's own source, apart from the time of day's ─────────
+
+def test_system_time_without_a_gps_date_is_still_the_download_date():
+    # Codex R05 / Claude #3: no fix anywhere in the file; System Time gives
+    # 14:00, the date can only come from the file name.
+    data = _csv(_session(40, anchor=None, system_time="14:00:00"))
+    assert L.log_unit_dates(data, NAME) == {}
+    assert ws.log_date(NAME, L.log_unit_dates(data, NAME).get(NAME)) == ("2026-12-12", "download")
+
+
+def test_a_session_chained_to_a_download_dated_one_is_not_recorded_either():
+    data = _csv(_session(40, anchor=None, system_time="14:00:00"), _session(40, anchor=None, system_time=None))
+    assert L.log_unit_dates(data, NAME) == {}
+
+
+def test_neighbours_of_a_gps_session_keep_their_dates():
+    # Before and after a GPS-dated session: System Time and chained sessions
+    # take its date, which is the date they were flown.
+    data = _csv(_session(40, anchor=None, system_time="09:00:00"), _session(300, anchor="2026-12-05 10:00:00"),
+                _session(40, anchor=None, system_time="16:20:24"), _session(40, anchor=None, system_time=None))
+    assert L.log_unit_dates(data, NAME) == {f"{NAME}#s0{k}": "2026-12-05" for k in (1, 2, 3, 4)}

@@ -109,7 +109,7 @@ def test_threads_anchoring_one_parse_at_once_share_one_memo(monkeypatch):
                for n in ("early", "late")]
     [t.start() for t in threads]
     [t.join() for t in threads]
-    assert got["early"] is got["late"] is p.anchors[L.dynon_name_info(NAME)["date"]]
+    assert got["early"] is got["late"] is p.anchors[L.dynon_name_info(NAME)["date"]][0]
 
 
 def test_many_threads_over_several_files_agree_with_one_thread():
