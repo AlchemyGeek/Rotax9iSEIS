@@ -437,14 +437,15 @@ def analyze_flight(
             else None
         ),
         # #8: every hour meter the log records, start and end, labelled; an
-        # end the log doesn't record is estimated from the duration and
-        # marked. The first is the one engine_hours_* come from.
-        "meters": _meters(info, fm.duration_min),
+        # end the log doesn't record is estimated (primary meter only) and
+        # marked. The primary meter is the one engine_hours_* come from.
+        "meters": None,
         # Only Garmin's own log_YYYYMMDD_HHMMSS_<airport>.csv names carry an
         # airport (Spec 02 v0.12): an anonymised copy's flight_001.csv has none.
         "airport_hint": _airport_from_filename(filename),
         "aircraft": {"ident": info.aircraft_ident or None, "system_id": info.system_id or None},
     }
+    header["meters"] = _meters(info, header["engine_hours_end"])
 
     params_hash = content_hash(params)
     profile_ref = engine_profile_ref(engine_config, engine_name)
@@ -492,20 +493,25 @@ def analyze_flight(
     return fa
 
 
-def _meters(info, duration_min: float) -> list[dict]:
-    """The flight's hour meters for display (#8). A G3X header gives the
-    engine and airframe hours at the start only."""
+def _meters(info, engine_hours_end) -> list[dict]:
+    """The header's meters (#8, Spec 01 v0.34 §8.3.1). A G3X records only
+    engine_hours (its Engine meter, primary) and airframe_hours, so those
+    become the meters. Only the primary meter's missing end is estimated,
+    and it is engine_hours_end itself (start + duration), so the meter and
+    the analytics never disagree; no other meter is ever estimated."""
     meters = [dict(m) for m in (info.meters or [])]
     if not meters:
         if info.engine_hours is not None:
             meters.append({"meter": "engine", "label": "Engine", "start": info.engine_hours,
-                           "end": info.engine_hours_end})
+                           "end": info.engine_hours_end, "primary": True})
         if info.airframe_hours is not None:
-            meters.append({"meter": "airframe", "label": "Airframe", "start": info.airframe_hours, "end": None})
-    for k, m in enumerate(meters):
+            meters.append({"meter": "airframe", "label": "Airframe", "start": info.airframe_hours,
+                           "end": None, "primary": False})
+    for m in meters:
+        m["primary"] = bool(m.get("primary"))
         m["end_estimated"] = False
-        if k == 0 and m["end"] is None and m["start"] is not None:
-            m["end"], m["end_estimated"] = round(m["start"] + duration_min / 60, 2), True
+        if m["primary"] and m["end"] is None and engine_hours_end is not None:
+            m["end"], m["end_estimated"] = engine_hours_end, True
     return meters
 
 

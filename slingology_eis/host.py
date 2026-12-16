@@ -1279,6 +1279,8 @@ async def op_list_flights_with_status(params: dict, ctx: dict) -> Any:
             "engine_hours": h.get("engine_hours_end"),
             # #8: the meter engine_hours is read from, labelled (absent in an
             # analysis stored before 1.3.1).
+            # The primary meter (sorted first); a recording with none shows
+            # its first named meter, e.g. CAN engine time (#8 R02).
             "meter": (h.get("meters") or [None])[0],
             "insight_count": len(insights),
             "worst_severity": worst,

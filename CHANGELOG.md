@@ -15,6 +15,30 @@ flights whose stored result predates the running engine. Web-only changes don't 
 
 ---
 
+## 1.3.1 — December 16, 2026
+
+**The flight summary names its hour meters** (issue #8 on the `redmark-dev/Rotax9iSEIS` fork;
+Spec 01 v0.34 §8.3.1, Spec 03 v0.45).
+
+**Existing workspaces:** the engine version moves from 1.3.0 to **1.3.1**, so the next Sync offers
+to re-analyse every stored flight. Until a flight is re-analysed it shows its engine hours as before.
+
+- **Every hour meter, named.** A SkyView flight shows Tach, CAN engine time and Hobbs; an AXIS flight
+  Tach (and Hobbs from an aircraft log); a G3X flight Engine and Airframe. The Flights list shows the
+  engine-hours meter's end reading (*Tach 293.0*); the flight page shows each meter start → end.
+  Readings always show one decimal (*293.0*, not *293*), and an estimated end is marked *≈*.
+- **AXIS engine hours at the end of a flight** are the last tach reading in the log, no longer the
+  start plus the flight's duration. Trends and the Events tach axis use the same figure. An aircraft
+  log whose header lacks its tach reading takes it from the tach channel.
+- **Readings that can't be trusted are left out:** zero, reset or invalid readings, and a reading
+  first or last seen more than three minutes from the recording's edge (a SkyView's CAN engine time
+  that stopped mid-flight, say). Nothing is filled in from the other end.
+- **Insights column:** *info* for a flight with only informational insights, *none* for no findings,
+  and *—* only when the flight hasn't been assessed.
+- **Add recording name** replaces *+ name*.
+
+---
+
 ## 1.3.0 — December 16, 2026
 
 **Dynon SkyView logs**, alongside the Garmin G3X, Garmin Pilot and AXIS logs, and **local times

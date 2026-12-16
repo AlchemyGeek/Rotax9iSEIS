@@ -28,12 +28,13 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["meter", "label", "start", "end", "end_estimated"],
+            "required": ["meter", "label", "start", "end", "primary", "end_estimated"],
             "properties": {
               "meter": { "type": "string" },
               "label": { "type": "string" },
               "start": { "type": ["number", "null"] },
               "end": { "type": ["number", "null"] },
+              "primary": { "type": "boolean" },
               "end_estimated": { "type": "boolean" }
             }
           }

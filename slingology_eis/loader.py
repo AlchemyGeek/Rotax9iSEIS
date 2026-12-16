@@ -232,9 +232,11 @@ class AirframeInfo:
     # AXIS frames are put on a 1 s grid (Spec 01 §6.5); share of rows filled.
     filled_share: float = 0.0
     raw: dict = field(default_factory=dict)
-    # Every hour meter the log records, as read (#8): [{"meter", "label",
-    # "start", "end"}], the one engine_hours comes from first. Empty where
-    # only engine_hours/airframe_hours are known (G3X: operations fills in).
+    # Every hour meter the log records (#8, Spec 01 v0.34 §8.3.1):
+    # [{"meter", "label", "start", "end", "primary"}]. The primary meter, if
+    # any, comes first and engine_hours/engine_hours_end are read from it.
+    # Empty where only engine_hours/airframe_hours are known (G3X:
+    # operations fills in).
     meters: list = field(default_factory=list)
 
     @classmethod
@@ -1063,17 +1065,17 @@ def _load_dynon(data: bytes, filename: str, max_fill_gap_s: float,
         v = v[v > 0]
         return float(v.iloc[-1] if last else v.iloc[0]) if len(v) else None
 
-    tach_col = "Tach Time" if _hours("Tach Time") is not None else "Hobbs Time"
-    meters = [{"meter": m, "label": label, "start": _hours(col), "end": _hours(col, last=True)}
+    # Primary meter (#8 R02): Tach, else Hobbs, as engine_hours always was;
+    # CAN engine time is shown but never primary.
+    meters = [_channel_meter(m, label, st, sess[col])
               for m, label, col in (("tach", "Tach", "Tach Time"), ("engine_time", "CAN engine", "ENGINE TIME (CAN)"),
                                     ("hobbs", "Hobbs", "Hobbs Time"))
-              if _hours(col) is not None]
-    meters.sort(key=lambda m: m["meter"] != ("tach" if tach_col == "Tach Time" else "hobbs"))
+              if col in sess.columns]
+    has = {m["meter"] for m in meters if m and m["start"] is not None}
     info = AirframeInfo(
         aircraft_ident=names["ident"], product="SkyView", software_version=names["firmware"],
         system_id=names["serial"], source_format="dynon",
         airframe_hours=_hours("Hobbs Time"),
-        engine_hours=_hours(tach_col), engine_hours_end=_hours(tach_col, last=True), meters=meters,
         filled_share=float(df.attrs.get("filled_share", 0.0)),
         raw={
             "session": units.index((s, unit_name)) + 1, "sessions": len(units),
@@ -1097,6 +1099,7 @@ def _load_dynon(data: bytes, filename: str, max_fill_gap_s: float,
             "dropped_rows": p.dropped_rows, "download_date": names["date"], "part": names["part"],
         },
     )
+    _set_meters(info, meters, "tach" if "tach" in has else "hobbs")
     df = _finish_frame(df, unit_name)
     # The session's recorded rows, fingerprinted (dynon_version's row
     # hashes, 32 bytes each, in order): what find_duplicate_flights needs
@@ -1321,20 +1324,82 @@ def _load_axis(text: str, filename: str, info: AirframeInfo, max_fill_gap_s: flo
     df["elapsed_s"] = (df["datetime"] - df["datetime"].iloc[0]).dt.total_seconds()
     info.filled_share = filled_share
 
-    # Engine hours: the tach time at the start (the same hour meter the G3X
-    # wrote into its header); there is no airframe-hours field. The aircraft
-    # log's header carries it as tach1Out (equal to its first e1TachTime).
-    if info.source_format == "aircraft_log" and info.engine_hours is not None:
-        pass
-    elif "tach_time_h" in df.columns and df["tach_time_h"].notna().any():
-        info.engine_hours = float(df["tach_time_h"].dropna().iloc[0])
+    # Engine hours: the tach meter (the same hour meter the G3X wrote into
+    # its header); there is no airframe-hours field. The aircraft log's
+    # header carries its readings as tach1Out/tach1In; a reading the header
+    # lacks comes from the e1TachTime channel, as for an SD-card log (#8
+    # R01/R03). engine_hours and engine_hours_end are read from that meter.
+    chan = (_channel_meter("tach", "Tach", df["elapsed_s"], df["tach_time_h"])
+            if "tach_time_h" in df.columns else None)
+    head = {m["meter"]: m for m in info.meters}
+    tach = head.get("tach")
+    if tach is None:
+        tach = chan
+    elif chan is not None:
+        tach = _meter("tach", "Tach", tach["start"] if tach["start"] is not None else chan["start"],
+                      tach["end"] if tach["end"] is not None else chan["end"])
+    _set_meters(info, [tach, head.get("hobbs")], "tach")
     info.airframe_hours = None
-    if info.source_format != "aircraft_log" and "tach_time_h" in df.columns and df["tach_time_h"].notna().any():
-        tach = df["tach_time_h"].dropna()
-        info.meters = [{"meter": "tach", "label": "Tach", "start": float(tach.iloc[0]), "end": float(tach.iloc[-1])}]
 
     _apply_channel_assignments(df, channel_assignments)
     return _finish_frame(df, filename), info
+
+
+# A meter read from a channel gives a flight-boundary reading only when it
+# was seen within this many seconds of the recording's first/last row
+# (#8 R04). 180 s is 0.05 h, half the 0.1 h a reading is shown to, so a
+# kept reading cannot differ from the boundary's by a shown digit. (SkyView
+# CAN engine time appears when the ECU starts reporting, 15–145 s after
+# boot on the owner's 27 flights.)
+METER_EDGE_S = 180.0
+
+
+def _hours_value(x) -> Optional[float]:
+    """A usable hour-meter reading: finite and above zero (0 is an unset meter)."""
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    return v if v == v and v not in (float("inf"), float("-inf")) and v > 0 else None
+
+
+def _meter(meter: str, label: str, start, end) -> Optional[dict]:
+    """One meter entry; None with neither end. An end below the start is a
+    reset or a bad reading, so it is dropped rather than shown."""
+    start, end = _hours_value(start), _hours_value(end)
+    if start is None and end is None:
+        return None
+    if start is not None and end is not None and end < start:
+        end = None
+    return {"meter": meter, "label": label, "start": start, "end": end, "primary": False}
+
+
+def _channel_meter(meter: str, label: str, t, values) -> Optional[dict]:
+    """A meter from a channel: its first and last usable readings, each kept
+    only if seen within METER_EDGE_S of the recording's start or end."""
+    v = pd.to_numeric(pd.Series(list(values)), errors="coerce").map(_hours_value)
+    t = pd.to_numeric(pd.Series(list(t)), errors="coerce")
+    ok = v.notna() & t.notna()
+    if not ok.any():
+        return None
+    first, last = ok.idxmax(), ok[::-1].idxmax()
+    start = v[first] if t[first] - t.dropna().iloc[0] <= METER_EDGE_S else None
+    end = v[last] if t.dropna().iloc[-1] - t[last] <= METER_EDGE_S else None
+    return _meter(meter, label, start, end)
+
+
+def _set_meters(info: "AirframeInfo", meters: list, primary: Optional[str]) -> None:
+    """Record the meters, the primary one first, and read engine_hours and
+    engine_hours_end from it. The primary needs a start reading; without one
+    there is none, and engine_hours stays unknown."""
+    meters = [m for m in meters if m]
+    prim = next((m for m in meters if m["meter"] == primary and m["start"] is not None), None)
+    for m in meters:
+        m["primary"] = m is prim
+    meters.sort(key=lambda m: not m["primary"])
+    info.meters = meters
+    info.engine_hours = prim["start"] if prim else None
+    info.engine_hours_end = prim["end"] if prim else None
 
 
 def _aircraft_log_info(meta_row: str, filename: str) -> AirframeInfo:
@@ -1346,33 +1411,18 @@ def _aircraft_log_info(meta_row: str, filename: str) -> AirframeInfo:
         if "=" in part:
             k, v = part.split("=", 1)
             d[k.strip()] = v.strip()
-    try:
-        eng_h = float(d.get("tach1Out", ""))
-    except ValueError:
-        eng_h = None
-    try:
-        eng_h_end = float(d.get("tach1In", ""))
-    except ValueError:
-        eng_h_end = None
     m = _AIRCRAFT_LOG_NAME.match(Path(filename).name)
-
-    def num(key):
-        try:
-            return float(d.get(key, ""))
-        except ValueError:
-            return None
-    meters = [{"meter": meter, "label": label, "start": num(out_), "end": num(in_)}
-              for meter, label, out_, in_ in (("tach", "Tach", "tach1Out", "tach1In"), ("hobbs", "Hobbs", "hobbsOut", "hobbsIn"))
-              if num(out_) is not None]
-    return AirframeInfo(
+    # Header readings only; _load_axis completes the tach meter from the
+    # channel and sets engine_hours from it.
+    info = AirframeInfo(
         aircraft_ident=m.group(1) if m else "",
         product="AXIS",
-        engine_hours=eng_h,
-        engine_hours_end=eng_h_end,
         airframe_hours=None,
         raw={**d, "_aircraft_log": True},
-        meters=meters,
     )
+    _set_meters(info, [_meter("tach", "Tach", d.get("tach1Out"), d.get("tach1In")),
+                       _meter("hobbs", "Hobbs", d.get("hobbsOut"), d.get("hobbsIn"))], "tach")
+    return info
 
 
 def _aircraft_log_datetime(df: pd.DataFrame) -> pd.Series:

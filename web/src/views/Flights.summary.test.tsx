@@ -18,9 +18,9 @@ vi.mock("../lib/engineClient", () => {
     }),
     listFlightsWithStatus: async () => ({ rows: [
       row({ flight_id: "f_sky", date: "2026-11-28", engine_hours: 293, filename: "sky.csv#s22", insight_count: 1,
-            worst_severity: "info", meter: { meter: "tach", label: "Tach", start: 292.7, end: 293, end_estimated: false } }),
+            worst_severity: "info", meter: { meter: "tach", label: "Tach", start: 292.7, end: 293, primary: true, end_estimated: false } }),
       row({ flight_id: "f_g3x", date: "2026-01-01", engine_hours: 20.3, filename: "log_20260101_120000_TEST.csv",
-            meter: { meter: "engine", label: "Engine", start: 20.1, end: 20.3, end_estimated: true } }),
+            meter: { meter: "engine", label: "Engine", start: 20.1, end: 20.3, primary: true, end_estimated: true } }),
       row({ flight_id: "f_old", date: "2025-06-01", engine_hours: 100, filename: "log_20250601_120000_TEST.csv" }),
     ] }),
     listExclusions: async () => ({ entries: [], summary: {} }),

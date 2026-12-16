@@ -933,9 +933,13 @@ export type FlightRowStatus =
 export interface HourMeter {
   meter: string;
   label: string;
+  /** null where the log has no reading at that boundary (#8 R04). */
   start: number | null;
   end: number | null;
-  end_estimated?: boolean;
+  /** The meter engine_hours_start/end are read from; at most one. */
+  primary: boolean;
+  /** Only the primary meter's end is ever estimated (start + duration). */
+  end_estimated: boolean;
 }
 
 export interface FlightTableRow {
