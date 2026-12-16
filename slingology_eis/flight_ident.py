@@ -373,8 +373,10 @@ def compute(df, phases: list[dict]) -> dict:
         elif lon_med is not None and start_naive is not None:
             tz_source = "longitude"
             std = int(round(lon_med / 15)) * 60
-            dst = end_dst = _dst_at(region, start_naive, std)
+            dst = _dst_at(region, start_naive, std)
             offset = std + (60 if dst else 0)
+            end_dst = _dst_at(region, utc_end, std)          # the arrival may be past a switch
+            end_offset = std + (60 if end_dst else 0)
         else:
             tz_source, offset = "none", 0
         if start_naive is not None:

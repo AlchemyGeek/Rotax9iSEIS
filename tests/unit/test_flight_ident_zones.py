@@ -164,3 +164,14 @@ def test_the_answer_agrees_with_the_iana_database_around_every_2026_switch():
                 got = _flight(code, code, utc.isoformat(sep=" "), minutes=5)["utc_offset"]
                 sign = -1 if got[0] == "-" else 1
                 assert sign * (int(got[1:3]) * 60 + int(got[4:])) == want.total_seconds() // 60, (code, utc)
+
+
+def test_the_longitude_fallback_also_puts_the_arrival_past_a_switch(monkeypatch):
+    # Only reached when no airport near the flight has a zone (none in the
+    # table today): a copy of the table without zones stands in for it.
+    a = dict(FI.airports())
+    a["std"] = np.full(len(a["std"]), np.nan)
+    monkeypatch.setattr(FI, "airports", lambda: a)
+    f = _flight("KSRQ", "KSRQ", "2026-03-08 07:30:00")              # 82.55° W: the longitude says Central; it switches at 08:00 UTC
+    assert f["tz_source"] == "longitude"
+    assert (f["utc_offset"], f["end_utc_offset"]) == ("-06:00", "-05:00")   # CST at departure, CDT on landing
