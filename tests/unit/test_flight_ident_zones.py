@@ -116,3 +116,51 @@ def test_a_logs_own_zone_is_kept():
 def test_every_airport_in_the_table_has_a_zone():
     a = FI.airports()
     assert np.isfinite(a["std"]).all() and all(a["tz"])
+
+
+# ── Daylight saving switches at its hour, not its date ───────────────────────
+
+@pytest.mark.parametrize("utc,local,abbr", [
+    # 8 March 2026: clocks go from 02:00 EST to 03:00 EDT (07:00 UTC).
+    ("2026-03-08 06:15:00", "2026-03-08T01:15:00-05:00", "EST"),
+    ("2026-03-08 06:59:00", "2026-03-08T01:59:00-05:00", "EST"),
+    ("2026-03-08 07:00:00", "2026-03-08T03:00:00-04:00", "EDT"),
+    # 1 November 2026: clocks go from 02:00 EDT back to 01:00 EST (06:00 UTC).
+    ("2026-11-01 05:15:00", "2026-11-01T01:15:00-04:00", "EDT"),
+    ("2026-11-01 05:59:00", "2026-11-01T01:59:00-04:00", "EDT"),
+    ("2026-11-01 06:00:00", "2026-11-01T01:00:00-05:00", "EST"),
+    ("2026-12-12 14:00:00", "2026-12-12T09:00:00-05:00", "EST"),
+])
+def test_us_daylight_saving_switches_at_two_in_the_morning(utc, local, abbr):
+    f = _flight("KSRQ", "KSRQ", utc)
+    assert (f["start_local"], f["tz_abbrev"]) == (local, abbr)
+
+
+def test_a_flight_across_the_switch_lands_in_the_new_time():
+    # Departs 01:30 EST, lands 40 min later at 03:10 EDT.
+    f = _flight("KSRQ", "KSRQ", "2026-03-08 06:30:00")
+    assert (f["start_local"], f["tz_abbrev"]) == ("2026-03-08T01:30:00-05:00", "EST")
+    assert (f["end_local"], f["end_tz_abbrev"]) == ("2026-03-08T03:09:59-04:00", "EDT")
+
+
+@pytest.mark.parametrize("utc,offset", [
+    ("2026-03-29 00:59:00", "+00:00"), ("2026-03-29 01:00:00", "+01:00"),   # UK: 01:00 UTC, last Sunday of March
+    ("2026-10-25 00:59:00", "+01:00"), ("2026-10-25 01:00:00", "+00:00"),   # and of October
+])
+def test_european_daylight_saving_switches_at_one_utc(utc, offset):
+    assert _flight("EGLL", "EGLL", utc)["utc_offset"] == offset
+
+
+def test_the_answer_agrees_with_the_iana_database_around_every_2026_switch():
+    from datetime import datetime, timedelta, timezone
+    from zoneinfo import ZoneInfo
+    for code, tz, days in (("KSRQ", "America/New_York", ("2026-03-08", "2026-11-01")),
+                           ("KPNS", "America/Chicago", ("2026-03-08", "2026-11-01")),
+                           ("EGLL", "Europe/London", ("2026-03-29", "2026-10-25"))):
+        for day in days:
+            for minutes in range(0, 12 * 60, 15):
+                utc = datetime.fromisoformat(day) + timedelta(minutes=minutes)
+                want = utc.replace(tzinfo=timezone.utc).astimezone(ZoneInfo(tz)).utcoffset()
+                got = _flight(code, code, utc.isoformat(sep=" "), minutes=5)["utc_offset"]
+                sign = -1 if got[0] == "-" else 1
+                assert sign * (int(got[1:3]) * 60 + int(got[4:])) == want.total_seconds() // 60, (code, utc)

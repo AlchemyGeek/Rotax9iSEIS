@@ -44,14 +44,14 @@ from __future__ import annotations
 import csv
 import gzip
 import re as _re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
 import numpy as np
 
-IDENT_VERSION = 2   # 2: time zones from the airport table (D25)
+IDENT_VERSION = 3   # 2: time zones from the airport table (D25); 3: DST switches at its hour, not its date
 FILENAME = "ident.json"
 AIRPORT_RADIUS_KM = 3.0
 # The airport whose time zone a flight's start (or end) takes when it didn't
@@ -188,6 +188,25 @@ def _dst(region: Optional[str], day: date) -> bool:
     return False
 
 
+def _dst_at(region: Optional[str], utc: datetime, std_min: int) -> bool:
+    """Daylight saving in force at a UTC instant, by the region's rules:
+    the US and Canada switch at 02:00 local time (on the second Sunday of
+    March, from standard time; on the first Sunday of November, from
+    daylight time), the EU and UK at 01:00 UTC on the last Sundays of
+    March and October. `std_min`: the zone's standard offset."""
+    if not region or region in _NO_DST:
+        return False
+    country = region.split("-")[0]
+    y = utc.year
+    if country in ("US", "CA"):
+        start = datetime.combine(_nth_sunday(y, 3, 2), time(2)) - timedelta(minutes=std_min)
+        end = datetime.combine(_nth_sunday(y, 11, 1), time(2)) - timedelta(minutes=std_min + 60)
+        return start <= utc < end
+    if country in _EU:
+        return datetime.combine(_last_sunday(y, 3), time(1)) <= utc < datetime.combine(_last_sunday(y, 10), time(1))
+    return False
+
+
 def _fmt_offset(minutes: int) -> str:
     sign = "-" if minutes < 0 else "+"
     m = abs(int(minutes))
@@ -202,9 +221,11 @@ def _parse_offset(s: str) -> Optional[int]:
     return None
 
 
-def abbrev(offset_min: int, region: Optional[str], day: date) -> str:
+def abbrev(offset_min: int, region: Optional[str], day: date, dst: Optional[bool] = None) -> str:
+    """The zone's abbreviation. `dst`: whether the offset includes daylight
+    saving, where the caller knows (else judged by the date)."""
     if region and region.split("-")[0] in ("US",) and offset_min % 60 == 0:
-        a = _US_ABBR.get((offset_min // 60, _dst(region, day)))
+        a = _US_ABBR.get((offset_min // 60, _dst(region, day) if dst is None else dst))
         if a:
             return a
     if region and region.split("-")[0] in ("GB", "IE") and offset_min in (0, 60):
@@ -321,6 +342,7 @@ def compute(df, phases: list[dict]) -> dict:
     utc_start = None
     zone = end_zone = ""
     end_offset, end_region = None, region
+    dst = end_dst = None   # known where the offset was worked out here; else judged by date
     if offset is None or (offset == 0 and lon_med is not None and abs(round(lon_med / 15)) >= 1):
         # The clock is UTC (D25): the zone is the departure airport's (or
         # that of the airport nearest the first fix), its arrival time in the
@@ -340,17 +362,19 @@ def compute(df, phases: list[dict]) -> dict:
         def local(z, utc):
             std = int(a["std"][z])
             r = a["region"][z] or None
-            return std + (60 if _dst(r, (utc + timedelta(minutes=std)).date()) else 0), r
+            dst = _dst_at(r, utc, std)
+            return std + (60 if dst else 0), r, dst
 
         if z_dep is not None and utc_start is not None:
             tz_source, zone = "airport", a["tz"][z_dep]
-            offset, region = local(z_dep, utc_start)
-            end_offset, end_region = local(z_arr, utc_end)
+            offset, region, dst = local(z_dep, utc_start)
+            end_offset, end_region, end_dst = local(z_arr, utc_end)
             end_zone = a["tz"][z_arr]
         elif lon_med is not None and start_naive is not None:
             tz_source = "longitude"
             std = int(round(lon_med / 15)) * 60
-            offset = std + (60 if _dst(region, start_naive.date()) else 0)
+            dst = end_dst = _dst_at(region, start_naive, std)
+            offset = std + (60 if dst else 0)
         else:
             tz_source, offset = "none", 0
         if start_naive is not None:
@@ -372,9 +396,9 @@ def compute(df, phases: list[dict]) -> dict:
         "max_altitude_ft": float(np.nanmax(alt)) if np.isfinite(alt).any() else None,
         "start_local": start_naive.isoformat(timespec="seconds") + off if start_naive else None,
         "end_local": end_naive.isoformat(timespec="seconds") + end_off if end_naive else None,
-        "utc_offset": off, "tz_source": tz_source, "tz_abbrev": abbrev(offset, region, day),
+        "utc_offset": off, "tz_source": tz_source, "tz_abbrev": abbrev(offset, region, day, dst),
         "tz_zone": zone or None,
-        "end_utc_offset": end_off, "end_tz_abbrev": abbrev(end_offset, end_region, end_day),
+        "end_utc_offset": end_off, "end_tz_abbrev": abbrev(end_offset, end_region, end_day, end_dst),
         "end_tz_zone": end_zone or zone or None,
         "local_date": day.isoformat() if start_naive else None,
     }

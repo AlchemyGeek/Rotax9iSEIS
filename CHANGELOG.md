@@ -64,7 +64,8 @@ its version. Flight identification is recomputed too (local time, see below).
   Honolulu UTC−11.
 - The bundled airport table now carries each airport's IANA zone and standard offset. A flight's
   local time is its departure airport's zone (else the nearest airport's, within 150 km), with
-  daylight saving by region as before. Its arrival time is in the arrival airport's zone. The
+  daylight saving by region, switching at its hour (02:00 local in the US and Canada, 01:00 UTC
+  in Europe) rather than at midnight. Its arrival time is in the arrival airport's zone. The
   longitude remains as a labelled fallback, UTC without GPS.
 - G3X logs carry their own zone and are unchanged. Stored flights' identification is recomputed
   on the next Sync.
