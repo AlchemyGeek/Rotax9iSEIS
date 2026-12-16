@@ -200,7 +200,7 @@ def test_load_directory_persists_ground_session_exclusion(tmp_path):
     assert recorded["entries"][0]["filename"] == "log_20260101_120000_TEST.csv"
 
 
-def test_load_directory_short_flight_below_min_duration(tmp_path):
+def test_load_directory_keeps_a_short_flight(tmp_path):
     logs_dir, ws_dir = tmp_path / "logs", tmp_path / "ws"
     logs_dir.mkdir()
     ws_dir.mkdir()
@@ -210,10 +210,10 @@ def test_load_directory_short_flight_below_min_duration(tmp_path):
 
     flights = load_directory(str(logs_dir), workspace_dir=ws_dir, verbose=False)
 
-    assert flights == []
-    entry = exclusions.load_exclusions(ws_dir)["entries"][0]
-    assert entry["category"] == "short_flight"
-    assert "min" in entry["reason"]
+    # Spec 02 v0.30: a short flight is a flight (held out of the reference
+    # set when filed), no longer a skipped log.
+    assert len(flights) == 1
+    assert exclusions.load_exclusions(ws_dir)["entries"] == []
 
 
 def test_load_directory_short_flight_rule_disabled_by_zero_config(tmp_path, monkeypatch):

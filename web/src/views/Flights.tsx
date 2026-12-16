@@ -62,6 +62,7 @@ const STATUS_LABEL: Record<FlightRowStatus, string> = {
   missing: "Missing log",
   folder_unreachable: "Folder unreachable",
   ground_session: "Ground session",
+  short_flight: "Short flight",
   unreadable: "Unreadable",
 };
 
@@ -72,6 +73,7 @@ const STATUS_COLOR: Record<FlightRowStatus, string> = {
   missing: "var(--severity-warning)",
   folder_unreachable: "var(--severity-warning)",
   ground_session: "var(--text-tertiary)",
+  short_flight: "var(--text-secondary)",
   unreadable: "var(--severity-limit)",
 };
 

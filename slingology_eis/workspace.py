@@ -847,6 +847,8 @@ def file_uploaded(ws_dir: Path, content: bytes, imp: "ImportRecord", fa) -> None
             save_sources(ws_dir, FlightSources(flight_id=fa.flight_id, imports=[imp]))
         if imp.recording and not existing:
             save_flight_analysis(ws_dir, fa)
+        if not existing:
+            hold_out_short_flights(ws_dir, [fa])   # Spec 02 v0.30
     except Exception:
         if created_file:
             kept.unlink(missing_ok=True)
@@ -2733,6 +2735,11 @@ async def scan_workspace_async(
         migrate_limit_annotations(ws_dir, fa, fresh)
         result.reanalyzed_flight_ids.append(fid)
 
+    # Spec 02 v0.30: a new short flight starts out of the reference set.
+    if result.new_flight_ids:
+        hold_out_short_flights(ws_dir, [fa for fid in result.new_flight_ids
+                                        if (fa := load_flight_analysis(ws_dir, fid)) is not None])
+
     # Spec 16 §4.4: flight identification facts (route, local times,
     # takeoffs and landings) for every flight lacking them — new,
     # re-analysed, or stored before they existed. Facts, not analysis.
@@ -2765,15 +2772,32 @@ def scan_workspace(*args, **kwargs):
     return run_now(scan_workspace_async(*args, **kwargs))
 
 
-GROUND_RUNS_REVIEWED = "ground_runs_reviewed"
+GROUND_RUNS_REVIEWED = "admission_reviewed"
+
+
+def hold_out_short_flights(ws_dir: Path, fas) -> list[str]:
+    """Newly filed flights airborne for less than min_flight_duration_min
+    are held out of the reference set (a FleetSelection exclusion with a
+    reason), once, when filed: the pilot's *In reference* toggle includes
+    one, and it stays included. Spec 02 v0.30 §5.11.2."""
+    from .limits import resolve_min_flight_duration_min as _min
+    n = _min()
+    out = []
+    for fa in fas:
+        if _exclusions.is_short_flight(fa, n):
+            exclude_flight(ws_dir, fa.flight_id, _exclusions.SHORT_FLIGHT_REASON.format(n=n))
+            out.append(fa.flight_id)
+    return out
 
 
 async def reopen_ground_runs_async(ws_dir: Path, sources: Callable = DISK,
                                    file_upload: Optional[Callable] = None) -> list[str]:
-    """One-time migration (#8, Spec 02 §5.11.2): before ground runs were
-    kept as flights, every session with no airborne phase was skipped as
-    a ground session, engine running or not. This re-reads each such
-    automatic entry and, where the engine ran, removes it:
+    """One-time migration (#8, Spec 02 §5.11.2): before ground runs and
+    short flights were kept as flights, every session with no airborne
+    phase was skipped as a ground session, engine running or not, and
+    every flight under min_flight_duration_min as a short flight. This
+    re-reads each such automatic entry and, for a short flight or a
+    ground session whose engine ran, removes it:
     - a log in a watched folder then comes back through the scan as a
       new log (Sync's *Analyze*), filed as a ground run;
     - an uploaded log, read from the workspace's kept copy, is handed to
@@ -2794,7 +2818,7 @@ async def reopen_ground_runs_async(ws_dir: Path, sources: Callable = DISK,
     unsettled = False
     uploads: list[tuple[bytes, str]] = []
     for e in list(data.get("entries", [])):
-        if e.get("source") != "auto" or e.get("category") != "ground_session" or e.get("user_override"):
+        if e.get("source") != "auto" or e.get("category") not in ("ground_session", "short_flight") or e.get("user_override"):
             continue
         fn = e["filename"]
         content, uploaded = None, False
@@ -2819,7 +2843,7 @@ async def reopen_ground_runs_async(ws_dir: Path, sources: Callable = DISK,
             df, _info = load_log_bytes(content, fn)
         except Exception:
             continue
-        if not _exclusions.engine_ran(df):
+        if e["category"] == "ground_session" and not _exclusions.engine_ran(df):
             continue
         if uploaded and file_upload is None:
             unsettled = True

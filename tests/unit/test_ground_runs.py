@@ -112,3 +112,55 @@ def test_uploading_a_skipped_ground_run_again_files_it_and_clears_the_entry(isol
     assert r["classification"] == "new"
     assert [x["status"] for x in _rows(ctx)] == ["ground_session"]
     assert host.dispatch("list_exclusions", {}, ctx)["entries"] == []
+
+
+# ── Short flights (Spec 02 v0.30 rule 2) ─────────────────────────────────────
+
+def _short():
+    """A SkyView flight airborne about 5 minutes: under the 10-minute minimum."""
+    return _skyview_n(n_cruise=200)
+
+
+def _skyview_n(n_cruise):
+    from .test_hour_meters import _skyview as base  # noqa: F401  (same builder, shorter cruise)
+    from .test_server import _flying_rows
+    from .test_dynon_loader import _csv as csv_, _session as session_
+    prof = _flying_rows(n_cruise=n_cruise) + [(2000, 10, 100.0, 0)] * 30 + [(0, 0, 100.0, 0)] * 5
+
+    def values(i, _st):
+        rpm, ias, alt, vs = prof[i]
+        return {"TACH (CAN)": rpm, "RPM L": rpm, "Indicated Airspeed (knots)": ias, "Pressure Altitude (ft)": alt,
+                "Vertical Speed (ft/min)": vs, "FLOW (CAN)": 6.5 if rpm else 0}
+    return csv_(session_(len(prof), anchor="2026-12-08 17:00:10", values=values))
+
+
+def test_a_short_flight_is_a_flight_held_out_of_reference(isolated_packaged_home):  # noqa: F811
+    ctx = _ctx()
+    host.dispatch("create_workspace", {"name": "sf", "engine_model": "912iS"}, ctx)
+    host.dispatch("import_files", {"files": [{"content": _short(), "filename": NAME}]}, ctx)
+    row, = _rows(ctx)
+    assert row["status"] == "short_flight" and row["in_baselines"] is False
+    assert row["excluded_reason"] == "short flight — under 10 airborne minutes"
+    assert host.dispatch("list_exclusions", {}, ctx)["entries"] == []
+    # The pilot includes it: it joins the reference set and stays there.
+    host.dispatch("include_flight", {"flight_id": row["flight_id"]}, ctx)
+    row, = _rows(ctx)
+    assert (row["status"], row["in_baselines"]) == ("short_flight", True)
+
+
+def test_a_skipped_short_flight_is_reopened(isolated_packaged_home):  # noqa: F811
+    ctx = _ctx()
+    host.dispatch("create_workspace", {"name": "sf", "engine_model": "912iS"}, ctx)
+    host.dispatch("import_files", {"files": [{"content": _one_file(_skyview(), _short()), "filename": NAME}]}, ctx)
+    d = ctx["workspace_dir"]
+    short = next(r for r in _rows(ctx) if r["status"] == "short_flight")
+    ws.remove_flight(d, short["flight_id"])
+    data = X.load_exclusions(d)
+    data["entries"].append({"filename": short["filename"], "source": "auto", "category": "short_flight",
+                            "reason": "below minimum flight duration (5 min < 10 min)", "excluded_at": "", "user_override": False})
+    data.pop(ws.GROUND_RUNS_REVIEWED, None)
+    X.save_exclusions(d, data)
+    host.dispatch("scan_workspace", {"analyze": False}, ctx)
+    statuses = sorted(r["status"] for r in _rows(ctx))
+    assert statuses == ["analyzed", "short_flight"]
+    assert X.load_exclusions(d)["entries"] == []

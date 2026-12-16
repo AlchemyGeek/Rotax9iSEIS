@@ -301,18 +301,35 @@ def is_ground_run(fa) -> bool:
 
 
 def drop_auto_ground_session(workspace_dir: Path, filename: str, source_key: Optional[str] = None) -> bool:
-    """An automatic `ground_session` entry for a log now admitted as a ground
-    run (Spec 02 v0.30): removed, so the Skipped list doesn't also show the
-    flight. Only the app's own entry for this recording; one the pilot made
-    or overrode is theirs to keep. Returns whether one was removed."""
+    """An automatic `ground_session` or `short_flight` entry for a log now
+    admitted (a ground run or a short flight, Spec 02 v0.30): removed, so
+    the Skipped list doesn't also show the flight. Only the app's own entry
+    for this recording; one the pilot made or overrode is theirs to keep.
+    Returns whether one was removed."""
     data = load_exclusions(workspace_dir)
     e = _find_entry(data, filename)
-    if (e is None or e.get("source") != "auto" or e.get("category") != "ground_session"
+    if (e is None or e.get("source") != "auto" or e.get("category") not in ("ground_session", "short_flight")
             or e.get("user_override") or (source_key and e.get("source_key") not in (None, source_key))):
         return False
     data["entries"].remove(e)
     save_exclusions(workspace_dir, data)
     return True
+
+
+def airborne_min(fa) -> float:
+    """A stored flight's airborne minutes, from its phase segments."""
+    phases = fa.get("phases") if isinstance(fa, dict) else getattr(fa, "phases", None)
+    return sum(float(p["end_s"]) - float(p["start_s"]) for p in (phases or [])
+               if p.get("phase") in AIRBORNE_PHASES) / 60.0
+
+
+def is_short_flight(fa, min_flight_duration_min: int) -> bool:
+    """A flight airborne for less than min_flight_duration_min (but airborne):
+    a flight, held out of the reference set when filed (Spec 02 v0.30)."""
+    return min_flight_duration_min > 0 and 0 < airborne_min(fa) < min_flight_duration_min
+
+
+SHORT_FLIGHT_REASON = "short flight — under {n} airborne minutes"
 
 
 def classify_for_auto_exclusion(
@@ -349,14 +366,10 @@ def classify_for_auto_exclusion(
     if not check_short_flight_and_gap:
         return None, None
 
-    if min_flight_duration_min > 0:
-        airborne_min = sum(
-            seg["duration_s"] for seg in phase_summary(df).to_dict("records")
-            if seg["phase"] in AIRBORNE_PHASES
-        ) / 60.0
-        if airborne_min < min_flight_duration_min:
-            return "short_flight", (f"below minimum flight duration "
-                                     f"({airborne_min:.0f} min < {min_flight_duration_min} min)")
+    # A short flight (airborne, under min_flight_duration_min) is no longer
+    # skipped: it is a flight, held out of the reference set when filed
+    # (Spec 02 v0.30; workspace.hold_out_short_flights). Pattern work is
+    # flying — the owner's 8.6-minute circuit was being hidden.
 
     gap = df["datetime"].diff().max()
     if pd.notna(gap) and gap > pd.Timedelta(minutes=5):

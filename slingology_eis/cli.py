@@ -332,6 +332,18 @@ def _load_flight_analyses(
         except Exception as e:
             _log(f"  ✗ {fname}: {e}", quiet)
     _distinct_recording_ids(fas, sources)
+    # Spec 02 v0.30: a short flight starts out of the reference set; a
+    # workspace that has filed it decides (the pilot may have included it).
+    from .limits import resolve_min_flight_duration_min as _min
+    n = _min()
+    filed = set(_workspace.list_flight_ids(workspace_dir)) if workspace_dir else set()
+    held = {e["flight_id"] for e in _workspace.load_selection(workspace_dir).excluded} if workspace_dir else set()
+    have = {e["flight_id"] for e in excluded}
+    for fa in fas:
+        if fa.flight_id in have or not _exclusions.is_short_flight(fa, n):
+            continue
+        if fa.flight_id not in filed or fa.flight_id in held:
+            excluded.append({"flight_id": fa.flight_id, "reason": _exclusions.SHORT_FLIGHT_REASON.format(n=n)})
     return fas, excluded, sources
 
 
@@ -519,6 +531,17 @@ def _write_workspace(
         fleet_dir = workspace_dir / "fleet"
         fleet_dir.mkdir(parents=True, exist_ok=True)
         (fleet_dir / "analysis.json").write_text(_json_serialize.dumps(fleet.to_dict(), indent=2))
+
+
+def _airborne_min(df) -> float:
+    from .phases import phase_summary
+    return sum(seg["duration_s"] for seg in phase_summary(df).to_dict("records")
+               if seg["phase"] in AIRBORNE_PHASES) / 60.0
+
+
+def _min_flight() -> int:
+    from .limits import resolve_min_flight_duration_min
+    return resolve_min_flight_duration_min()
 
 
 def _load_or_build_fleet(logs_dir: Path, workspace_dir: Path, engine_cfg: dict, engine_name: str, quiet: bool) -> FleetAnalysis:
@@ -754,6 +777,7 @@ def cmd_flights(args) -> int:
             # #8, Spec 02 v0.30: no airborne phase, engine running — a flight,
             # but never in baselines.
             "ground_run": "phase" in df.columns and not df["phase"].isin(AIRBORNE_PHASES).any(),
+            "short_flight": "phase" in df.columns and 0 < _airborne_min(df) < _min_flight(),
         })
     included_rows.sort(key=lambda r: r["date"])
 
@@ -797,7 +821,8 @@ def cmd_flights(args) -> int:
     print(f"{ident} — " + "  ·  ".join(header_bits))
     print("─" * 70)
     for r in included_rows:
-        where = "ground run — not in baselines" if r["ground_run"] else "✓ in baselines"
+        where = ("ground run — not in baselines" if r["ground_run"]
+                 else "short flight — out of baselines unless included" if r["short_flight"] else "✓ in baselines")
         print(f"{r['date']}  {r['filename']:<32}  {r['duration_min']:>3} min  {where}")
 
     if args.show_excluded:

@@ -923,7 +923,8 @@ export type FlightRowStatus =
   | "needs_reanalysis"
   | "missing"
   | "folder_unreachable"
-  | "ground_session"
+  | "ground_session" // Spec 02 v0.30: a ground run (no airborne phase, engine running) — never in reference
+  | "short_flight"   // Spec 02 v0.30: airborne under min_flight_duration_min — held out of reference when filed
   | "unreadable";
 
 // A needs_analysis row has no results yet: flight_id, duration, insights

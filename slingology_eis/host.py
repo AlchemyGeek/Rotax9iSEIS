@@ -1242,6 +1242,7 @@ async def op_list_flights_with_status(params: dict, ctx: dict) -> Any:
     # Spec 03 v0.17 §5.1: work waiting for the pilot's go-ahead — logs found
     # in the folders but not analysed, and flights analysed by an older engine.
     pending_logs, stale_ids = (await ws.pending_work_async(workspace_dir, _sources(ctx))) if ctx.get("active_workspace_id") else ([], [])
+    min_flight_min = resolve_min_flight_duration_min()
     stale = set(stale_ids)
 
     from . import flight_ident as fi
@@ -1279,6 +1280,9 @@ async def op_list_flights_with_status(params: dict, ctx: dict) -> Any:
             # #8: a ground run is a flight, shown as a ground session and
             # never in the reference set (update_fleet leaves it out).
             status = "ground_session"
+        elif _exclusions.is_short_flight(fa, min_flight_min):
+            # Spec 02 v0.30: a flight, held out of reference when filed.
+            status = "short_flight"
 
         h = fa.header
         # The import the analysis comes from (Spec 02 v0.16 §5.7): the
