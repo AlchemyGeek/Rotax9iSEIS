@@ -12,7 +12,9 @@ import pytest
 from slingology_eis import host, loader as L, workspace as ws
 
 from .test_dynon_loader import NAME, _csv, _session
-from .test_server import _flying_rows, isolated_packaged_home  # noqa: F401
+from slingology_eis.log_sources import DiskLogSource, DiskSources
+
+from .test_server import _flying_log_bytes, _flying_rows, isolated_packaged_home  # noqa: F401
 
 LATER = NAME.replace("12-12", "12-13")
 
@@ -179,3 +181,53 @@ def test_an_uploaded_analysed_import_with_a_stale_head_still_yields_to_a_longer_
     src = ws.load_sources(d, fid)
     assert ws.analysed_import(src).filename == LATER and ws.list_flight_ids(d) == [fid]
     assert all(ws.head_is_current(i.recording) for i in src.imports)
+
+
+class _Costly(DiskLogSource):
+    """A folder read like Drive: a read is a download, so the scan settles
+    an unchanged file from its inventory. Counts the files it reads."""
+    costly_reads = True
+    reads: list = []
+
+    async def aread(self, relative_path):
+        _Costly.reads.append(relative_path)
+        return await super().aread(relative_path)
+
+
+class _CostlySources(DiskSources):
+    def __call__(self, folder):
+        return _Costly(folder.path)
+
+
+def test_a_stale_longer_copy_on_a_costly_source_is_refreshed_for_reconciliation(isolated_packaged_home, tmp_path):  # noqa: F811
+    # As the test above, but the complete download is on a source the scan
+    # doesn't read when its inventory says it's unchanged (Drive): the
+    # reconciliation refreshes that head too, reading only what it compares.
+    ctx = host.new_context(log_sources=_CostlySources(), emit_progress=lambda s, u: None,
+                           deliver_file=lambda p, n: str(p))
+    host.dispatch("create_workspace", {"name": "B1", "engine_model": "912iS"}, ctx)
+    d = ctx["workspace_dir"]
+    rows = _flight_4hz()
+    fid = host.dispatch("import_files", {"files": [{"content": _csv(rows[:PARTIAL]), "filename": NAME}]},
+                        ctx)["results"][0]["flight_id"]
+    partial_analysis = (d / "flights" / fid / "analysis.json").read_bytes()
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / LATER).write_bytes(_csv(rows))
+    (logs / "log_20260101_120000_TEST.csv").write_bytes(_flying_log_bytes())     # another flight, unrelated
+    host.dispatch("add_log_folder", {"path": str(logs)}, ctx)
+    host.dispatch("scan_workspace", {}, ctx)
+    assert ws.analysed_import(ws.load_sources(d, fid)).filename == LATER
+    (d / "flights" / fid / "analysis.json").write_bytes(partial_analysis)
+    p = d / "flights" / fid / "sources.json"
+    doc = json.loads(p.read_text())
+    for imp in doc["imports"]:
+        imp["recording"].pop("v")
+        imp["recording"]["session"] = "0" * 64
+    p.write_text(json.dumps(doc))
+
+    _Costly.reads = []
+    host.dispatch("scan_workspace", {}, ctx)
+    src = ws.load_sources(d, fid)
+    assert ws.analysed_import(src).filename == LATER and all(ws.head_is_current(i.recording) for i in src.imports)
+    assert "log_20260101_120000_TEST.csv" not in _Costly.reads                 # nothing unrelated downloaded

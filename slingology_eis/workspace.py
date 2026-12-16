@@ -2493,16 +2493,23 @@ async def scan_workspace_async(
                 continue
             longer = [i for i in src.imports if i.recording and i.source_key in found_by_key
                       and i.recording["rows"] > chosen.recording["rows"]]
-            if longer and not head_is_current(chosen.recording):
-                # An uploaded import is never read by the walk, so a head
-                # from before B1 is refreshed here, from verified bytes.
-                original = await read_import_async(ws_dir, fid, chosen, sources)
-                if original is None:
-                    continue
-                chosen.recording = dynon_version(original, chosen.filename)
+            # Heads from before B1 are refreshed here, from verified bytes,
+            # on both sides: an uploaded import is never read by the walk,
+            # and a costly source (Drive) settles an unchanged file from its
+            # inventory without reading it. Only imports this comparison
+            # needs are read, once per workspace upgrade.
+            stale = [i for i in [chosen] + longer if longer and not head_is_current(i.recording)]
+            for imp in stale:
+                original = await read_import_async(ws_dir, fid, imp, sources)
+                if original is not None:
+                    imp.recording = dynon_version(original, imp.filename)
                 del original
+            if stale:
                 save_sources(ws_dir, src)
-            longer = [i for i in longer if i.recording["session"] == chosen.recording["session"]]
+            if not head_is_current(chosen.recording):
+                continue
+            longer = [i for i in longer if head_is_current(i.recording)
+                      and i.recording["session"] == chosen.recording["session"]]
             if len(longer) != 1:
                 continue
             imp = longer[0]
