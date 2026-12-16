@@ -192,7 +192,10 @@ caveats and the per-slice rows. In a notebook each returns a `Result`: `print(r)
 - **Other servers the owner may have connected** — a maintenance-records application (SlingologyMX or another)
   can be present in this conversation as its own server, beside EIS. Use it for *what changed* questions: what
   was done between two dates, the firmware or part installed at the time of a flight, when a bulletin was
-  completed. Cite each record by its date and id. A record is the owner's fact, not an EIS measurement: it goes
+  completed. Call its `record_types` first: it says what kinds of record exist and their fields; use only
+  those. Cite each record by its date and id. An equipment record's software version is the *current* one —
+  never present it as what was installed during a past flight; that evidence is a dated maintenance record
+  (a software update entry) or nothing. A record is the owner's fact, not an EIS measurement: it goes
   into *How this was done* and the question's *Scope and qualifications*, never into *Findings*. When the
   notebook relies on such a fact, copy it into the aircraft's notes with `aircraft_note_append` — one dated
   line with its source (`{"date": "2026-11-09", "text": "APL-SB-23 Rev 6 completed; AC300 firmware 2.4",
