@@ -1193,8 +1193,15 @@ async def op_import_files(params: dict, ctx: dict) -> Any:
     all_fas = _load_workspace_flights(workspace_dir) + new_fas
     # de-dupe in case a file was re-imported in the same batch as an existing one
     by_id = {fa.flight_id: fa for fa in all_fas}
-    fleet = update_fleet(list(by_id.values()), engine_config=_engine_config_for(workspace_dir))
-    _write_workspace(workspace_dir, list(by_id.values()), fleet)
+    if ctx.get("active_workspace_id"):
+        # The fleet as a scan leaves it (R3): every flight but the ones left
+        # out of the baseline, with the workspace's baseline configuration
+        # and filters, and its shift history kept.
+        _write_workspace(workspace_dir, list(by_id.values()), None)
+        fleet = ws.rebuild_fleet(workspace_dir)
+    else:
+        fleet = update_fleet(list(by_id.values()), engine_config=_engine_config_for(workspace_dir))
+        _write_workspace(workspace_dir, list(by_id.values()), fleet)
 
     if ctx.get("active_workspace_id"):
         manifest = ws.load_manifest(workspace_dir)

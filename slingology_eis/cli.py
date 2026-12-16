@@ -369,6 +369,14 @@ def _recording_order(fas, sources) -> list[int]:
     return sorted(range(len(fas)), key=key)
 
 
+def _dynon_version(data: bytes, name: str) -> Optional[dict]:
+    from .loader import dynon_version
+    try:
+        return dynon_version(data, name)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _distinct_recording_ids(fas, sources) -> None:
     """Divergent SkyView recordings sharing a lookup head would share a
     flight id. Give each such later one the id workspace.match_recording
@@ -420,12 +428,25 @@ def _import_run(workspace_dir: Path, fas: list[FlightAnalysis], sources: list[tu
     plain, plain_sources = [], []
     for n in _recording_order(fas, sources):
         fa, (path, name) = fas[n], sources[n]
+        # The bytes kept must be the bytes analysed (R2): a file replaced or
+        # still being copied since its analysis is left out, never filed
+        # beside an analysis of other bytes.
+        try:
+            data = path.read_bytes()
+        except OSError as e:
+            _log(f"  ✗ {name}: can't be read now ({e}); not imported", quiet)
+            continue
+        if unit_source_key(data, name) != (fa.source_keys or [None])[0]:
+            print(f"  ✗ {name} changed while it was being imported; not imported. Import it again.",
+                  file=sys.stderr)
+            continue
         version = _unit_version(path, name)
+        if version is not None and path.stat().st_size != len(data):
+            version = None if not _is_dynon(data) else _dynon_version(data, name)   # cache is for other bytes
         if version is None:
             plain.append(fa)
-            plain_sources.append((path, name))
+            plain_sources.append((path, name, data))
             continue
-        data = path.read_bytes()
         imp = _workspace.uploaded_import(data, name, unit_source_key(data, name), "dynon", recording=version)
         ambiguous: list = []
         fid, placed = run_now(_workspace.place_recording(workspace_dir, _DISK_SOURCES, data, imp, fa.flight_id,
@@ -446,18 +467,25 @@ def _import_run(workspace_dir: Path, fas: list[FlightAnalysis], sources: list[tu
                   f"(flight {fid}); it stays where it is, flagged as ambiguous.", file=sys.stderr)
         filed[fid] = fa
     flights = list(filed.values()) + plain
-    # The fleet is the workspace's, as an upload rebuilds it: flights from
-    # earlier imports stay in it, each once.
-    by_id = {fa.flight_id: fa for fa in _workspace.load_all_flight_analyses(workspace_dir)}
-    by_id.update((fa.flight_id, fa) for fa in plain)
-    fleet = update_fleet(list(by_id.values()), excluded=excluded, engine_config=engine_cfg)
-    _write_workspace(workspace_dir, plain, fleet, plain_sources)
+    _write_workspace(workspace_dir, plain, None, plain_sources)
+    # The fleet is the workspace's (R3), computed as the app computes it:
+    # every flight stored here, each once, less the flights left out of the
+    # baseline (and this run's dropped duplicates), with the workspace's
+    # baseline configuration and filters.
+    left_out = list(_workspace.load_selection(workspace_dir).excluded)
+    # A dropped duplicate is listed only when it isn't a flight kept here
+    # (a partial download shares its complete one's id): it removes nothing.
+    known = {e["flight_id"] for e in left_out} | set(_workspace.list_flight_ids(workspace_dir))
+    left_out += [e for e in excluded if e["flight_id"] not in known]
+    has_manifest = (workspace_dir / "manifest.json").is_file()
+    fleet = _workspace.fleet_for_exclusions(workspace_dir, left_out, engine_config=None if has_manifest else engine_cfg)
+    _workspace.save_fleet_analysis(workspace_dir, fleet)
     return fleet, flights
 
 
 def _write_workspace(
-    workspace_dir: Path, fas: list[FlightAnalysis], fleet: FleetAnalysis,
-    sources: Optional[list[tuple[Path, str]]] = None,
+    workspace_dir: Path, fas: list[FlightAnalysis], fleet: Optional[FleetAnalysis],
+    sources: Optional[list[tuple]] = None,
 ) -> None:
     """
     A deliberately minimal subset of Spec 02's eventual workspace layout
@@ -484,10 +512,12 @@ def _write_workspace(
             src = sources[n][0]
             dest = d / src.name
             if not dest.exists():
-                dest.write_bytes(src.read_bytes())
-    fleet_dir = workspace_dir / "fleet"
-    fleet_dir.mkdir(parents=True, exist_ok=True)
-    (fleet_dir / "analysis.json").write_text(_json_serialize.dumps(fleet.to_dict(), indent=2))
+                # The bytes the caller verified against the analysis, else the file.
+                dest.write_bytes(sources[n][2] if len(sources[n]) > 2 else src.read_bytes())
+    if fleet is not None:
+        fleet_dir = workspace_dir / "fleet"
+        fleet_dir.mkdir(parents=True, exist_ok=True)
+        (fleet_dir / "analysis.json").write_text(_json_serialize.dumps(fleet.to_dict(), indent=2))
 
 
 def _load_or_build_fleet(logs_dir: Path, workspace_dir: Path, engine_cfg: dict, engine_name: str, quiet: bool) -> FleetAnalysis:

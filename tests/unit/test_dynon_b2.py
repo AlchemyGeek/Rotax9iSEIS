@@ -291,3 +291,47 @@ def test_a_version_bump_reanalyses_a_skyview_flight_from_the_same_import(tmp_pat
     monkeypatch.setattr(ws, "__version__", "99.0.0")
     assert fid in ws.scan_workspace(d, reg).reanalyzed_flight_ids
     assert ws.load_sources(d, fid).selected_key == selected
+
+
+# ── R2: the bytes kept are the bytes analysed ────────────────────────────────
+
+@pytest.mark.parametrize("skyview", [True, False])
+def test_a_file_replaced_during_a_cli_import_is_left_out(tmp_path, capsys, skyview):
+    from slingology_eis.limits import load_engine_config
+    logs, workspace = tmp_path / "logs", tmp_path / "ws"
+    logs.mkdir()
+    name = _name(12) if skyview else "log_20260101_120000_TEST.csv"
+    first, then = (_csv(C), _csv(A)) if skyview else (_flying_log_bytes(date="2026-01-01"),
+                                                      _flying_log_bytes(date="2026-01-01", n_cruise=900))
+    (logs / name).write_bytes(first)
+    fas, excluded, sources = cli._load_flight_analyses(logs, load_engine_config("912iS"), "912iS", True)
+    (logs / name).write_bytes(then)                     # replaced after its analysis, before it is filed
+    capsys.readouterr()
+    _fleet, flights = cli._import_run(workspace, fas, sources, excluded, load_engine_config("912iS"), True)
+    assert flights == [] and ws.list_flight_ids(workspace) == []
+    assert "changed while it was being imported" in capsys.readouterr().err
+
+
+# ── R3: the workspace's own baseline choices survive an import ────────────────
+
+def test_a_cli_import_keeps_a_flight_left_out_of_the_baseline_out(tmp_path):
+    logs, workspace = tmp_path / "logs", tmp_path / "ws"
+    logs.mkdir()
+    (logs / _name(12)).write_bytes(_csv(A))
+    _cli_import(workspace, logs, logs / _name(12))
+    left_out, = ws.list_flight_ids(workspace)
+    ws.save_selection(workspace, ws.FleetSelection(excluded=[{"flight_id": left_out, "reason": "test"}]))
+    (logs / "log_20260101_120000_TEST.csv").write_bytes(_flying_log_bytes())
+    _cli_import(workspace, logs, logs / "log_20260101_120000_TEST.csv")
+    assert left_out not in _fleet_ids(workspace) and len(_fleet_ids(workspace)) == 1
+
+
+def test_an_upload_keeps_a_flight_left_out_of_the_baseline_out(isolated_packaged_home):  # noqa: F811
+    ctx = host.new_context(log_sources=ws.DISK, emit_progress=lambda s, u: None, deliver_file=lambda p, n: str(p))
+    host.dispatch("create_workspace", {"name": "R3", "engine_model": "912iS"}, ctx)
+    up = lambda name, data: host.dispatch("import_files", {"files": [{"content": data, "filename": name}]}, ctx)  # noqa: E731
+    left_out = up(_name(12), _csv(A))["results"][0]["flight_id"]
+    host.dispatch("exclude_flight", {"flight_id": left_out, "reason": "test"}, ctx)
+    assert left_out not in _fleet_ids(ctx["workspace_dir"])
+    up("log_20260101_120000_TEST.csv", _flying_log_bytes())
+    assert left_out not in _fleet_ids(ctx["workspace_dir"]) and len(_fleet_ids(ctx["workspace_dir"])) == 1

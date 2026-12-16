@@ -1196,19 +1196,22 @@ def delete_shift_event(ws_dir: Path, event_id: str) -> list[dict]:
     return filtered
 
 
-def fleet_for_exclusions(ws_dir: Path, excluded: list[dict], baseline_config: Optional[dict] = None) -> FleetAnalysis:
+def fleet_for_exclusions(ws_dir: Path, excluded: list[dict], baseline_config: Optional[dict] = None,
+                         engine_config: Optional[dict] = None) -> FleetAnalysis:
     """The workspace fleet as it would be with exactly `excluded` left out
     — nothing saved, no shift history. rebuild_fleet's own computation,
     and the Spec 14 §7.1 exclude/include preview's (v0.6). A
     `baseline_config` replaces the stored one (a changed setting's live
-    effect, Spec 14 v0.13)."""
+    effect, Spec 14 v0.13). `engine_config` stands in for the manifest's
+    engine where a workspace has none (one only the CLI has written)."""
     selection = load_selection(ws_dir)
     excluded_ids = {e["flight_id"] for e in excluded}
     included = [fa for fa in load_all_flight_analyses(ws_dir) if fa.flight_id not in excluded_ids]
     return update_fleet(
         included, excluded=excluded,
         baseline_config=baseline_config if baseline_config is not None else selection.baseline_config,
-        engine_config=load_engine_config(load_manifest(ws_dir).engine_model),
+        engine_config=engine_config if engine_config is not None
+        else load_engine_config(load_manifest(ws_dir).engine_model),
         filters=load_filters(ws_dir)["filters"],
     )
 
