@@ -278,6 +278,43 @@ def exclusion_summary(exclusions: dict) -> dict:
     return counts
 
 
+# A ground run (#8, Spec 02 v0.3x §5.11.2): no airborne phase, but the
+# engine ran — RPM above this. 500 rpm is below any idle and above the
+# starter's cranking speed and sensor noise.
+ENGINE_RUNNING_RPM = 500
+
+
+def engine_ran(df: pd.DataFrame) -> bool:
+    """Whether the log's RPM ever passed ENGINE_RUNNING_RPM. A log with no
+    RPM at all (avionics on, engine monitor off) did not."""
+    if "rpm" not in df.columns:
+        return False
+    return bool((pd.to_numeric(df["rpm"], errors="coerce") > ENGINE_RUNNING_RPM).any())
+
+
+def is_ground_run(fa) -> bool:
+    """A stored flight with no airborne phase: a ground run kept as a flight
+    (the engine ran). Shown with status *Ground session* and never part of
+    the fleet or the reference set (Spec 02 §5.11.2)."""
+    phases = fa.get("phases") if isinstance(fa, dict) else getattr(fa, "phases", None)
+    return bool(phases) and not any(p.get("phase") in AIRBORNE_PHASES for p in phases)
+
+
+def drop_auto_ground_session(workspace_dir: Path, filename: str, source_key: Optional[str] = None) -> bool:
+    """An automatic `ground_session` entry for a log now admitted as a ground
+    run (Spec 02 v0.30): removed, so the Skipped list doesn't also show the
+    flight. Only the app's own entry for this recording; one the pilot made
+    or overrode is theirs to keep. Returns whether one was removed."""
+    data = load_exclusions(workspace_dir)
+    e = _find_entry(data, filename)
+    if (e is None or e.get("source") != "auto" or e.get("category") != "ground_session"
+            or e.get("user_override") or (source_key and e.get("source_key") not in (None, source_key))):
+        return False
+    data["entries"].remove(e)
+    save_exclusions(workspace_dir, data)
+    return True
+
+
 def classify_for_auto_exclusion(
     df: pd.DataFrame, min_flight_duration_min: int, check_short_flight_and_gap: bool = True,
 ) -> tuple[Optional[str], Optional[str]]:
@@ -302,7 +339,12 @@ def classify_for_auto_exclusion(
     second hand-written copy of this logic invites.
     """
     if not any(p in AIRBORNE_PHASES for p in df["phase"].unique()):
-        return "ground_session", "no airborne phase detected"
+        # A ground run (the engine ran) is kept as a flight, shown as a
+        # ground session and kept out of the fleet; only a session in which
+        # the engine never ran is skipped (#8, Spec 02 §5.11.2).
+        if engine_ran(df):
+            return None, None
+        return "ground_session", "no airborne phase detected; engine not running"
 
     if not check_short_flight_and_gap:
         return None, None

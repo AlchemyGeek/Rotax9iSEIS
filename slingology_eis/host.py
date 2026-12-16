@@ -227,6 +227,10 @@ async def _classify_ingest(content: bytes, filename: str, workspace_dir: Path, s
         if _exclusions.is_excluded(filename, _exclusions.load_exclusions(workspace_dir), key):
             return {"classification": category, "filename": filename, "reason": reason}
         # else: this exact filename was already overridden -> falls through, becomes a flight below.
+    else:
+        # A ground run (Spec 02 v0.30) skipped before ground runs were kept,
+        # uploaded again: it is filed now, so its old entry goes.
+        _exclusions.drop_auto_ground_session(workspace_dir, filename, key)
 
     fid = _compute_flight_id(flight_fingerprint(df, info))
     if version:
@@ -1266,6 +1270,10 @@ async def op_list_flights_with_status(params: dict, ctx: dict) -> Any:
             status = "folder_unreachable"
         elif fid in stale:
             status = "needs_reanalysis"
+        elif _exclusions.is_ground_run(fa):
+            # #8: a ground run is a flight, shown as a ground session and
+            # never in the reference set (update_fleet leaves it out).
+            status = "ground_session"
 
         h = fa.header
         # The import the analysis comes from (Spec 02 v0.16 §5.7): the
@@ -1285,7 +1293,7 @@ async def op_list_flights_with_status(params: dict, ctx: dict) -> Any:
             "insight_count": len(insights),
             "worst_severity": worst,
             "event_counts": event_counts,
-            "in_baselines": fid not in excluded,
+            "in_baselines": None if _exclusions.is_ground_run(fa) else fid not in excluded,
             "excluded_reason": excluded.get(fid),
             "status": status,
             "different_tail_number": src.different_tail_number if src else None,
@@ -1477,9 +1485,8 @@ def op_delete_shift_event(params: dict, ctx: dict) -> Any:
     return {"shift_history": ws.delete_shift_event(ctx["workspace_dir"], params["event_id"])}
 
 
-# Engine running (#8 ground runs): RPM above this. 500 rpm is below any
-# idle and above the starter's cranking speed and sensor noise.
-ENGINE_RUNNING_RPM = 500
+# Engine running (#8 ground runs): one threshold, the classifier's.
+ENGINE_RUNNING_RPM = _exclusions.ENGINE_RUNNING_RPM
 
 
 async def _enrich_exclusion_entry(entry: dict, manifest: Optional["ws.WorkspaceManifest"], sources,
@@ -2278,6 +2285,9 @@ async def op_scan_workspace(params: dict, ctx: dict) -> Any:
     new_keys = set() if not analyze else (set(params["source_keys"]) if params.get("source_keys") is not None else None)
     reanalyze_ids = set() if not analyze else (set(params["flight_ids"]) if params.get("flight_ids") is not None else None)
 
+    # #8: ground runs skipped before they were kept as flights come back
+    # once — folder logs through this scan, uploaded ones filed here.
+    await _reopen_ground_runs(ctx)
     _emit(ctx, "scan", {"active": True, "phase": "starting"})
     try:
         result = await ws.scan_workspace_async(workspace_dir, ctx["registry_path"], on_progress=on_progress, sources=_sources(ctx),
@@ -2287,6 +2297,19 @@ async def op_scan_workspace(params: dict, ctx: dict) -> Any:
     if result.reanalyzed_flight_ids or result.new_flight_ids:
         ws.rebuild_fleet(workspace_dir)
     return result.to_dict()
+
+
+async def _reopen_ground_runs(ctx: dict) -> list[str]:
+    """ws.reopen_ground_runs_async, with an uploaded ground run filed as a
+    re-upload of its session would be (op_import_files)."""
+    if not ctx.get("active_workspace_id"):
+        return []
+
+    async def file_upload(content: bytes, filename: str) -> None:
+        base, _ = split_session_name(filename)
+        await op_import_files({"files": [{"content": content, "filename": base}]}, ctx)
+
+    return await ws.reopen_ground_runs_async(ctx["workspace_dir"], _sources(ctx), file_upload)
 
 
 def op_get_scan_progress(params: dict, ctx: dict) -> Any:

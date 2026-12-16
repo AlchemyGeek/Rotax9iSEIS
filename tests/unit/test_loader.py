@@ -185,7 +185,9 @@ def test_load_directory_persists_ground_session_exclusion(tmp_path):
     logs_dir, ws_dir = tmp_path / "logs", tmp_path / "ws"
     logs_dir.mkdir()
     ws_dir.mkdir()
-    rows = [{"rpm": 2000.0, "ias_kt": 8.0, "baro_alt_ft": 100.0, "vs_fpm": 0.0} for _ in range(60)]
+    # Avionics on, engine off: a skipped ground session (an engine run with
+    # no airborne phase is a ground run, a flight — Spec 02 v0.30 §5.11.2).
+    rows = [{"rpm": 0.0, "ias_kt": 0.0, "baro_alt_ft": 100.0, "vs_fpm": 0.0} for _ in range(60)]
     timestamps = list(pd.date_range("2026-01-01 12:00:00", periods=len(rows), freq="1s"))
     (logs_dir / "log_20260101_120000_TEST.csv").write_bytes(_flight_csv_bytes(rows, timestamps))
 
@@ -262,7 +264,7 @@ def test_load_directory_respects_user_override(tmp_path):
     logs_dir, ws_dir = tmp_path / "logs", tmp_path / "ws"
     logs_dir.mkdir()
     ws_dir.mkdir()
-    rows = [{"rpm": 2000.0, "ias_kt": 8.0, "baro_alt_ft": 100.0, "vs_fpm": 0.0} for _ in range(60)]
+    rows = [{"rpm": 0.0, "ias_kt": 0.0, "baro_alt_ft": 100.0, "vs_fpm": 0.0} for _ in range(60)]
     timestamps = list(pd.date_range("2026-01-01 12:00:00", periods=len(rows), freq="1s"))
     filename = "log_20260101_120000_TEST.csv"
     (logs_dir / filename).write_bytes(_flight_csv_bytes(rows, timestamps))
@@ -279,7 +281,7 @@ def test_load_directory_respects_user_override(tmp_path):
 
 
 def test_load_directory_without_workspace_dir_does_not_persist(tmp_path):
-    rows = [{"rpm": 2000.0, "ias_kt": 8.0, "baro_alt_ft": 100.0, "vs_fpm": 0.0} for _ in range(60)]
+    rows = [{"rpm": 0.0, "ias_kt": 0.0, "baro_alt_ft": 100.0, "vs_fpm": 0.0} for _ in range(60)]
     timestamps = list(pd.date_range("2026-01-01 12:00:00", periods=len(rows), freq="1s"))
     (tmp_path / "log_20260101_120000_TEST.csv").write_bytes(_flight_csv_bytes(rows, timestamps))
 

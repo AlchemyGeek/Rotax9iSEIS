@@ -2765,6 +2765,88 @@ def scan_workspace(*args, **kwargs):
     return run_now(scan_workspace_async(*args, **kwargs))
 
 
+GROUND_RUNS_REVIEWED = "ground_runs_reviewed"
+
+
+async def reopen_ground_runs_async(ws_dir: Path, sources: Callable = DISK,
+                                   file_upload: Optional[Callable] = None) -> list[str]:
+    """One-time migration (#8, Spec 02 §5.11.2): before ground runs were
+    kept as flights, every session with no airborne phase was skipped as
+    a ground session, engine running or not. This re-reads each such
+    automatic entry and, where the engine ran, removes it:
+    - a log in a watched folder then comes back through the scan as a
+      new log (Sync's *Analyze*), filed as a ground run;
+    - an uploaded log, read from the workspace's kept copy, is handed to
+      `file_upload(content, filename)` to be filed as a re-upload would.
+      Without `file_upload` (the CLI) an uploaded one is left skipped.
+    Entries the user made or overrode, and logs that can't be read now,
+    are left alone. Runs until every entry has been settled; then the
+    exclusions file is marked and it never runs again. Returns the
+    filenames reopened."""
+    data = _exclusions.load_exclusions(ws_dir)
+    if data.get(GROUND_RUNS_REVIEWED):
+        return []
+    try:
+        manifest = load_manifest(ws_dir)
+    except (FileNotFoundError, OSError):
+        return []
+    reopened: list[str] = []
+    unsettled = False
+    uploads: list[tuple[bytes, str]] = []
+    for e in list(data.get("entries", [])):
+        if e.get("source") != "auto" or e.get("category") != "ground_session" or e.get("user_override"):
+            continue
+        fn = e["filename"]
+        content, uploaded = None, False
+        log = await find_log_file_by_name_async(manifest, fn, sources)
+        if log is not None:
+            try:
+                content = await log.aread_bytes()
+            except LogUnavailable:
+                unsettled = True
+                continue
+        else:
+            for path in uploaded_copies(ws_dir, fn):
+                b = path.read_bytes()
+                if not e.get("source_key") or e["source_key"] == unit_source_key(b, fn):
+                    content, uploaded = b, True
+                    break
+        if content is None:
+            continue          # nothing to read, now or later: stays skipped
+        if e.get("source_key") and e["source_key"] != unit_source_key(content, fn):
+            continue          # a different recording now: the scan judges it afresh
+        try:
+            df, _info = load_log_bytes(content, fn)
+        except Exception:
+            continue
+        if not _exclusions.engine_ran(df):
+            continue
+        if uploaded and file_upload is None:
+            unsettled = True
+            continue
+        data["entries"].remove(e)
+        reopened.append(fn)
+        if uploaded:
+            uploads.append((content, fn))
+    if not unsettled:
+        data[GROUND_RUNS_REVIEWED] = True
+    if reopened or not unsettled:
+        _exclusions.save_exclusions(ws_dir, data)
+    # One filing per uploaded file: filing it files every reopened session.
+    filed: set[str] = set()
+    for content, fn in uploads:
+        base, _ = split_session_name(fn)
+        if base not in filed:
+            filed.add(base)
+            await file_upload(content, fn)
+    return reopened
+
+
+def reopen_ground_runs(*args, **kwargs):
+    """`reopen_ground_runs_async` driven to the end at once (disk sources)."""
+    return run_now(reopen_ground_runs_async(*args, **kwargs))
+
+
 async def reclassify_existing_flights_async(ws_dir: Path, sources: Callable = DISK) -> list[dict]:
     """
     One-time migration helper, not run automatically by scan_workspace():

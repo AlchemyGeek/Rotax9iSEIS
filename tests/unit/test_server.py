@@ -515,12 +515,14 @@ def test_analyze_flight_synthetic_log(server):
     assert set(d["result"]["available_channels"]) == {"rpm", "oil_temp_f"}
 
 
-def test_ingest_ground_session_detection(server):
-    # RPM never exceeds 3000 and there's no ias_kt column -> ground session
+def test_ingest_ground_run_detection(server):
+    # No ias_kt column, so it never flies; but its engine runs, so it is a
+    # ground run — a new flight, not a skipped ground session (Spec 02
+    # v0.30 §5.11.2; the engine-off case is in test_ground_runs).
     b64 = base64.b64encode(_SYNTHETIC_LOG).decode()
     d = rpc(server, "ingest_log", {"content_base64": b64, "filename": "log_20260101_120000_TEST.csv"})
     assert d["ok"]
-    assert d["result"]["classification"] == "ground_session"
+    assert d["result"]["classification"] == "new"
 
 
 def test_import_files_then_list_and_get_flight(server):

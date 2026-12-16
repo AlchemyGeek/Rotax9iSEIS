@@ -1,13 +1,10 @@
 import type { ExclusionEntry } from "../types/contract";
 
-// #8 ground runs: a skipped ground session says whether the engine ran.
-// Only from an enriched entry (listExclusions with enrich); an entry the
-// server couldn't open says nothing.
-
-/** The badge: "Ground run" for a ground session with the engine running. */
-export function skippedBadge(e: ExclusionEntry, categoryLabel: string): string {
-  return e.category === "ground_session" && e.engine_ran ? "Ground run" : categoryLabel;
-}
+// #8: a skipped ground session says why — the engine never ran, or the log
+// has no engine data. (A ground run with the engine running is a flight,
+// Spec 02 v0.30; one still skipped is an entry the pilot made or one not
+// yet reopened.) Only from an enriched entry (listExclusions with enrich);
+// an entry the server couldn't open says nothing.
 
 /** "Engine ran 8 min · peak 3,537 rpm" / "Engine not running" /
  *  "No engine data — avionics on, engine off"; null when unknown. */

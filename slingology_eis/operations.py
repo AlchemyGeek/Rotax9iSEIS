@@ -942,6 +942,11 @@ def update_fleet(
     from .fleet import baseline, baseline_stratified, outliers, trend, trend_stratified
     from . import trends as _trends
 
+    # A ground run (no airborne phase) is a flight but never fleet data:
+    # its ground temperatures and pressures would skew every baseline
+    # (#8, Spec 02 §5.11.2). Left out here, so every caller agrees.
+    from .exclusions import is_ground_run
+    flight_analyses = [fa for fa in flight_analyses if not is_ground_run(fa)]
     excluded = excluded or []
     expected_cyl = (engine_config or {}).get("expected_hot_cylinder")
     baseline_config = baseline_config or dict(DEFAULT_BASELINE_CONFIG)

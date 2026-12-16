@@ -53,15 +53,22 @@ COLS = HEADER.split(",")
 NAME = "2026-12-12-N000DY-SN00001-17.6.0.30385-USER_LOG_DATA.csv"
 T = pd.Timestamp
 
-# A running engine, as the ECU (CAN, °F) and the analog senders (°C) report it.
+# The engine's readings, as the ECU (CAN, °F) and the analog senders (°C)
+# report them — RPM 0: a session of these alone is a SkyView *ground
+# session*, avionics on and the engine not running, which is skipped
+# (Spec 02 v0.30 §5.11.2). RUNNING adds the RPM of an idling engine: a
+# session that runs it is a ground run, which is a flight.
 ENGINE = {
-    "TACH (CAN)": 2000, "RPM L": 1995, "RPM R": 2005, "OIL PRES (CAN)": 55, "Oil Pressure (PSI)": 55,
+    "TACH (CAN)": 0, "RPM L": 0, "RPM R": 0, "OIL PRES (CAN)": 55, "Oil Pressure (PSI)": 55,
     "OIL TEMP (CAN)": 185, "Oil Temp (deg C)": 85, "COOLNT (CAN)": 160, "Manifold Pressure (inHg)": 15.0,
     "MAP (CAN)": 7, "FLOW (CAN)": 1.5, "Total Fuel Flow (gal/hr)": 1.5, "Fuel Pressure (PSI)": 40.5,
     "EGT 1 (CAN)": 1200, "EGT 2 (CAN)": 1210, "EGT 3 (CAN)": 1190, "EGT 4 (CAN)": 1205,
     "Indicated Airspeed (knots)": 0, "Pressure Altitude (ft)": 100, "Barometer Setting (inHg)": 29.92,
     "Vertical Speed (ft/min)": 0, "OAT (deg C)": 20, "Volts 1": 13.8, "Tach Time": 293.4, "Hobbs Time": 384.8,
 }
+
+
+RUNNING = {"TACH (CAN)": 2000, "RPM L": 1995, "RPM R": 2005}
 
 
 def _row(st: float, **vals) -> str:
@@ -279,7 +286,7 @@ def test_a_hole_longer_than_five_seconds_stays_missing():
 def test_can_channels_are_preferred_and_analog_fills_their_gaps():
     def values(i, _st):
         if i < 5:
-            return {}
+            return dict(RUNNING)
         # CAN gone silent: the analog senders carry on.
         return {"TACH (CAN)": None, "OIL TEMP (CAN)": None, "OIL PRES (CAN)": None, "FLOW (CAN)": None,
                 "RPM L": 2100, "Oil Temp (deg C)": 90, "Oil Pressure (PSI)": 50, "Total Fuel Flow (gal/hr)": 1.2,
@@ -341,7 +348,7 @@ def _throttle(fuel):
     100 ft pressure altitude; `fuel(map_inhg)` is the logged fuel pressure."""
     def values(i, _st):
         map_ = 15.0 if (i // 30) % 2 == 0 else 28.0
-        return {"Manifold Pressure (inHg)": map_, "Fuel Pressure (PSI)": round(fuel(map_), 2)}
+        return {**RUNNING, "Manifold Pressure (inHg)": map_, "Fuel Pressure (PSI)": round(fuel(map_), 2)}
     return values
 
 

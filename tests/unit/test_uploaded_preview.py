@@ -18,8 +18,13 @@ def _ctx():
     return host.new_context(log_sources=ws.DISK, emit_progress=lambda s, u: None, deliver_file=lambda p, n: str(p))
 
 
-def _ground_only():
-    return _csv(_session(120, anchor="2026-11-28 18:00:00"))
+ENGINE_OFF = {"TACH (CAN)": 0, "RPM L": 0, "RPM R": 0, "FLOW (CAN)": 0, "Total Fuel Flow (gal/hr)": 0}
+
+
+def _ground_only(engine_off=True):
+    """Avionics on, engine off: still a skipped ground session (Spec 02
+    v0.30); with the engine running it would be a ground run, a flight."""
+    return _csv(_session(120, anchor="2026-11-28 18:00:00", values=(lambda i, st: ENGINE_OFF) if engine_off else None))
 
 
 def test_a_skipped_session_of_an_uploaded_file_previews(isolated_packaged_home):  # noqa: F811
@@ -61,8 +66,7 @@ def test_the_skipped_list_describes_an_uploaded_session(isolated_packaged_home):
     _upload_flight_and_ground(ctx)
     e, = host.dispatch("list_exclusions", {"enrich": True}, ctx)["entries"]
     assert e["date"] == "2026-11-28" and e["duration_min"] == 2 and e["airborne_min"] == 0
-    assert e["engine_data"] is True
-    assert e["engine_ran"] == (e["max_rpm"] > host.ENGINE_RUNNING_RPM)
+    assert (e["engine_data"], e["engine_ran"], e["max_rpm"]) == (True, False, 0)
 
 
 def test_include_files_a_skipped_session_from_the_kept_copy(isolated_packaged_home):  # noqa: F811

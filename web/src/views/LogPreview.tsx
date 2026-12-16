@@ -7,7 +7,7 @@ import { getEngineClient } from "../lib/engineClient";
 import { useTimeline } from "../lib/useTimeline";
 import { ECU_CLASS_LABEL } from "../lib/casEvent";
 import { EXCLUSION_CATEGORY_COLOR, EXCLUSION_CATEGORY_LABEL } from "../lib/exclusions";
-import { engineLine, skippedBadge } from "../lib/skippedEngine";
+import { engineLine } from "../lib/skippedEngine";
 import { SOURCE_FORMAT_LABEL, filledShareText } from "../lib/sourceFormat";
 import type { EcuClassification, ExclusionEntry, FlightAnalysis, LogSourceFormat } from "../types/contract";
 
@@ -136,7 +136,7 @@ export function LogPreview() {
                 <h1 className="mono" style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>{filename}</h1>
                 {entry && (
                   <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 8px", borderRadius: 10, border: `1px solid ${EXCLUSION_CATEGORY_COLOR[entry.category]}`, color: EXCLUSION_CATEGORY_COLOR[entry.category] }}>
-                    {skippedBadge(entry, EXCLUSION_CATEGORY_LABEL[entry.category])}
+                    {EXCLUSION_CATEGORY_LABEL[entry.category]}
                   </span>
                 )}
               </div>

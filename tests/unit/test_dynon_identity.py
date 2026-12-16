@@ -11,7 +11,7 @@ import pytest
 
 from slingology_eis import host, loader as L, workspace as ws
 
-from .test_dynon_loader import NAME, _csv, _session
+from .test_dynon_loader import RUNNING, NAME, _csv, _session
 from slingology_eis.log_sources import DiskLogSource, DiskSources
 
 from .test_server import _flying_log_bytes, _flying_rows, isolated_packaged_home  # noqa: F401
@@ -51,7 +51,8 @@ def test_the_lookup_head_and_prefix_check_hold_at_every_length(cadence, n):
 def test_a_whole_download_s_digest_is_unchanged():
     # Stored digests (sources.json, exclusions, Drive manifests) stay valid:
     # this is the digest the loader before B1 gave the same bytes.
-    rows = _session(300, anchor="2026-12-11 14:00:00", cadence=0.25, st0=0.10)
+    # The engine running, as the fixture's rows were when the digest was taken.
+    rows = _session(300, anchor="2026-12-11 14:00:00", cadence=0.25, st0=0.10, values=lambda i, st: RUNNING)
     assert L.dynon_version(_csv(rows), NAME)["digest"] == \
         "afb47aebb2d439c9713b10df2ded6781cf9cc332ed43b01bc1ffc404d3ba3cfa"
 

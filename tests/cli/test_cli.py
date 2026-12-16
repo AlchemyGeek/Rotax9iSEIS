@@ -346,10 +346,12 @@ def test_flights_lists_ground_session_and_persists_exclusion(synthetic_logs_dir,
     assert rc == 0
     d = json.loads(capsys.readouterr().out)
     # The shared synthetic fixture has no ias_kt/baro_alt_ft — RPM alone
-    # never clears TAXI -> TAKEOFF_ROLL, so it's a ground session.
-    assert d["included"] == []
-    assert d["excluded_summary"]["ground_session"] == 1
-    assert (workspace / "exclusions.json").exists()
+    # never clears TAXI -> TAKEOFF_ROLL, so it never flies; its engine ran,
+    # so it is a ground run: listed, marked, never in baselines (Spec 02
+    # v0.30 §5.11.2) — not an excluded ground session.
+    run, = d["included"]
+    assert run["ground_run"] is True
+    assert d["excluded_summary"]["ground_session"] == 0
 
 
 def test_flights_without_show_excluded_omits_excluded_detail(synthetic_logs_dir, tmp_path, capsys):
@@ -360,7 +362,7 @@ def test_flights_without_show_excluded_omits_excluded_detail(synthetic_logs_dir,
     d = json.loads(capsys.readouterr().out)
     assert d["excluded"] is None
     # The header summary is always present, regardless of --show-excluded.
-    assert d["excluded_summary"]["ground_session"] == 1
+    assert d["excluded_summary"] == {**d["excluded_summary"], "ground_session": 0}
 
 
 @requires_flight_logs

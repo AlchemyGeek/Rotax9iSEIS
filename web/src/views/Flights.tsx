@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { engineLine, skippedBadge } from "../lib/skippedEngine";
+import { engineLine } from "../lib/skippedEngine";
 import { NewWorkspaceChoices } from "../components/NewWorkspace";
 import { ImportWorkspaceDialog } from "../components/ImportWorkspaceDialog";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -1600,7 +1600,7 @@ export function Flights() {
                           border: `1px solid ${EXCLUSION_CATEGORY_COLOR[e.category]}`, color: EXCLUSION_CATEGORY_COLOR[e.category],
                           flexShrink: 0,
                         }}>
-                          {skippedBadge(e, EXCLUSION_CATEGORY_LABEL[e.category])}
+                          {EXCLUSION_CATEGORY_LABEL[e.category]}
                         </span>
                         <span className="mono" style={{ fontSize: 12 }}>{e.filename}</span>
                       </div>

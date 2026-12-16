@@ -5,6 +5,7 @@ entries, pins and shift history key on it); the 912iS is not
 turbocharged, so nothing a pilot reads about this limit on a 912iS may say
 "boost". The 915iS/916iS keep "Overboost" and their wording unchanged.
 """
+import dataclasses
 import json
 import re
 
@@ -95,7 +96,11 @@ def test_a_profile_without_wording_reads_as_before():
 def _analysed(engine):
     cfg = load_engine_config(engine)
     fa = analyze_flight(_LOG, "log_20260101_120000_TEST.csv", cfg, engine)
-    fleet = update_fleet([fa], engine_config=cfg)
+    # The log has RPM and MAP only, so phase detection never sees it
+    # airborne: a ground run, which the fleet leaves out (Spec 02 v0.30).
+    # This test is about wording, so it stands in for a flight there.
+    as_flight = dataclasses.replace(fa, phases=[{"phase": "CRUISE", "start_s": 0.0, "end_s": 900.0}])
+    fleet = update_fleet([as_flight], engine_config=cfg)
     insights = evaluate_insights(fa, fleet, _RULES).to_dict()
     register = _help.load_register() or {"topics": []}
     panels = build_trends_panels(fleet, register, set(), engine_config=cfg)

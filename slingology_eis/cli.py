@@ -22,6 +22,7 @@ from . import exclusions as _exclusions
 from . import serialize as _json_serialize
 from . import data_location as _data_location
 from . import workspace as _workspace
+from .phases import AIRBORNE_PHASES
 from .contract import content_hash
 from .limits import _resolve_engine_name, limit_catalog, load_engine_config
 from .loader import deduplicate_flights, find_duplicate_flights, flight_fingerprint
@@ -750,6 +751,9 @@ def cmd_flights(args) -> int:
             "filename": df["_source_file"].iloc[0],
             "duration_min": round((end - start).total_seconds() / 60),
             "aircraft_ident": info.aircraft_ident,
+            # #8, Spec 02 v0.30: no airborne phase, engine running — a flight,
+            # but never in baselines.
+            "ground_run": "phase" in df.columns and not df["phase"].isin(AIRBORNE_PHASES).any(),
         })
     included_rows.sort(key=lambda r: r["date"])
 
@@ -781,7 +785,8 @@ def cmd_flights(args) -> int:
         return 0
 
     ident = included_rows[0]["aircraft_ident"] if included_rows else "?"
-    header_bits = [f"{len(included_rows)} flights"]
+    runs = sum(1 for r in included_rows if r["ground_run"])
+    header_bits = [f"{len(included_rows) - runs} flights"] + ([f"{runs} ground run{'s' if runs != 1 else ''}"] if runs else [])
     for cat, label in [("ground_session", "ground session"), ("short_flight", "short flight"),
                         ("corrupt_log", "corrupt log")]:
         n = summary.get(cat, 0)
@@ -792,7 +797,8 @@ def cmd_flights(args) -> int:
     print(f"{ident} — " + "  ·  ".join(header_bits))
     print("─" * 70)
     for r in included_rows:
-        print(f"{r['date']}  {r['filename']:<32}  {r['duration_min']:>3} min  ✓ in baselines")
+        where = "ground run — not in baselines" if r["ground_run"] else "✓ in baselines"
+        print(f"{r['date']}  {r['filename']:<32}  {r['duration_min']:>3} min  {where}")
 
     if args.show_excluded:
         print("\n--- Excluded (not in baselines, unless overridden) ---")
@@ -989,6 +995,8 @@ def cmd_import_workspace(args) -> int:
         if answer not in ("y", "yes"):
             print("Not analysed. Sync from the app, or run this import's workspace through `import`, later.")
             return 0
+    # #8: ground runs once skipped come back (folder logs only here).
+    _workspace.reopen_ground_runs(ws_dir, sources=_DISK_SOURCES)
     result = _workspace.scan_workspace(ws_dir, registry_path, sources=_DISK_SOURCES)
     if result.new_flight_ids or result.reanalyzed_flight_ids:
         _workspace.rebuild_fleet(ws_dir)
