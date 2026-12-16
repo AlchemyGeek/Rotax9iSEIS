@@ -575,21 +575,29 @@ def _session_anchors(p: _DynonParse, filename: str) -> dict:
     return memo
 
 
+def _gps_start(sess: pd.DataFrame) -> Optional[pd.Timestamp]:
+    """A session's start from its GPS clock (_gps_anchor), on UTC."""
+    a = _gps_anchor(sess)
+    if a is None:
+        return None
+    # A session that ended before the receiver learnt the leap seconds is
+    # still on GPS time: 18 s ahead of the display's System Time (UTC).
+    # Seen on a log downloaded mid-session.
+    sod = _system_time_anchor(sess)
+    if sod is not None:
+        ahead = ((a - a.normalize()).total_seconds() - sod + 43200) % 86400 - 43200
+        if abs(ahead - _GPS_UTC_LEAP_S) <= 2:
+            a -= pd.Timedelta(seconds=_GPS_UTC_LEAP_S)
+    return a
+
+
 def _compute_session_anchors(p: _DynonParse, name_date: str) -> dict:
     out = {}
     spans = {}
     for s in p.sessions:
         sess = p.session(s)
-        a = _gps_anchor(sess)
+        a = _gps_start(sess)
         if a is not None:
-            # A session that ended before the receiver learnt the leap
-            # seconds is still on GPS time: 18 s ahead of the display's
-            # System Time (UTC). Seen on a log downloaded mid-session.
-            sod = _system_time_anchor(sess)
-            if sod is not None:
-                ahead = ((a - a.normalize()).total_seconds() - sod + 43200) % 86400 - 43200
-                if abs(ahead - _GPS_UTC_LEAP_S) <= 2:
-                    a -= pd.Timedelta(seconds=_GPS_UTC_LEAP_S)
             out[s] = (a, "gps")
             spans[s] = (a, a + pd.Timedelta(seconds=float(sess["Session Time"].iloc[-1])))
     for k, s in enumerate(p.sessions):
@@ -936,6 +944,17 @@ def _dynon_versions(flights: list, idxs: list[int]) -> list[list[int]]:
     return groups
 
 
+# 2: the lookup head of a GPS-timed session leaves out its start (B1). A
+# stored version without "v" has the older head; its digest is unchanged.
+RECORDING_VERSION = 2
+
+
+def same_recording(a: Optional[dict], b: Optional[dict]) -> bool:
+    """Two version records describe the same recording: same rows, same
+    digest. The lookup head is a hint and may predate RECORDING_VERSION."""
+    return bool(a and b) and a["rows"] == b["rows"] and a["digest"] == b["digest"]
+
+
 def dynon_version(data: bytes, filename: str, count: Optional[int] = None) -> dict:
     """Evidence for one version, or for verifying a shorter version's entire prefix.
 
@@ -954,22 +973,36 @@ def dynon_version(data: bytes, filename: str, count: Optional[int] = None) -> di
     s = units[idx - 1][0]
     rows = p.rows[s]
     start, clock = _session_anchors(p, base)[s]
+    if count is not None and clock == "gps":
+        # Checking whether a shorter download is this one's beginning: its
+        # start came from its own (fewer) GPS rows, so take it from the same
+        # rows here (B1). Elsewhere the start stays the whole session's.
+        start = _gps_start(p.session(s).iloc[:count]) or start
     names = dynon_name_info(base)
     context = (names["ident"], names["serial"], p.header_hash, p.can_temp_unit, start.isoformat())
     # Repeated identical starts in a single artifact cannot safely be
     # reconciled by prefix. Keep their file-local selectors distinct.
     if any(other != s and anchor == start for other, (anchor, _) in _session_anchors(p, base).items()):
         context += (unit_source_key(data, filename),)
-    digest = hashlib.sha256(repr(context).encode())
     # Do not infer an extension from an unanchored clock, a continuation,
     # a short fragment, or a recording with no aircraft/device identity.
     strong = (clock == "gps" and names["serial"] and len(rows) >= 32
               and p.frame["Session Time"].iat[rows[0]] <= 10)
-    digest.update(p.row_hashes[rows[:32]].tobytes())
-    head = digest.hexdigest()
+    head_rows = p.row_hashes[rows[:32]].tobytes()
+    digest = hashlib.sha256(repr(context).encode())
+    digest.update(head_rows)
     digest.update(p.row_hashes[rows[32:count]].tobytes())
     full = digest.hexdigest()
-    return {"session": head if strong else full, "rows": len(rows), "digest": full}
+    if not strong:
+        return {"session": full, "rows": len(rows), "digest": full, "v": RECORDING_VERSION}
+    # The lookup head leaves out the GPS start (B1): it is rounded from the
+    # median of the session's later GPS rows, so it can move by a second as
+    # a download grows, and a partial and a complete download would never
+    # be compared. The first rows' own GPS times still tell recordings
+    # apart; the digest, which proves identity, keeps the start.
+    head = hashlib.sha256(repr(context[:4] + ("gps",) + context[5:]).encode())
+    head.update(head_rows)
+    return {"session": head.hexdigest(), "rows": len(rows), "digest": full, "v": RECORDING_VERSION}
 
 
 def _load_dynon(data: bytes, filename: str, max_fill_gap_s: float,

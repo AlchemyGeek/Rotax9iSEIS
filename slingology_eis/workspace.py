@@ -59,6 +59,7 @@ from .loader import (
     flight_id as _compute_flight_id,
     load_log_bytes,
     log_units, log_unit_dates, dynon_name_info, dynon_version, unit_source_key, is_dynon_header,
+    RECORDING_VERSION, same_recording,
     split_session_name,
     source_key as _source_key,
 )
@@ -117,7 +118,7 @@ def selected_imports(src: "FlightSources") -> list:
     if chosen is None:
         return []
     return [chosen] + [i for i in src.imports if i is not chosen and chosen.recording
-                       and i.recording == chosen.recording]
+                       and same_recording(i.recording, chosen.recording)]
 
 
 def cross_format_pair(via_a: Optional[str], via_b: Optional[str]) -> bool:
@@ -1398,13 +1399,18 @@ def find_log_file_by_name(*args, **kwargs):
     return run_now(find_log_file_by_name_async(*args, **kwargs))
 
 
+def head_is_current(recording: Optional[dict]) -> bool:
+    """A stored version's lookup head is today's (RECORDING_VERSION)."""
+    return bool(recording) and recording.get("v") == RECORDING_VERSION
+
+
 def matches_import(data: bytes, imp: ImportRecord) -> bool:
     if imp.via != "dynon":
         return True
     if _source_key(data) != imp.artifact_key or unit_source_key(data, imp.filename) != imp.source_key:
         return False
     try:
-        return not imp.recording or dynon_version(data, imp.filename) == imp.recording
+        return not imp.recording or same_recording(dynon_version(data, imp.filename), imp.recording)
     except (ValueError, KeyError, IndexError):
         return False
 
@@ -1468,18 +1474,20 @@ async def match_recording(ws_dir, sources, existing, fid, incoming, data=None):
         if not selected or selected.via != "dynon":
             continue
         old = selected.recording
-        if not old:
-            # Pre-Stage B workspace. Never infer an alias from a minute or
-            # ordinal. Only verified original bytes can supply the evidence.
+        if not head_is_current(old):
+            # Pre-Stage B workspace, or a head from before B1. Never infer an
+            # alias from a minute or ordinal: only verified original bytes
+            # supply the evidence (read_import_async verifies rows and digest).
             original = data if data is not None and matches_import(data, selected) else (
                 await read_import_async(ws_dir, old_id, selected, sources))
             if original is None:
                 continue
             old = selected.recording = dynon_version(original, selected.filename)
             del original
+            save_sources(ws_dir, src)
         if old["session"] != version["session"]:
             continue
-        if old == version:
+        if same_recording(old, version):
             exact.append(old_id)
             continue
         if old["rows"] < version["rows"]:
@@ -1821,7 +1829,8 @@ def _take_turn(ws_dir, content, folder_path, rel, filename, progress, found_by_k
             if not matches_import(content, imp):
                 found_by_key.pop(skey)
                 return
-            if not imp.recording:
+            if not head_is_current(imp.recording):
+                # Verified above; record today's lookup head (B1).
                 imp.recording = dynon_version(content, imp.filename)
                 save_sources(ws_dir, all_sources[fid])
             # Reconnect by path without changing the interpretation context.
