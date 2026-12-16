@@ -445,6 +445,34 @@ def test_aircraft(registry_server):
     assert len(every) == 1 and sorted(w["name"] for w in every[0]["workspaces"]) == ["A", "B"]
 
 
+
+def test_aircraft_note_append(registry_server):
+    """D21: one dated, sourced line under ## Timeline in notes.md — the
+    heading made at the end when absent, appended after the section's last
+    line, nothing else touched; refused without date, text or source."""
+    h = registry_server
+    _ok(rpc(h, "create_workspace", {"name": "A", "engine_model": "916iS"}))
+    _ok(rpc(h, "aircraft_set", {"notes": "# Notes\n\nGovernor replaced in May.\n"}))
+    one = _ok(rpc(h, "aircraft_note_append", {"date": "2026-11-09", "text": "APL-SB-23 Rev 6 completed",
+                                              "source": "SlingologyMX record 142"}))
+    assert one["line"] == "- 2026-11-09 — APL-SB-23 Rev 6 completed (SlingologyMX record 142)" and one["added"]
+    assert one["notes"] == ("# Notes\n\nGovernor replaced in May.\n\n## Timeline\n\n"
+                            "- 2026-11-09 — APL-SB-23 Rev 6 completed (SlingologyMX record 142)\n")
+    _ok(rpc(h, "aircraft_set", {"notes": one["notes"] + "\n## Later\n\nkept\n"}))
+    two = _ok(rpc(h, "aircraft_note_append", {"date": "2026-12-01", "text": "Oil changed", "source": "owner"}))
+    assert two["timeline"] == [one["line"], "- 2026-12-01 — Oil changed (owner)"]
+    assert two["notes"].endswith("- 2026-12-01 — Oil changed (owner)\n\n## Later\n\nkept\n")
+    again = _ok(rpc(h, "aircraft_note_append", {"date": "2026-12-01", "text": "Oil changed", "source": "owner"}))
+    assert not again["added"] and again["notes"] == two["notes"]
+    assert _ok(rpc(h, "aircraft_get", {}))["notes"] == two["notes"]          # aircraft_get: the file whole
+    for params, word in (({"date": "2026-12-01", "text": "x"}, "source"), ({"text": "x", "source": "s"}, "date"),
+                         ({"date": "Dec 1", "text": "x", "source": "s"}, "ISO"),
+                         ({"date": "2026-12-01", "text": "a\nb", "source": "s"}, "one line"),
+                         ({"date": "2026-12-01", "source": "s"}, "text")):
+        bad = rpc(h, "aircraft_note_append", params)
+        assert not bad["ok"] and bad["error"]["code"] == "BAD_PARAMS" and word in bad["error"]["message"], params
+    assert _ok(rpc(h, "aircraft_get", {}))["notes"] == two["notes"]
+
 def tiny_pdf(pages: list[str]) -> bytes:
     """A minimal PDF, one line of Helvetica per page (enough for pypdf)."""
     objs = ["<< /Type /Catalog /Pages 2 0 R >>", None, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]

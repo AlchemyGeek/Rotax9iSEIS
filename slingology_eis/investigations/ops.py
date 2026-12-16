@@ -729,6 +729,18 @@ def op_aircraft_set(params: dict, ctx: dict) -> Any:
     return op_aircraft_get({"aircraft_id": ac["id"]}, ctx)
 
 
+def op_aircraft_note_append(params: dict, ctx: dict) -> Any:
+    """Spec 16 D21: one dated, sourced line under *## Timeline* in the
+    aircraft's notes.md (`date`, `text`, `source`, all required) — the one
+    way Claude writes to the notes. Append only."""
+    ac = _aircraft(ctx, params.get("aircraft_id"))
+    try:
+        out = AC.append_note(_root(ctx), ac["id"], params.get("date"), params.get("text"), params.get("source"))
+    except AC.AircraftError as e:
+        raise _err(e)
+    return {"aircraft_id": ac["id"], **out}
+
+
 def op_aircraft_assign(params: dict, ctx: dict) -> Any:
     """Settings → Aircraft (Spec 16 §4.4, Session F): move `workspace_id`
     (default: the active one) to `aircraft_id`, or to a new aircraft
@@ -1014,7 +1026,7 @@ def op_study_set_tags(params: dict, ctx: dict) -> Any:
 
 
 OPS = ("guide", "study_create", "code_run", "study_cells_append", "study_cells_rerun", "study_cells_accept", "study_cells_discard",
-       "study_finish", "aircraft_get", "aircraft_set", "aircraft_assign", "list_aircraft", "documents_list", "document_read", "inbox_scan", "inbox_list", "inbox_resolve",
+       "study_finish", "aircraft_get", "aircraft_set", "aircraft_note_append", "aircraft_assign", "list_aircraft", "documents_list", "document_read", "inbox_scan", "inbox_list", "inbox_resolve",
        "flight_pin", "pins_list", "question_resolve", "pin_edit", "pin_delete", "question_edit", "question_delete", "study_set_tags",
        "study_followup", "study_cell_edit")
 

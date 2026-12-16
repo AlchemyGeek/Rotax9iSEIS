@@ -569,6 +569,22 @@ def run_aircraft_get(args: dict, call: Call) -> dict:
     return call("aircraft_get", {})
 
 
+def shape_note_append(args: dict, r: dict) -> dict:
+    """aircraft_note_append (D21): the line written, whether it was new, and
+    the Timeline section as it now stands — not the whole notes.md, which
+    aircraft_get returns."""
+    return {k: r.get(k) for k in ("aircraft_id", "line", "added", "timeline")}
+
+
+def run_aircraft_note_append(args: dict, call: Call) -> dict:
+    if not args.get("source") or not str(args["source"]).strip():
+        raise ToolRefusal("aircraft_note_append needs source: where the fact comes from — a records server's record "
+                          "(\"SlingologyMX record 142\"), a document and page, or \"owner, in this conversation\". "
+                          "A line without its source isn't written.")
+    p = {k: args[k] for k in ("date", "text", "source") if args.get(k) is not None}
+    return shape_note_append(args, call("aircraft_note_append", p))
+
+
 def run_documents_list(args: dict, call: Call) -> dict:
     return call("documents_list", {})
 
@@ -910,6 +926,19 @@ TOOLS: list[Tool] = [
          "The aircraft record: name, airframe, engine serial, propeller, controller, firmware, avionics, the "
          "documents folders; the owner's notes (notes.md) whole; its workspaces; the engine model and the "
          "Settings → Log channels assignments.", {}, run_aircraft_get, ops=("aircraft_get",)),
+    Tool("aircraft_note_append", "Add a dated line to the aircraft's notes",
+         "The one way Claude writes to the owner's notes: one dated, sourced line, `- <date> — <text> (<source>)`, "
+         "appended under the notes' `## Timeline` heading (made at the end if there is none). Never edits or removes "
+         "anything; the same line twice is written once. Use it when a notebook relied on a fact from outside EIS — "
+         "a maintenance record from a records server, a bulletin's completion date the owner told you — so a later "
+         "investigation, or one without that server, still knows. date (ISO), text (one line) and source (the "
+         "record's server and id, or where else it came from) are all required. aircraft_get shows the notes whole. "
+         "Example: {\"date\": \"2026-11-09\", \"text\": \"APL-SB-23 Rev 6 completed; AC300 firmware 2.4\", "
+         "\"source\": \"SlingologyMX record 142\"}.",
+         {"date": {**_S, "description": "ISO date of the fact, YYYY-MM-DD"},
+          "text": {**_S, "description": "What happened, one line"},
+          "source": {**_S, "description": "Where it comes from: a records server's record id, a document, the owner"}},
+         run_aircraft_note_append, required=("date", "text", "source"), writes=True, ops=("aircraft_note_append",)),
     Tool("documents_list", "Documents",
          "The aircraft's documents — the Operators Manual, service bulletins, manuals, notes — read in place from "
          "the folders the owner named (Settings → Aircraft → Documents folders; subfolders included): name, folder, "
