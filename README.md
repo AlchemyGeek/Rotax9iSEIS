@@ -1,11 +1,11 @@
 # SlingologyEIS — Rotax iS Engine Analytics
 
-**Version 1.2.4** (engine 1.2.4) — check yours with `slingology-eis --version`.
+**Version 1.3.0** (engine 1.3.0) — check yours with `slingology-eis --version`.
 
 Free, open-source engine health analytics for Rotax iS FADEC-controlled aircraft engines
 (912iS, 915iS, 916iS), built for how these engines actually work rather than retrofitted
 from the mixture-management assumptions behind tools like Savvy Aviation and FlySto. It reads
-Garmin EIS logs (G3X, Garmin Pilot exports, and the Garmin AXIS's SD-card log and aircraft log) and tells you two things about every
+Garmin EIS logs (G3X, Garmin Pilot exports, and the Garmin AXIS's SD-card log and aircraft log) and Dynon SkyView logs, and tells you two things about every
 flight: did anything go outside the Rotax Operators Manual limits, and is this flight different from how *your* engine usually
 behaves. The rules come from Rotax; the expectations come from your own flight history; you decide
 what to accept.
@@ -25,7 +25,12 @@ them to your own Drive:
   investigation as a notebook; the EIS pages run at `127.0.0.1:8420` while Desktop is open. See
   *Investigations* below.
 
-**Status:** 1.2.4 adds **Google Drive sync**: turn it on for a workspace and it stays up to date
+**Status:** 1.3.0 reads **Dynon SkyView** logs (`USER_LOG_DATA` CSVs): every power cycle is its
+own flight, a rolling download that repeats or extends earlier flights never duplicates them, and
+the Rotax ECU's CAN readings are preferred. It also takes a flight's local time from its
+airports' time zones instead of the longitude, so a flight from Sarasota (KSRQ) is in Eastern
+time and its arrival in the arrival airport's zone. Existing flights are offered re-analysis once;
+see `CHANGELOG.md`. 1.2.4 added **Google Drive sync**: turn it on for a workspace and it stays up to date
 on every computer and browser you use — the app in the browser, the local server and the Claude
 Desktop extension — through a `SlingologyEIS` folder in your own Google Drive. Off until you turn
 it on for each workspace; EIS sees only the files it creates there. It also labels the taxi-in

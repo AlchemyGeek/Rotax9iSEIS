@@ -15,6 +15,79 @@ flights whose stored result predates the running engine. Web-only changes don't 
 
 ---
 
+## 1.3.0 — December 16, 2026
+
+**Dynon SkyView logs**, alongside the Garmin G3X, Garmin Pilot and AXIS logs, and **local times
+from the airports' time zones**. Issues #1–#3 and #4 (deferred work) on the
+`redmark-dev/Rotax9iSEIS` fork.
+
+**Existing workspaces:** the engine version moves from 1.2.4 to **1.3.0**, so the next Sync offers
+to re-analyse every stored flight. Say yes once. A Garmin flight's analysis is unchanged apart from
+its version. Flight identification is recomputed too (local time, see below).
+
+### Dynon SkyView
+
+- **Reads SkyView `USER_LOG_DATA` CSVs**, including `-PART_nn` downloads, one flight per power cycle
+  (`<file>#s02`, …). Times come from the GPS clock (the 18 s leap-second step handled), else the
+  display's System Time or a neighbouring session. A 4 Hz or 5 s log goes onto the same 1-second
+  grid as a Garmin log, holes of up to 5 s filled. The Rotax ECU's CAN readings are preferred, and
+  the analog senders fill their gaps. Temperatures reach the app in °F whichever unit the log uses.
+- **`ALERT_DATA` and `BLACK_BOX_LOG_DATA`** files are recognised and set aside as unsupported. A
+  Garmin log that happens to carry such a name still loads.
+- **Fuel pressure** logged against outside air is referred to manifold pressure when the log shows
+  it clearly. The value as logged is kept as its own channel, and the flight's quality notes say
+  which applies.
+- **Altitude:** pressure altitude with the departure's altimeter setting drives the phases and the
+  maximum altitude. *Indicated Alt (reconstructed)* follows the setting the pilot dialled in, and
+  is chartable.
+- **General-purpose inputs** without a sensor name (`GP Input N`) arrive as *Analog N*, ready to be
+  named in Settings → Log channels, as AXIS inputs are. Named sensors keep their names.
+- **Rolling downloads.** A SkyView download repeats every earlier power cycle, and a later one can
+  extend the last. Each recording is one flight however many downloads hold it. A longer download
+  of a flight replaces the shorter one as its analysed source only when every row of the shorter
+  one matches, and never by guesswork. Downloads that disagree stay separate flights. A shorter
+  download that a later, conflicting one makes ambiguous is flagged on its flight and in the Sync
+  result, and never moved silently. Uploads, folder scans and the CLI decide this the same way, in
+  any order of files.
+- **Verified sources.** Charts, research, exports and Drive read a SkyView flight only from the
+  recording its analysis came from. A replaced file reads as unavailable, never as another flight.
+- **Exclusions** (ground sessions, short flights, your own) belong to the recording, not the file
+  name, so a later download under the same name is judged afresh.
+- **Logs not analysed yet** show the date their own clock gives, else the download date from the
+  file name, marked *downloaded*.
+- **Drive sync** reports a flight another computer extended with a longer download.
+
+### Local time from the airports' time zones (all log formats without a zone)
+
+- AXIS and SkyView logs keep UTC times, and their local time used to come from the longitude. That
+  gave the wrong zone near a zone boundary: Sarasota (KSRQ) and Tallahassee came out Central,
+  Honolulu UTC−11.
+- The bundled airport table now carries each airport's IANA zone and standard offset. A flight's
+  local time is its departure airport's zone (else the nearest airport's, within 150 km), with
+  daylight saving by region as before. Its arrival time is in the arrival airport's zone. The
+  longitude remains as a labelled fallback, UTC without GPS.
+- G3X logs carry their own zone and are unchanged. Stored flights' identification is recomputed
+  on the next Sync.
+
+### Other changes
+
+- A research set that includes SkyView slices gets a general caveat on recording and damping
+  differences between sources. A set mixing only G3X and AXIS keeps its specific one.
+- `slingology-eis import` adds to the workspace's fleet instead of replacing it with the files
+  just imported.
+
+### Checked
+
+Full suite: 1,380 tests (in-process, HTTP and the browser engine under Pyodide); web 387 tests.
+On a 912iS owner's 16 SkyView downloads (aggregate):
+- 144 recordings, 27 flights, 169 exclusions;
+- a folder scan, an upload and a CLI import agree;
+- every channel matches the CSV;
+- reopening and importing again change nothing;
+- re-analysis at 1.3.0 changes only the version.
+
+---
+
 ## 1.2.4 — December 11, 2026
 
 **Google Drive sync: a workspace on every computer you use** (Spec 17 v0.1–v0.10; Spec 14 v0.24–v0.27,
