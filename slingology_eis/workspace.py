@@ -2492,8 +2492,17 @@ async def scan_workspace_async(
             if not chosen or not chosen.recording or fid in result.reanalyzed_flight_ids:
                 continue
             longer = [i for i in src.imports if i.recording and i.source_key in found_by_key
-                      and i.recording["session"] == chosen.recording["session"]
                       and i.recording["rows"] > chosen.recording["rows"]]
+            if longer and not head_is_current(chosen.recording):
+                # An uploaded import is never read by the walk, so a head
+                # from before B1 is refreshed here, from verified bytes.
+                original = await read_import_async(ws_dir, fid, chosen, sources)
+                if original is None:
+                    continue
+                chosen.recording = dynon_version(original, chosen.filename)
+                del original
+                save_sources(ws_dir, src)
+            longer = [i for i in longer if i.recording["session"] == chosen.recording["session"]]
             if len(longer) != 1:
                 continue
             imp = longer[0]

@@ -142,3 +142,40 @@ def test_copies_of_one_recording_stay_together_while_one_head_is_stale(folder):
     doc["imports"][1]["recording"]["session"] = "0" * 64
     p.write_text(json.dumps(doc))
     assert len(ws.selected_imports(ws.load_sources(d, fid))) == 2
+
+
+def test_an_uploaded_analysed_import_with_a_stale_head_still_yields_to_a_longer_folder_copy(
+        isolated_packaged_home, tmp_path):  # noqa: F811
+    # An older workspace: the analysed import is an uploaded partial download
+    # (never read by the folder walk), the complete one sits in a watched
+    # folder as an alternate, and both records predate B1. The full-sync
+    # reconciliation refreshes the uploaded head and promotes the folder copy.
+    ctx = host.new_context(log_sources=ws.DISK, emit_progress=lambda s, u: None, deliver_file=lambda p, n: str(p))
+    host.dispatch("create_workspace", {"name": "B1", "engine_model": "912iS"}, ctx)
+    d = ctx["workspace_dir"]
+    rows = _flight_4hz()
+    fid = host.dispatch("import_files", {"files": [{"content": _csv(rows[:PARTIAL]), "filename": NAME}]},
+                        ctx)["results"][0]["flight_id"]
+    partial_analysis = (d / "flights" / fid / "analysis.json").read_bytes()
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / LATER).write_bytes(_csv(rows))
+    host.dispatch("add_log_folder", {"path": str(logs)}, ctx)
+    host.dispatch("scan_workspace", {}, ctx)
+    src = ws.load_sources(d, fid)
+    partial = next(i for i in src.imports if i.log_folder_path == ws.UPLOADED_SOURCE)
+    assert ws.analysed_import(src).filename == LATER and len(src.imports) == 2
+    # Back to how such a workspace was left: analysis on the uploaded partial.
+    (d / "flights" / fid / "analysis.json").write_bytes(partial_analysis)
+    p = d / "flights" / fid / "sources.json"
+    doc = json.loads(p.read_text())
+    for imp in doc["imports"]:
+        imp["recording"].pop("v")
+        imp["recording"]["session"] = "0" * 64
+    p.write_text(json.dumps(doc))
+    assert ws.analysed_import(ws.load_sources(d, fid)).source_key == partial.source_key
+
+    host.dispatch("scan_workspace", {}, ctx)
+    src = ws.load_sources(d, fid)
+    assert ws.analysed_import(src).filename == LATER and ws.list_flight_ids(d) == [fid]
+    assert all(ws.head_is_current(i.recording) for i in src.imports)
