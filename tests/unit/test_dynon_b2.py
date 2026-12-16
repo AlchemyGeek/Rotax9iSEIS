@@ -269,3 +269,25 @@ def test_two_short_flights_that_both_begin_a_later_download_are_flagged(isolated
     result, = host.dispatch("import_files", {"files": [{"content": _csv(A), "filename": _name(12)}]}, ctx)["results"]
     assert result["classification"] == "new" and result["flight_id"] not in short
     assert sorted(a["flight_id"] for a in result["ambiguous"]) == sorted(short)
+
+
+def test_a_version_bump_reanalyses_a_skyview_flight_from_the_same_import(tmp_path, monkeypatch):
+    # Three downloads that all hold the flight's recording (the later two
+    # with later power cycles too): one flight, three imports. After an
+    # engine upgrade it is re-analysed from the import it was analysed from,
+    # not moved to another copy.
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    reg, root = tmp_path / "registry.json", tmp_path / "workspaces"
+    d = root / ws.create_workspace(reg, root, "t", "912iS").id
+    ws.add_log_folder(d, str(logs), reg)
+    (logs / _name(12)).write_bytes(_csv(A))
+    (logs / _name(13)).write_bytes(_csv(A, _session(60, anchor="2026-12-12 18:00:00")))
+    (logs / _name(14)).write_bytes(_csv(A, _session(60, anchor="2026-12-12 18:00:00"),
+                                        _session(60, anchor="2026-12-13 18:00:00")))
+    ws.scan_workspace(d, reg)
+    fid = next(f for f in ws.list_flight_ids(d) if len(ws.load_sources(d, f).imports) == 3)
+    selected = ws.load_sources(d, fid).selected_key
+    monkeypatch.setattr(ws, "__version__", "99.0.0")
+    assert fid in ws.scan_workspace(d, reg).reanalyzed_flight_ids
+    assert ws.load_sources(d, fid).selected_key == selected

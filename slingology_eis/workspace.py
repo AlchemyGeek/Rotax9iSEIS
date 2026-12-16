@@ -1964,7 +1964,11 @@ def _take_turn(ws_dir, content, folder_path, rel, filename, progress, found_by_k
         if fid in stale_selected:
             imports = all_sources[fid].imports
             index = imports.index(imp)
-            order = [imports.index(i) for i in analysis_order(imports)]
+            # A SkyView flight is re-analysed from the import it was analysed
+            # from (then its verified copies), so a version bump never moves
+            # it to another copy; other flights keep analysis_order.
+            ranked = selected_imports(all_sources[fid]) if all_sources[fid].selected_key else analysis_order(imports)
+            order = [imports.index(i) for i in ranked]
             best = fresh_by_fid.get(fid)
             if best is None or order.index(index) < order.index(best[0]):
                 progress("reanalyzing")
