@@ -431,7 +431,8 @@ def _import_run(workspace_dir: Path, fas: list[FlightAnalysis], sources: list[tu
         fid, placed = run_now(_workspace.place_recording(workspace_dir, _DISK_SOURCES, data, imp, fa.flight_id,
                                                          ambiguous))
         if placed == "duplicate":
-            filed.setdefault(fid, _workspace.load_flight_analysis(workspace_dir, fid) or fa)
+            filed.setdefault(fid, _workspace.load_flight_analysis(workspace_dir, fid)
+                             or with_flight_id(fa, fid, dynon=True))
             _log(f"  = {name}: already in flight {fid}", quiet)
             continue
         fa = with_flight_id(fa, fid, dynon=True)
@@ -445,7 +446,11 @@ def _import_run(workspace_dir: Path, fas: list[FlightAnalysis], sources: list[tu
                   f"(flight {fid}); it stays where it is, flagged as ambiguous.", file=sys.stderr)
         filed[fid] = fa
     flights = list(filed.values()) + plain
-    fleet = update_fleet(flights, excluded=excluded, engine_config=engine_cfg)
+    # The fleet is the workspace's, as an upload rebuilds it: flights from
+    # earlier imports stay in it, each once.
+    by_id = {fa.flight_id: fa for fa in _workspace.load_all_flight_analyses(workspace_dir)}
+    by_id.update((fa.flight_id, fa) for fa in plain)
+    fleet = update_fleet(list(by_id.values()), excluded=excluded, engine_config=engine_cfg)
     _write_workspace(workspace_dir, plain, fleet, plain_sources)
     return fleet, flights
 

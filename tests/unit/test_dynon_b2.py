@@ -237,3 +237,35 @@ def test_analysing_without_a_workspace_gives_divergent_downloads_their_own_ids(t
     fas, _excluded, sources = cli._load_flight_analyses(tmp_path, load_engine_config("912iS"), "912iS", True)
     assert len(fas) == 2 and len({fa.flight_id for fa in fas}) == 2
     assert sorted(name for _p, name in sources) == [_name(12), _name(13)]
+
+
+# ── Review of 62ef8cf ─────────────────────────────────────────────────────────
+
+def test_an_incremental_cli_import_keeps_earlier_flights_in_the_fleet(tmp_path):
+    logs, workspace = tmp_path / "logs", tmp_path / "ws"
+    logs.mkdir()
+    g3x = "log_20260101_120000_TEST.csv"
+    (logs / g3x).write_bytes(_flying_log_bytes())
+    (logs / _name(12)).write_bytes(_csv(A))
+    _cli_import(workspace, logs, logs / g3x)
+    _cli_import(workspace, logs, logs / _name(12))
+    assert sorted(_fleet_ids(workspace)) == sorted(ws.list_flight_ids(workspace)) and len(_fleet_ids(workspace)) == 2
+
+
+def test_two_short_flights_that_both_begin_a_later_download_are_flagged(isolated_packaged_home):  # noqa: F811
+    # Two flights, each only a beginning of A (as cross-sync order can leave
+    # them): A matches both, so it is filed apart and both are flagged.
+    from slingology_eis.limits import load_engine_config
+    from slingology_eis.operations import analyze_flight, with_flight_id
+    ctx = host.new_context(log_sources=ws.DISK, emit_progress=lambda s, u: None, deliver_file=lambda p, n: str(p))
+    host.dispatch("create_workspace", {"name": "B2", "engine_model": "912iS"}, ctx)
+    d = ctx["workspace_dir"]
+    short = []
+    for k, rows in ((10, ROWS[:-160]), (11, ROWS[:-100])):
+        data, name = _csv(rows), _name(k)
+        fa = with_flight_id(analyze_flight(data, name, load_engine_config("912iS"), "912iS"), f"f_short_{k}", dynon=True)
+        ws.file_uploaded(d, data, ws.uploaded_import(data, name, L.source_key(data), "dynon"), fa)
+        short.append(fa.flight_id)
+    result, = host.dispatch("import_files", {"files": [{"content": _csv(A), "filename": _name(12)}]}, ctx)["results"]
+    assert result["classification"] == "new" and result["flight_id"] not in short
+    assert sorted(a["flight_id"] for a in result["ambiguous"]) == sorted(short)

@@ -1550,6 +1550,7 @@ async def match_recording(ws_dir, sources, existing, fid, incoming, data=None, a
     download already attached to another flight that the incoming one also
     begins with (B2): the caller flags them once the incoming is filed.
     """
+    incoming_fid = fid
     fid, promote = await _match_recording(ws_dir, sources, existing, fid, incoming, data)
     if ambiguous is not None:
         version = incoming.recording
@@ -1561,11 +1562,13 @@ async def match_recording(ws_dir, sources, existing, fid, incoming, data=None, a
                 continue
             for imp in src.imports:
                 r = imp.recording
-                if imp is selected or not r or r["rows"] >= version["rows"] or \
+                # The analysed import too: a flight that is only the beginning
+                # of the incoming download, which also begins another flight.
+                if not r or r["rows"] >= version["rows"] or \
                         any(a.get("source_key") == imp.source_key for a in src.ambiguous_imports):
                     continue
                 if data is None:
-                    data = await read_import_async(ws_dir, fid, incoming, sources)
+                    data = await read_import_async(ws_dir, incoming_fid, incoming, sources)
                     if data is None:
                         return fid, promote
                 if dynon_version(data, incoming.filename, r["rows"])["digest"] == r["digest"]:
