@@ -1477,24 +1477,40 @@ def op_delete_shift_event(params: dict, ctx: dict) -> Any:
     return {"shift_history": ws.delete_shift_event(ctx["workspace_dir"], params["event_id"])}
 
 
-async def _enrich_exclusion_entry(entry: dict, manifest: Optional["ws.WorkspaceManifest"], sources) -> dict:
+# Engine running (#8 ground runs): RPM above this. 500 rpm is below any
+# idle and above the starter's cranking speed and sensor noise.
+ENGINE_RUNNING_RPM = 500
+
+
+async def _enrich_exclusion_entry(entry: dict, manifest: Optional["ws.WorkspaceManifest"], sources,
+                                  workspace_dir: Optional[Path] = None) -> dict:
     """
     Best-effort extra context for one exclusions.json entry, for display
-    (date/duration/airborne minutes/aircraft) — none of this is stored
-    in exclusions.json itself (just filename/category/reason), so it
-    means re-locating and re-parsing the source file. None of the extra
-    fields are added if the file can't be found (unreachable folder, or
-    a browser-uploaded exclusion, which was never in a folder at all —
-    its bytes were never saved anywhere) or fails to parse.
+    (date/duration/airborne minutes/aircraft, and whether the engine ran)
+    — none of this is stored in exclusions.json itself, so it means
+    re-locating and re-parsing the source file: in a watched folder, or
+    else the workspace's kept copy of an uploaded file (ws.uploaded_copies).
+    None of the extra fields are added if neither has it or it fails to
+    parse.
+
+    engine_ran: the log has RPM and it passed ENGINE_RUNNING_RPM; False
+    when the log has RPM and it never did, or has no engine data at all
+    (avionics on, engine off); engine_run_min and max_rpm with it.
     """
-    if manifest is None:
-        return entry
-    log = await ws.find_log_file_by_name_async(manifest, entry["filename"], sources)
-    if log is None:
-        return entry
+    data = None
+    log = await ws.find_log_file_by_name_async(manifest, entry["filename"], sources) if manifest is not None else None
     try:
-        data = await log.aread_bytes()
-        if entry.get("source_key") and entry["source_key"] != unit_source_key(data, entry["filename"]):
+        if log is not None:
+            data = await log.aread_bytes()
+            if entry.get("source_key") and entry["source_key"] != unit_source_key(data, entry["filename"]):
+                return entry
+        elif workspace_dir is not None:
+            for path in ws.uploaded_copies(workspace_dir, entry["filename"]):
+                b = path.read_bytes()
+                if not entry.get("source_key") or entry["source_key"] == unit_source_key(b, entry["filename"]):
+                    data = b
+                    break
+        if data is None:
             return entry
         df, info = load_log_bytes(data, entry["filename"])
         df = detect_phases(df, verbose=False)
@@ -1503,12 +1519,19 @@ async def _enrich_exclusion_entry(entry: dict, manifest: Optional["ws.WorkspaceM
             seg["duration_s"] for seg in phase_summary(df).to_dict("records")
             if seg["phase"] in AIRBORNE_PHASES
         )
+        rpm = pd.to_numeric(df["rpm"], errors="coerce") if "rpm" in df.columns else pd.Series(dtype=float)
+        running = rpm > ENGINE_RUNNING_RPM
+        dt = df["datetime"].diff().dt.total_seconds().fillna(0)
         return {
             **entry,
             "date": start.strftime("%Y-%m-%d"),
             "duration_min": round((end - start).total_seconds() / 60),
             "airborne_min": round(airborne_s / 60),
             "aircraft_ident": info.aircraft_ident,
+            "engine_ran": bool(running.any()),
+            "engine_run_min": round(float(dt[running].sum()) / 60, 1),
+            "max_rpm": float(rpm.max()) if rpm.notna().any() else None,
+            "engine_data": bool(rpm.notna().any()),
         }
     except Exception:
         return entry
@@ -1541,7 +1564,7 @@ async def op_list_exclusions(params: dict, ctx: dict) -> Any:
                 manifest = ws.load_manifest(workspace_dir)
             except (FileNotFoundError, OSError):
                 manifest = None
-        entries = [await _enrich_exclusion_entry(e, manifest, _sources(ctx)) for e in entries]
+        entries = [await _enrich_exclusion_entry(e, manifest, _sources(ctx), workspace_dir) for e in entries]
 
     # Spec 02 v0.11 §7.5: an imported workspace's flights whose log
     # hasn't been found — no actions; they resolve when the log is added.
@@ -1557,11 +1580,12 @@ async def op_include_excluded_log(params: dict, ctx: dict) -> Any:
     analyzed flight from baselines instead). This flips an exclusion
     that currently prevents the file from ever becoming a flight_id, and
     immediately runs a scan so a folder-scanned file's flight appears in
-    the same round trip. A browser-uploaded file that was excluded has
-    no bytes saved anywhere to scan for (only import_files persists
-    those, and only for files it actually keeps) — for that case the
-    override just clears the way for a re-upload of the same file to
-    succeed next time.
+    the same round trip. An uploaded file isn't in any folder, but when
+    one of its sessions became a flight the workspace keeps its copy
+    (ws.uploaded_copies): the included session is filed from that copy,
+    as a re-upload would file it. An uploaded file with no copy (none of
+    its sessions became a flight) can only come back by uploading it
+    again; the override clears the way for that.
     """
     _require_active(ctx)
     workspace_dir = ctx["workspace_dir"]
@@ -1573,7 +1597,25 @@ async def op_include_excluded_log(params: dict, ctx: dict) -> Any:
     scan_result = await ws.scan_workspace_async(workspace_dir, ctx["registry_path"], sources=_sources(ctx))
     if scan_result.new_flight_ids or scan_result.reanalyzed_flight_ids:
         ws.rebuild_fleet(workspace_dir)
-    return {"filename": filename, "included": True, "scan_result": scan_result.to_dict()}
+    out = {"filename": filename, "included": True, "scan_result": scan_result.to_dict()}
+    if not scan_result.new_flight_ids:
+        try:
+            data = await _excluded_bytes(ctx, filename)
+        except RpcError:
+            data = None
+        manifest = ws.load_manifest(workspace_dir)
+        in_folder = await ws.find_log_file_by_name_async(manifest, filename, _sources(ctx)) is not None
+        if data is not None and not in_folder:
+            # File the whole kept copy again: its other sessions are
+            # already flights or still skipped; this one now has the
+            # override, so it is filed as a new flight.
+            base, _ = split_session_name(filename)
+            imported = await op_import_files({"files": [{"content": data, "filename": base}]}, ctx)
+            out["import_results"] = [r for r in imported["results"] if r.get("filename") == filename]
+            out["flight_id"] = next((r.get("flight_id") for r in out["import_results"] if r.get("flight_id")), None)
+        elif data is None and not in_folder:
+            out["needs_upload"] = True
+    return out
 
 
 async def _excluded_bytes(ctx: dict, filename: str) -> bytes:

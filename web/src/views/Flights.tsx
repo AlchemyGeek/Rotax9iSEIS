@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { engineLine, skippedBadge } from "../lib/skippedEngine";
 import { NewWorkspaceChoices } from "../components/NewWorkspace";
 import { ImportWorkspaceDialog } from "../components/ImportWorkspaceDialog";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -560,16 +561,17 @@ export function Flights() {
 
   // Brings a skipped log back — for a folder-scanned file this creates
   // the flight in the same round trip (the RPC op runs a scan right
-  // after the override); a browser-uploaded one has no bytes saved
-  // anywhere to re-analyze from, so the override just clears the way
-  // for re-uploading the same file. Only ever called from within the
+  // after the override); an uploaded one is filed from the copy the
+  // workspace kept with a sibling session's flight, and one with no kept
+  // copy asks to be uploaded again. Only ever called from within the
   // Skipped panel, so re-fetching the enriched list after is always
   // relevant, not just the cheap one refresh() already gets.
   async function handleIncludeExcludedLog(filename: string) {
     setIncludingFilename(filename);
     setIncludeError(null);
     try {
-      await client.includeExcludedLog(filename, "included from the Flights tab");
+      const res = await client.includeExcludedLog(filename, "included from the Flights tab");
+      if (res.needs_upload) setIncludeError(`${filename}: It was uploaded and the app kept no copy of it (none of its sessions became a flight). Upload the file again to bring it in.`);
       await refresh();
       await fetchSkippedDetails();
     } catch {
@@ -1598,11 +1600,14 @@ export function Flights() {
                           border: `1px solid ${EXCLUSION_CATEGORY_COLOR[e.category]}`, color: EXCLUSION_CATEGORY_COLOR[e.category],
                           flexShrink: 0,
                         }}>
-                          {EXCLUSION_CATEGORY_LABEL[e.category]}
+                          {skippedBadge(e, EXCLUSION_CATEGORY_LABEL[e.category])}
                         </span>
                         <span className="mono" style={{ fontSize: 12 }}>{e.filename}</span>
                       </div>
-                      <div style={{ fontSize: 11, color: "var(--text-tertiary)", marginTop: 3 }}>{e.reason}</div>
+                      <div style={{ fontSize: 11, color: "var(--text-tertiary)", marginTop: 3 }}>
+                        {e.reason}
+                        {engineLine(e) && <span data-testid="skipped-engine"> · {engineLine(e)}</span>}
+                      </div>
                     </td>
                     <td className="mono" style={{ padding: "8px 10px", fontSize: 11, color: "var(--text-secondary)" }}>
                       {e.date ?? "—"}

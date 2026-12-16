@@ -7,6 +7,7 @@ import { getEngineClient } from "../lib/engineClient";
 import { useTimeline } from "../lib/useTimeline";
 import { ECU_CLASS_LABEL } from "../lib/casEvent";
 import { EXCLUSION_CATEGORY_COLOR, EXCLUSION_CATEGORY_LABEL } from "../lib/exclusions";
+import { engineLine, skippedBadge } from "../lib/skippedEngine";
 import { SOURCE_FORMAT_LABEL, filledShareText } from "../lib/sourceFormat";
 import type { EcuClassification, ExclusionEntry, FlightAnalysis, LogSourceFormat } from "../types/contract";
 
@@ -90,7 +91,13 @@ export function LogPreview() {
     setIncludeError(null);
     try {
       const res = await client.includeExcludedLog(filename, reason.trim() || "included from the log preview");
-      const newId = res.scan_result?.new_flight_ids[0];
+      if (res.needs_upload) {
+        setIncludeError("It was uploaded and the app kept no copy of it (none of its sessions became a flight). Upload the file again to bring it in.");
+        return;
+      }
+      // A folder log comes back through the scan; an uploaded one is filed
+      // from the workspace's kept copy and names its flight.
+      const newId = res.flight_id ?? res.scan_result?.new_flight_ids[0];
       navigate(newId ? `/flights/${newId}` : "/flights", { replace: true });
     } catch {
       setIncludeError(`Couldn't include ${filename} — the server may be unreachable. Try again.`);
@@ -129,13 +136,14 @@ export function LogPreview() {
                 <h1 className="mono" style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>{filename}</h1>
                 {entry && (
                   <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 8px", borderRadius: 10, border: `1px solid ${EXCLUSION_CATEGORY_COLOR[entry.category]}`, color: EXCLUSION_CATEGORY_COLOR[entry.category] }}>
-                    {EXCLUSION_CATEGORY_LABEL[entry.category]}
+                    {skippedBadge(entry, EXCLUSION_CATEGORY_LABEL[entry.category])}
                   </span>
                 )}
               </div>
               <div data-testid="log-header" className="mono" style={{ display: "flex", flexWrap: "wrap", gap: "4px 16px", fontSize: 12, color: "var(--text-secondary)", marginTop: 8 }}>
                 <span><span style={{ color: "var(--text-tertiary)" }}>Folder:</span> {folders.length === 1 ? folders[0] : folders.length > 1 ? `one of ${folders.length} watched folders` : "—"}</span>
                 <span><span style={{ color: "var(--text-tertiary)" }}>Skipped:</span> {entry ? `${entry.reason} (${entry.source === "auto" ? "auto-detected" : "excluded by you"})` : "—"}</span>
+                {entry && engineLine(entry) && <span data-testid="skipped-engine">{engineLine(entry)}</span>}
                 <span><span style={{ color: "var(--text-tertiary)" }}>Duration:</span> {durationStr}</span>
                 <span><span style={{ color: "var(--text-tertiary)" }}>Aircraft:</span> {header?.aircraft.ident ?? entry?.aircraft_ident ?? "—"}</span>
                 <span><span style={{ color: "var(--text-tertiary)" }}>Engine hours:</span> {header?.engine_hours_start ?? "—"}</span>

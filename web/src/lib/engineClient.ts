@@ -192,7 +192,7 @@ export interface EngineClient {
   // Spec 02 §5.11 — files that never became a
   // flight_id (ground session / short flight / corrupt log / user).
   listExclusions(enrich?: boolean): Promise<ExclusionsResult>;
-  includeExcludedLog(filename: string, reason?: string): Promise<{ filename: string; included: boolean; scan_result: ScanResult | null }>;
+  includeExcludedLog(filename: string, reason?: string): Promise<{ filename: string; included: boolean; scan_result: ScanResult | null; flight_id?: string | null; needs_upload?: boolean }>;
   previewExcludedLog(filename: string): Promise<{ flight_analysis: FlightAnalysis; source_filename: string; source_format?: LogSourceFormat; filled_share?: number }>;
   // Spec 14 v0.14 §5.3 — Settings → Engine → Log channels.
   getLogChannels(): Promise<{ channels: LogChannelRow[] }>;
@@ -619,7 +619,7 @@ export class LocalServerClient implements EngineClient {
   }
 
   includeExcludedLog(filename: string, reason?: string) {
-    return this.rpc<{ filename: string; included: boolean; scan_result: ScanResult | null }>(
+    return this.rpc<{ filename: string; included: boolean; scan_result: ScanResult | null; flight_id?: string | null; needs_upload?: boolean }>(
       "include_excluded_log", { filename, reason }
     );
   }

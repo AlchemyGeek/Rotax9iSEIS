@@ -1105,6 +1105,12 @@ export interface ExclusionEntry {
   duration_min?: number;
   airborne_min?: number;
   aircraft_ident?: string;
+  /** #8: RPM passed 500 (the engine ran); with how long and how high.
+   *  engine_data false: the log has no RPM at all (avionics only). */
+  engine_ran?: boolean;
+  engine_run_min?: number;
+  max_rpm?: number | null;
+  engine_data?: boolean;
 }
 
 export interface ExclusionsResult {

@@ -44,3 +44,43 @@ def test_an_uploaded_file_with_no_flight_says_why(isolated_packaged_home):  # no
     e, = host.dispatch("list_exclusions", {}, ctx)["entries"]
     with pytest.raises(RpcError, match="keeps no copy"):
         host.dispatch("preview_excluded_log", {"filename": e["filename"]}, ctx)
+
+
+def _upload_flight_and_ground(ctx):
+    host.dispatch("create_workspace", {"name": "up", "engine_model": "912iS"}, ctx)
+    flight = _skyview().decode()
+    ground = _ground_only().decode().split("\n", 1)[1]
+    host.dispatch("import_files", {"files": [{"content": (flight.rstrip("\n") + "\n" + ground).encode(),
+                                              "filename": NAME}]}, ctx)
+
+
+def test_the_skipped_list_describes_an_uploaded_session(isolated_packaged_home):  # noqa: F811
+    """Date, duration and airborne minutes — dashes before, for any
+    uploaded workspace — and whether the engine ran (#8 ground runs)."""
+    ctx = _ctx()
+    _upload_flight_and_ground(ctx)
+    e, = host.dispatch("list_exclusions", {"enrich": True}, ctx)["entries"]
+    assert e["date"] == "2026-11-28" and e["duration_min"] == 2 and e["airborne_min"] == 0
+    assert e["engine_data"] is True
+    assert e["engine_ran"] == (e["max_rpm"] > host.ENGINE_RUNNING_RPM)
+
+
+def test_include_files_a_skipped_session_from_the_kept_copy(isolated_packaged_home):  # noqa: F811
+    """Include did nothing on an uploaded workspace (it only rescanned
+    folders); it now files the session as a flight from the kept copy."""
+    ctx = _ctx()
+    _upload_flight_and_ground(ctx)
+    before = {r["flight_id"] for r in host.dispatch("list_flights_with_status", {}, ctx)["rows"] if r["flight_id"]}
+    e, = host.dispatch("list_exclusions", {}, ctx)["entries"]
+    r = host.dispatch("include_excluded_log", {"filename": e["filename"]}, ctx)
+    after = {r["flight_id"] for r in host.dispatch("list_flights_with_status", {}, ctx)["rows"] if r["flight_id"]}
+    assert r["flight_id"] and after == before | {r["flight_id"]}
+    assert host.dispatch("list_exclusions", {}, ctx)["entries"] == []
+
+
+def test_include_without_a_kept_copy_asks_for_the_file(isolated_packaged_home):  # noqa: F811
+    ctx = _ctx()
+    host.dispatch("create_workspace", {"name": "up", "engine_model": "912iS"}, ctx)
+    host.dispatch("import_files", {"files": [{"content": _ground_only(), "filename": NAME}]}, ctx)
+    e, = host.dispatch("list_exclusions", {}, ctx)["entries"]
+    assert host.dispatch("include_excluded_log", {"filename": e["filename"]}, ctx)["needs_upload"] is True
