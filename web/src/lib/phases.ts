@@ -70,11 +70,18 @@ const AIRBORNE = new Set(["CLIMB", "CRUISE", "DESCENT", "APPROACH", "LANDING_ROL
 // after the flight's last airborne phase is shown as COOLDOWN. Stored phases,
 // filters, limits and analysis are unchanged; stops between circuits (a later
 // takeoff follows) stay WARMUP.
+// Cool-down ends at the first SHUTDOWN or ENGINE_START after the flight: a
+// WARMUP after an engine restart is a new warm-up, not cool-down.
 export function presentPhases<T extends { phase: string; start_s: number }>(phases: T[]): T[] {
   let lastAir = -Infinity;
   for (const p of phases) if (AIRBORNE.has(p.phase)) lastAir = Math.max(lastAir, p.start_s);
   if (lastAir === -Infinity) return phases;
-  return phases.map((p) => (p.phase === "WARMUP" && p.start_s > lastAir ? { ...p, phase: "COOLDOWN" } : p));
+  let stopAt = Infinity;
+  for (const p of phases) {
+    if (p.start_s > lastAir && (p.phase === "SHUTDOWN" || p.phase === "ENGINE_START")) stopAt = Math.min(stopAt, p.start_s);
+  }
+  return phases.map((p) =>
+    p.phase === "WARMUP" && p.start_s > lastAir && p.start_s < stopAt ? { ...p, phase: "COOLDOWN" } : p);
 }
 
 // The phase active at a given elapsed_s — the synced-cursor readout's use
@@ -127,7 +134,9 @@ export function totalsByPhase(segments: ClippedSegment[]): PhaseTotal[] {
   for (const seg of segments) {
     totals.set(seg.phase, (totals.get(seg.phase) ?? 0) + (seg.end_s - seg.start_s));
   }
-  return PHASE_ORDER
+  // LEGEND_ORDER, not PHASE_ORDER: the presentation-only cool-down is a
+  // displayed phase too, so its time must appear in the caption totals.
+  return LEGEND_ORDER
     .filter((phase) => totals.has(phase))
     .map((phase) => ({ phase, totalS: totals.get(phase)! }));
 }
