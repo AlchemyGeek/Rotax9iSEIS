@@ -1002,3 +1002,20 @@ def test_upload_promotion_across_transports(registry_server):
     fid, = ids
     series = rpc(registry_server, "get_flight_series", {"flight_id": fid, "channels": ["rpm"]})
     assert series["result"]["rpm"][-1][0] == 789
+
+
+def test_fuel_remaining_maps_to_its_own_channel():
+    """SkyView's 'Fuel Remaining (gal)' is the EFIS estimate, not a tank sender (Spec 01 v0.38)."""
+    from slingology_eis import loader
+    from slingology_eis.channels import CHANNEL_REGISTRY
+    assert loader.DYNON_COLUMN_MAP["Fuel Remaining (gal)"] == "fuel_remaining_gal"
+    ch = CHANNEL_REGISTRY["fuel_remaining_gal"]
+    assert ch.group == "fuel" and ch.unit == "gal" and "not measured" in ch.description
+
+
+def test_fuel_preset_includes_fuel_remaining_within_slots():
+    import json
+    from slingology_eis.resources import resource
+    from slingology_eis.channels import MAX_CHART_SLOTS
+    fuel = next(p for p in json.loads(resource("chart_presets.json").read_text())["presets"] if p["id"] == "fuel")
+    assert "fuel_remaining_gal" in fuel["channels"] and len(fuel["channels"]) <= MAX_CHART_SLOTS

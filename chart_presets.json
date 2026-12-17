@@ -28,8 +28,8 @@
     {
       "id": "fuel",
       "label": "Fuel system",
-      "description": "Fuel pressure, flow and both tank quantities",
-      "channels": ["fuel_press_psi", "fuel_flow_gph", "fuel_qty_l_gal", "fuel_qty_r_gal"]
+      "description": "Fuel pressure and flow, tank quantities where measured, and the EFIS's fuel-remaining estimate",
+      "channels": ["fuel_press_psi", "fuel_flow_gph", "fuel_qty_l_gal", "fuel_qty_r_gal", "fuel_remaining_gal"]
     },
     {
       "id": "electrical",
