@@ -1470,7 +1470,11 @@ export function Flights() {
                         })()}
                       </td>
                       <td onClick={(e) => e.stopPropagation()}>
-                        {row.excluded_reason ? (
+                        {row.reference_eligible === false ? (
+                          // Review R07: a ground run is never reference data — nothing to toggle.
+                          <span data-testid="reference-ineligible" style={{ fontSize: 11, color: "var(--text-tertiary)" }}
+                                title="a ground run: the engine ran but the aircraft never flew, so it is never reference data">—</span>
+                        ) : row.excluded_reason ? (
                           <span
                             onClick={() => setIncludingId(fid)}
                             style={{ color: "var(--text-tertiary)", cursor: "pointer" }}

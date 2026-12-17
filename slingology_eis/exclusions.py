@@ -343,6 +343,10 @@ def is_short_flight(fa, min_flight_duration_min: int) -> bool:
     return min_flight_duration_min > 0 and 0 < airborne_min(fa) < min_flight_duration_min
 
 
+GROUND_RUN_NOT_REFERENCE = ("A ground run: the engine ran but the aircraft never flew, "
+                            "so it is never reference data.")
+
+
 def classify_for_auto_exclusion(
     df: pd.DataFrame, min_flight_duration_min: int, check_short_flight_and_gap: bool = True,
 ) -> tuple[Optional[str], Optional[str]]:

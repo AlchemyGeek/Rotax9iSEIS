@@ -849,7 +849,14 @@ def op_get_flight(params: dict, ctx: dict) -> Any:
         # Spec 14 §7.1 — the Flight view header's "Contributes to
         # reference / Excluded from reference (reason)" state, and any
         # open "reference changed" markers (acceptance 8) for this flight.
-        "reference_state": {"excluded": excluded_entry is not None, "reason": excluded_entry["reason"] if excluded_entry else None},
+        # Review R07: eligibility is separate from the pilot's exclusion — a
+        # ground run is never reference data, whatever the selection says,
+        # and has no include/exclude to offer.
+        "reference_state": {
+            "excluded": excluded_entry is not None, "reason": excluded_entry["reason"] if excluded_entry else None,
+            "eligible": not _exclusions.is_ground_run(fa),
+            "ineligible_reason": _exclusions.GROUND_RUN_NOT_REFERENCE if _exclusions.is_ground_run(fa) else None,
+        },
         "reference_changes": ws.open_reference_changes_for_flight(ctx["workspace_dir"], flight_id),
         # Spec 16 §4.4/§4.7: the flight's identification — route, local
         # start with its zone — when it is known.
@@ -876,6 +883,11 @@ def _get_or_build_fleet(workspace_dir: Path) -> FleetAnalysis:
     cache = workspace_dir / "fleet" / "analysis.json"
     if cache.exists():
         return _dataclass_from_dict(FleetAnalysis, json.loads(cache.read_text()))
+    if (workspace_dir / "manifest.json").exists():
+        # No cache yet: the workspace's own fleet — its exclusions, baseline
+        # configuration, engine and filters — exactly as rebuild_fleet
+        # computes it (review R01), without writing anything.
+        return ws.fleet_for_exclusions(workspace_dir, ws.load_selection(workspace_dir).excluded)
     fas = _load_workspace_flights(workspace_dir)
     return update_fleet(fas, engine_config=_engine_config_for(workspace_dir))
 
@@ -1303,7 +1315,10 @@ async def op_list_flights_with_status(params: dict, ctx: dict) -> Any:
             "worst_severity": worst,
             "event_counts": event_counts,
             "in_baselines": None if _exclusions.is_ground_run(fa) else fid not in excluded,
-            "excluded_reason": excluded.get(fid),
+            # Review R07: whether the flight can be reference data at all (a
+            # ground run can't); separate from the pilot's exclusion.
+            "reference_eligible": not _exclusions.is_ground_run(fa),
+            "excluded_reason": None if _exclusions.is_ground_run(fa) else excluded.get(fid),
             "status": status,
             "different_tail_number": src.different_tail_number if src else None,
             "filename": last_import.filename if last_import else (_source_filename(workspace_dir, fid) or ""),
@@ -1439,6 +1454,10 @@ def op_include_flight(params: dict, ctx: dict) -> Any:
     flight_id = params["flight_id"]
     selection = ws.include_flight(workspace_dir, flight_id)
     ws.remove_journal_entry(workspace_dir, kind="exclusion", ref_id=flight_id)
+    # The reference changed back: rebuild it, as excluding did (review R01).
+    # Before, the excluded fleet stayed cached until some other rebuild.
+    if ctx.get("active_workspace_id") or (workspace_dir / "manifest.json").exists():
+        ws.rebuild_fleet(workspace_dir)
     return selection.to_dict()
 
 

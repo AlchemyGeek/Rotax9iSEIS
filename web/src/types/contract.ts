@@ -853,6 +853,10 @@ export type JournalEntryKind =
 export interface ReferenceState {
   excluded: boolean;
   reason: string | null;
+  /** Review R07: false for a ground run — never reference data, no
+   *  include/exclude; absent from hosts before it (treated as eligible). */
+  eligible?: boolean;
+  ineligible_reason?: string | null;
 }
 
 export interface ReferenceChangeMarker {
@@ -947,6 +951,8 @@ export interface HourMeter {
 }
 
 export interface FlightTableRow {
+  /** Review R07: false for a ground run (never reference data). */
+  reference_eligible?: boolean;
   /** #8: a Ground session row's engine running time in minutes; 0 = engine off. */
   engine_run_min?: number | null;
   flight_id: string | null;

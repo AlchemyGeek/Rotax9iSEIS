@@ -555,7 +555,11 @@ export function FlightView() {
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6, flexWrap: "wrap" }}>
             <span className="mono" style={{ fontSize: 11, color: "var(--text-secondary)" }}>{filename}</span>
             {!usingFixture && referenceState && (
-              referenceState.excluded ? (
+              referenceState.eligible === false ? (
+                <span data-testid="reference-ineligible" style={{ fontSize: 11, color: "var(--text-tertiary)" }} title={referenceState.ineligible_reason ?? undefined}>
+                  Not reference data — a ground run
+                </span>
+              ) : referenceState.excluded ? (
                 <span style={{ fontSize: 11 }}>
                   <a href="#" onClick={(e) => { e.preventDefault(); setIncludeDialogOpen(true); }} style={{ color: "var(--text-tertiary)" }} title="click to include again">
                     Excluded from reference ({referenceState.reason})
@@ -635,7 +639,7 @@ export function FlightView() {
                           : undefined
                       }
                       secondaryAction={
-                        !usingFixture && REFERENCE_DRIVEN_TRIGGERS.has(insight.trigger) && !referenceState?.excluded
+                        !usingFixture && REFERENCE_DRIVEN_TRIGGERS.has(insight.trigger) && !referenceState?.excluded && referenceState?.eligible !== false
                           ? { label: "Exclude this flight from reference →", onClick: () => setExcludeDialogFor(insight.id) }
                           : undefined
                       }

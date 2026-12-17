@@ -1849,6 +1849,15 @@ def test_exclusion_journal_entry_counted_effect_and_reference_changed_marker(reg
 
     # Spec 14 §7.1 (v0.6): the dialog's preview — read-only, same count the
     # exclusion then records.
+    def fleet_ids():
+        return rpc(registry_server, "get_fleet", {})["result"]["flight_ids"]
+
+    def insights(fid):
+        return rpc(registry_server, "get_flight", {"flight_id": fid})["result"]["insight_set"]
+
+    assert len(fleet_ids()) == 13
+    before = {fid: insights(fid) for fid in ids}
+
     journal_before = rpc(registry_server, "get_journal", {})["result"]["entries"]
     preview = rpc(registry_server, "preview_reference_membership", {"flight_id": outlier_id, "action": "exclude"})
     assert preview["ok"], preview
@@ -1858,6 +1867,7 @@ def test_exclusion_journal_entry_counted_effect_and_reference_changed_marker(reg
 
     excl = rpc(registry_server, "exclude_flight", {"flight_id": outlier_id, "reason": "230F is a clear outlier"})
     assert excl["ok"], excl
+    assert len(fleet_ids()) == 12 and outlier_id not in fleet_ids()
 
     entries = rpc(registry_server, "get_journal", {})["result"]["entries"]
     entry = next(e for e in entries if e["kind"] == "exclusion" and e["ref_id"] == outlier_id)
@@ -1881,9 +1891,9 @@ def test_exclusion_journal_entry_counted_effect_and_reference_changed_marker(reg
 
     # The Flight view header state for the excluded flight itself.
     excluded_state = rpc(registry_server, "get_flight", {"flight_id": outlier_id})["result"]["reference_state"]
-    assert excluded_state == {"excluded": True, "reason": "sender fault on that flight"}
+    assert excluded_state == {"excluded": True, "reason": "sender fault on that flight", "eligible": True, "ineligible_reason": None}
     included_state = rpc(registry_server, "get_flight", {"flight_id": marked_id})["result"]["reference_state"]
-    assert included_state == {"excluded": False, "reason": None}
+    assert included_state == {"excluded": False, "reason": None, "eligible": True, "ineligible_reason": None}
 
     # The preview names the flight the exclusion actually marked, and the
     # reverse preview (Include again) names the same flight.
@@ -1897,6 +1907,14 @@ def test_exclusion_journal_entry_counted_effect_and_reference_changed_marker(reg
     entries = rpc(registry_server, "get_journal", {})["result"]["entries"]
     assert not any(e["kind"] == "exclusion" for e in entries)
     assert rpc(registry_server, "get_flight", {"flight_id": marked_id})["result"]["reference_changes"] == []
+    # Review R01: including again restores the 13-flight reference at once —
+    # the marked flight's deviation is gone, with no manual rebuild — and an
+    # explicit rebuild changes nothing.
+    assert len(fleet_ids()) == 13
+    assert insights(marked_id) == before[marked_id]
+    fleet_now = rpc(registry_server, "get_fleet", {})["result"]
+    rebuilt = rpc(registry_server, "rebuild_fleet", {})["result"]
+    assert rebuilt["metrics"] == fleet_now["metrics"] and rebuilt["flight_ids"] == fleet_now["flight_ids"]
 
 
 def test_apply_card_rule_edit_counted_effect_journal_entry_and_revert(registry_server):
