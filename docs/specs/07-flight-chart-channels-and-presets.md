@@ -1,7 +1,7 @@
 # Spec 07 — Flight Chart: Channel Registry, Picker, and Presets
 
 **Project:** SlingologyEIS web platform
-**Status:** v0.4 — a channel the log doesn't record gets no chip; Fuel system preset adds the EFIS fuel-remaining estimate (2026-12-17); v0.3 — detail on zoom, and a limit event's worst moment marked (2026-10-22); v0.2 — design agreed
+**Status:** v0.5 — Electrical preset adds the ECU lane voltages; an unrecorded channel is not shown as on in the picker (2026-12-17); v0.4 — a channel the log doesn't record gets no chip; Fuel system preset adds the EFIS fuel-remaining estimate (2026-12-17); v0.3 — detail on zoom, and a limit event's worst moment marked (2026-10-22); v0.2 — design agreed
 **Suggested repo path:** `docs/specs/07-flight-chart-channels-and-presets.md`
 **Builds on:** Spec 01 v0.4 (§6.4 channel registry, §8.7 SeriesData, insight evidence), Spec 02 (app vs. workspace settings), Spec 03 v0.5 (§5.2 palettes, §6.1 Flight view), Spec 05 v0.2 (§4 overlaid indexed timeline, channel picker)
 **Depends on:** the downsampling fix (§11.2), which is tracked and implemented separately
@@ -15,6 +15,7 @@
 | 0.2 | Open questions Q1–Q5 resolved (§15). User presets are app-level. The chart opens on the last-used preset, and chart state carries across flights. Individual cylinder EGTs are offered alongside the group and are mutually exclusive with it. Insight context channels come from registry `companions`, not `insight_rules.json`; the `context_channels` evidence field is dropped. The downsampling fix is split out as a prerequisite. |
 | 0.3 | **Chart detail and the worst moment** (2026-10-22, from the owner: the value at an event's triangle didn't match the event's reported value). New §11.3: zoomed to 10 minutes or less, the chart fetches the visible stretch at full resolution (`get_flight_series` takes an optional `start_s`/`end_s`; a stretch of up to 800 rows comes back whole). New §11.4: the event triangle stays at the event's start (the Events table's *Time*), and selecting a limit event adds a dashed line where it reached the worst value it reports, labelled with that value. No stored analysis changes; engine version unchanged. |
 | 0.4 | **Unrecorded channels and fuel remaining** (owner, 2026-12-17). §5: a preset's channel that the log doesn't record is not shown as a chip; the quiet note still names it, and the preset stays selected (D7). §6: the Fuel system preset adds `fuel_remaining_gal` (Spec 01 v0.38), so an aircraft with no tank senders shows pressure, flow and the EFIS's estimate. |
+| 0.5 | **Lane voltages; picker state** (owner, 2026-12-17). §6: the Electrical preset adds `lane_a_volts`, `lane_b_volts` (Spec 01 v0.39). §5: in the picker, a preset channel the log doesn't record is greyed *Not recorded in this log* and not ticked as on. |
 
 ---
 

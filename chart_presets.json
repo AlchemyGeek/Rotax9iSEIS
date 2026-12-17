@@ -34,8 +34,8 @@
     {
       "id": "electrical",
       "label": "Electrical",
-      "description": "Bus voltage and battery current against RPM",
-      "channels": ["main_volts", "batt_amps", "rpm"]
+      "description": "Bus voltage, battery current and the ECU lane voltages where logged, against RPM",
+      "channels": ["main_volts", "batt_amps", "lane_a_volts", "lane_b_volts", "rpm"]
     }
   ]
 }

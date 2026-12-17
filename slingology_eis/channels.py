@@ -81,6 +81,8 @@ _c("egt3_f", "°F", "Cylinder 3 EGT", "raw", "EGT 3", "egt", slot_group="egt_cyl
 _c("egt4_f", "°F", "Cylinder 4 EGT", "raw", "EGT 4", "egt", slot_group="egt_cyl", companions=("egt_spread_f", "power_pct"))
 _c("main_volts", "V", "Main bus voltage", "raw", "Main Volts", "electrical", companions=("batt_amps", "rpm"))
 _c("batt_amps", "A", "Battery current", "raw", "Batt Amps", "electrical")
+_c("lane_a_volts", "V", "ECU lane A supply voltage, as the engine's CAN bus reports it (Rotax iS)", "raw", "Lane A Volts", "electrical")
+_c("lane_b_volts", "V", "ECU lane B supply voltage, as the engine's CAN bus reports it (Rotax iS)", "raw", "Lane B Volts", "electrical")
 _c("co_ppm", "ppm", "Cabin carbon monoxide", "raw", "CO", "cabin")
 
 # ── Flight ────────────────────────────────────────────────────────────────
