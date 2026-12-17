@@ -1,6 +1,6 @@
 # SlingologyEIS — Rotax iS Engine Analytics
 
-**Version 1.3.1** (engine 1.3.1) — check yours with `slingology-eis --version`.
+**Version 1.3.2** (engine 1.3.2) — check yours with `slingology-eis --version`.
 
 Free, open-source engine health analytics for Rotax iS FADEC-controlled aircraft engines
 (912iS, 915iS, 916iS), built for how these engines actually work rather than retrofitted
@@ -25,7 +25,7 @@ them to your own Drive:
   investigation as a notebook; the EIS pages run at `127.0.0.1:8420` while Desktop is open. See
   *Investigations* below.
 
-**Status:** 1.3.1 names each flight's **hour meters** — Tach, Hobbs, CAN engine time — start to end, and
+**Status:** 1.3.2 lists **ground runs** (engine run, never airborne) as *Ground session* flights kept out of the reference, keeps **short flights** as ordinary flights, and makes workspaces built by uploading files work fully (preview, Include, Skipped details). 1.3.1 names each flight's **hour meters** — Tach, Hobbs, CAN engine time — start to end, and
 takes an AXIS flight's ending engine hours from its tach reading. 1.3.0 reads **Dynon SkyView** logs (`USER_LOG_DATA` CSVs): every power cycle is its
 own flight, a rolling download that repeats or extends earlier flights never duplicates them, and
 the Rotax ECU's CAN readings are preferred. It also takes a flight's local time from its
