@@ -10,8 +10,12 @@ arguments:
 Compare my engine before and after this change: {{change}}.
 
 1. Call `guide` first and follow its method.
-2. If I gave the change in words, find its date in my notes (`aircraft_get`) or the Journal (`journal_list`);
-   if you can't, ask me.
+2. If I gave the change in words, find its date. If a records server is present in this conversation (a
+   maintenance-records application beside EIS, the guide's *Other servers the owner may have connected*), find
+   the date there and cite the record — its date and id — in the question's scope and under *How this was
+   done*, never as a finding; then copy the fact into my notes with `aircraft_note_append` (date, text and
+   the record as its source). Otherwise look in my notes (`aircraft_get`), the Journal (`journal_list`) or a
+   records spreadsheet in my documents; if you can't find it, ask me.
 3. Start a notebook with `study_create`, and write the plan under *How this was done* before measuring.
 4. For the conditions the change could affect (full power, governed climb, stable cruise), compare the
    slices before and after with `groups` split by date — `eis.groups("full_power", "rpm.swing", by="date",
