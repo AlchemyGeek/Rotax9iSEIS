@@ -172,9 +172,9 @@ Some sources (Garmin AXIS today) write general-purpose analog inputs under gener
 
 Shown only when the workspace has a SkyView recording or an imported configuration.
 
-- **Import:** *Add configuration…* takes a `USER_CONFIG.dfg`, a `SENSOR_CONFIG.sfg`, or both. Only the engine/sensor subset is kept (Spec 19 §3); the page says so in one line. Problems found (unknown sensor, missing `.sfg`) are listed on the configuration.
+- **Import:** *Add configuration…* takes the `USER_CONFIG.dfg` and `SENSOR_CONFIG.sfg` of one export together (Spec 19 v0.2); one alone is refused, asking for its companion. The export time is the file's if stated, else entered by the pilot (the file's modified time may be offered as a default to confirm). Only the engine/sensor subset is kept (Spec 19 §3); the page says so in one line. Problems found (unknown sensor, missing `.sfg`) are listed on the configuration.
 - **Configurations:** one row per distinct configuration (Spec 19 `config_id`), with its export time and what changed from the previous one (e.g. *fuel pressure: KAV V2 150PSI → KAV V2 150PSI DIFF*).
-- **Recordings:** each recording's applicability — confirmed, bracketed, unknown, conflicting (Spec 19 §5). The pilot can assign a configuration to a range of recordings or clear an assignment.
+- **Recordings:** each recording's applicability — bracketed, confirmed, unknown, conflicting (Spec 19 §5). The pilot can assign a configuration to recordings chosen as a range (stored as that set; a recording added later is not included) or clear an assignment.
 - **Changed setting:** an assignment carries the §5 marker and a Journal entry *Aircraft configuration — <configuration> applies to <range>*; *Reset* clears it.
 - **Not here:** editing a configuration; engine limits (Engine tab); Log channels (§5.3).
 

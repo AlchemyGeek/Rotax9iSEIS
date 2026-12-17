@@ -1,7 +1,7 @@
 # Spec 19 — Aircraft Configuration and Sensor Resolution
 
 **Project:** SlingologyEIS web platform
-**Status:** Draft v0.1 — for review. Not implemented. Issue #7.
+**Status:** Draft v0.2 — for review. Not implemented. Issue #7.
 **Builds on:** Spec 01 (§6.4 channel registry, §6.5 log sources, §8.2 missingness), Spec 02 (§6
 workspace documents, §7 export), Spec 14 (§5 Settings, §6 Journal).
 **Evidence:** read-only inventory of one SkyView installation's exports (EIS-Engineering
@@ -11,6 +11,7 @@ workspace documents, §7 export), Spec 14 (§5 Settings, §6 Journal).
 
 | Rev | Change |
 |---|---|
+| 0.2 | **First review** (Astra I007-CF-001…005, Gemini I007-GEM-01…05, 2026-12-17). §3: a configuration (definition) is separate from its **observations** (one per export), so repeated exports can bracket; slots are qualified by EMS block; `firmware` and alarms are outside `config_id`; the two files are imported together; non-empty `ems_user_cal` is a problem; problems are codes, never file text. §5: applicability from adjacent observations only; *unknown* vs *conflicting* made consistent; undated observations never bracket; pilot ranges are frozen sets of recordings. §6: column binding — a logged column resolves only through a documented binding to one input; the SkyView fuel-pressure binding is provisional (§6.2). §8: cases for each. |
 | 0.1 | **First draft** (owner approval, 2026-12-17). Acceptance case 9 from the owner's own sensor correction; alarm settings independent of limits (§2). Import the engine/sensor subset of SkyView `USER_CONFIG.dfg` and `SENSOR_CONFIG.sfg`; remember configurations per workspace with the recordings they are known to apply to; resolve a logged channel to its configured sensor; FUEL-1 stays fail-closed until the differential-pressure semantics are validated. Spec 01 v0.37, Spec 02 v0.32, Spec 14 v0.29. |
 
 ## 1. Purpose and scope
@@ -59,34 +60,54 @@ The two files are text: `key=value` lines, `;` comments, nested `key={ … }` bl
 | `SENSOR_CONFIG.sfg` | Only the `sensor={}` definitions referenced by an imported assignment: `id`, `function`, `name`, `min_val`, `max_val`, `resolution`, `round`, polynomial and resistance fields, `differential` | All other definitions; comments |
 | `USER_CONFIG.dfg` | `ems1`, `ems2`: per input slot `valid`, `id`, `name` (slots with `valid=1` only); the file's firmware/version line | Everything else, including colour ranges, alarms, meters and all non-EMS settings |
 
-The stored record (`AircraftConfiguration`):
+The stored records — a **definition** of the engine/sensor subset, and one **observation**
+per export of it:
 
 ```ts
-interface AircraftConfiguration {
-  config_id: string;               // sha-256 of the canonical subset (below): same subset, same id
+interface AircraftConfiguration {        // the definition; immutable
+  config_id: string;                     // sha-256 of the canonical subset (below)
   source: "skyview";
-  firmware?: string;               // major.minor only, e.g. "17.6"
-  imported_at: string;             // when the pilot imported it (UTC)
-  exported_at?: string;            // from the file when stated; else the pilot's entry; never inferred from a file name
   assignments: Array<{
-    slot: string;                  // "c37_p8", "can_gen_fuelp", …
-    label: string;                 // the logged/displayed name, e.g. "FUEL"
-    sensor_id: string;             // the .sfg id, e.g. "KAV V2 150PSI DIFF103757-000/503851-000"
-    sensor?: SensorDefinition;     // the matching .sfg entry, subset above; absent if not found
+    block: "ems1" | "ems2";
+    slot: string;                        // "c37_p8", "can_gen_fuelp", …
+    label: string;                       // the configured display name, e.g. "FUEL"
+    sensor_id: string;                   // the .sfg id
+    sensor?: SensorDefinition;           // the matching .sfg entry (§3 subset); absent if not found
   }>;
-  problems: string[];              // malformed block, unknown sensor id, duplicate slot, …
+  problems: ProblemCode[];               // codes only, never text from the files
 }
+
+interface ConfigObservation {            // one per export imported
+  config_id: string;
+  exported_at?: string;                  // stated in the file, or entered/confirmed by the pilot; else absent
+  exported_at_source?: "file" | "pilot";
+  imported_at: string;
+  firmware?: string;                     // major.minor, informational
+}
+
+type ProblemCode = "UNKNOWN_SENSOR_ID" | "DUPLICATE_SLOT" | "MALFORMED_BLOCK" | "USER_CAL_PRESENT";
 ```
 
-`config_id` is the hash of the assignments sorted by slot, with their sensor definitions: two
-exports with the same engine/sensor subset are one configuration, however many times exported.
-Meter readings and other changing settings are outside the subset, so they don't create new
-configurations.
+`config_id` is the hash of the assignments sorted by (`block`, `slot`) with their sensor
+definitions. Firmware, alarms, colour ranges, meters and every other setting are outside it, so
+an alarm-only or meter-only change is the same configuration: a new observation, not a new
+definition. Two exports of the same subset are one definition with two observations.
 
-**Malformed or unsupported files.** A file that isn't a SkyView `.dfg`/`.sfg` is rejected with
-a message. A `.dfg` whose assignment names a sensor missing from the `.sfg` is imported with
-that problem listed; that assignment resolves nothing. A `.dfg` imported without its `.sfg` is
-accepted, with every assignment unresolved until a `.sfg` is added.
+`exported_at` is never inferred from a file name or the file's modification time. The import
+dialog may offer the modification time as an editable default that the pilot confirms; until
+then the observation has no `exported_at`.
+
+**Importing.** The `.dfg` and `.sfg` of one export are imported **together**; a file alone is
+refused with a message asking for its companion, and nothing is kept. A file that isn't a
+SkyView `.dfg`/`.sfg` is refused. An assignment naming a sensor missing from the `.sfg` is kept
+with `UNKNOWN_SENSOR_ID` and resolves nothing. A `.dfg` with any non-empty `ems_user_cal` slot
+gets `USER_CAL_PRESENT`: user calibrations are not read in this revision, so every assignment
+of that configuration is treated as unresolved (fail closed).
+
+**Privacy.** Only the fields above are stored. Labels are kept only as the slot's configured
+name; problems are codes. A test seeds marker text into labels, unknown ids, ignored settings and
+malformed blocks and checks that none appears in stored records, diagnostics or an anonymised
+workspace export.
 
 ## 4. Where it lives
 
@@ -99,27 +120,38 @@ The original files are not stored.
 
 ## 5. Which recordings a configuration applies to
 
-For each recording, one of:
+Observations of one aircraft group are ordered by `exported_at`. Observations without it, or
+with the same `exported_at` as another, take no part in automatic ordering (pilot assignment
+only). A recording is placed by its start time.
+
+For each recording, using only the **adjacent** dated observations before and after it:
 
 | Applicability | When |
 |---|---|
-| **Confirmed by the pilot** | The pilot assigned a configuration to a range of recordings in Settings (Spec 14 §5.4) |
-| **Bracketed** | Exports with the **same** `config_id` exist from before and after the recording |
-| **Unknown** | Anything else, including a recording only before, or only after, every export of a configuration |
-| **Conflicting** | The pilot's assignment and the bracketing disagree, or a recording lies between two exports with different `config_id`s and the pilot hasn't said which applies |
+| **Bracketed** | Both neighbours exist and have the same `config_id` |
+| **Unknown** | No neighbour on one side, neighbours with different `config_id`s (a change between them), or the recording spans a neighbour's `exported_at` |
+| **Confirmed** | The pilot assigned a configuration to a set of recordings that includes it, and it is not bracketed by a different `config_id` |
+| **Conflicting** | The pilot's assignment differs from the `config_id` of an equal bracketing pair |
 
-Only *confirmed* and *bracketed* recordings use the configuration. The recorded `exported_at`
-values bound a change; they don't place it. A change between two exports leaves the recordings
-between them **unknown** until the pilot assigns them.
+Only *bracketed* and *confirmed* recordings use a configuration; *conflicting* uses none until
+the pilot changes the assignment. Non-adjacent observations never bracket (A, B, A: the
+recordings between the first A and B, and between B and the second A, are unknown).
+
+A pilot assignment is a **frozen set** of recordings (`flight_id`s chosen in Settings, shown as a
+range): a recording added later between them is not included by assumption.
 
 Adding, removing or reassigning a configuration marks the affected flights stale (Spec 02 §8)
 and re-analyses them; flight identity (Spec 02 §5.7) does not change.
 
 ## 6. Sensor resolution and configuration-dependent assessments
 
-A logged column resolves to an assignment by its label and slot (Spec 01 §6.5, v0.37). Resolution supplies units, range and, for pressure senders, the
-`differential` flag. It never changes a logged value; any interpreted value is a separate
-channel.
+A logged column resolves to an assignment only through a **binding**: a documented rule that a
+given SkyView CSV column is written from one (`block`, `slot`) input. Bindings are listed in
+this spec with their evidence (§6.2). A column with no binding, a binding to an unassigned slot,
+or a normalised channel filled from more than one column that do not all bind to the same input
+does not resolve. Resolution supplies units, range and, for pressure senders, the `differential`
+flag. It never changes a logged value or what is plotted today; any interpreted value is a
+separate channel.
 
 A **configuration-dependent assessment** is one whose meaning depends on the sender or its
 reference. Each is declared with the evidence it needs. The first is FUEL-1.
@@ -149,6 +181,16 @@ section with that evidence cited.
 FUEL-1 does not change how fuel pressure is displayed or corrected today (Spec 01 §6.5); it adds
 the evidence state and the unverified marking.
 
+### 6.2 Bindings (provisional)
+
+| CSV column | Input | Evidence | Status |
+|---|---|---|---|
+| `Fuel Pressure (PSI)` and `FUEL PRESSURE (PSI)` | `ems1`/`c37_p8` (analog fuel pressure) | On the owner's logs the two columns are identical wherever both are written; the data-inferred reference changed exactly when the `c37_p8` sensor entry changed, which a CAN-sourced value would not do. The CAN fuel-pressure slot (`can_gen_fuelp`) is assigned but no column has been shown to carry it | **Provisional** — one installation; FUEL-1 uses it only to report its state (§6.1), never to qualify |
+
+A binding becomes **documented** when Dynon documentation or a controlled check (one input
+changed, one column observed) confirms it. Until then, a configuration-dependent result that
+relies on it is unverified.
+
 ## 7. User interface (Spec 14 §5.4)
 
 Settings → Aircraft: import `.dfg`/`.sfg` (one or both), the list of configurations with their
@@ -161,20 +203,26 @@ imports show nothing new.
 ## 8. Acceptance
 
 1. Garmin: no change in any workflow, result or test; no prompt.
-2. Parsing: synthetic `.dfg`/`.sfg` fixtures (valid, malformed, missing `.sfg`, unknown sensor id,
-   duplicate slot) give the stated records and problems; nothing outside §3 is stored.
-3. `config_id` equal for exports differing only outside the subset; different when an
-   assignment or its sensor definition changes.
-4. Applicability: bracketed, before-only, after-only, change-between-exports, pilot assignment
-   and conflict each give the §5 state.
-5. FUEL-1: every row of the §6.1 table; no state reports qualified; limit results carry the
-   unverified marking; logged values unchanged.
-6. Re-analysis on configuration change; flight identity, notes and exclusions preserved.
-7. Same results through Python, HTTP and the browser host (Spec 04).
-8. Owner's private dataset: aggregate agreement table (sessions by FUEL-1 state) reported in the
-   implementing commit, as in the inventory.
-
-9. **Practical case: an owner's sensor correction.** The owner reviewed recorded data, found
+2. Parsing: synthetic fixtures (valid; malformed; `.dfg` or `.sfg` alone, refused; unknown sensor
+   id; mirrored `ems1`/`ems2` slots, no duplicate problem; duplicate slot within a block;
+   non-empty `ems_user_cal`) give the stated records and problem codes.
+3. Privacy: seeded marker text never reaches stored records, diagnostics or an anonymised export.
+4. `config_id`: equal for exports differing only outside the subset (alarm, meters, firmware);
+   different when an assignment or its sensor definition changes.
+5. Observations: import A, A, B, B (also in reverse order, and after a workspace export and
+   reopen) gives two definitions, four observations and the expected brackets.
+6. Applicability: bracketed; before-only; after-only; change between neighbours; A, B, A; tied
+   and missing `exported_at`; a recording spanning an export; pilot assignment (frozen set) and
+   conflict — each gives the §5 state.
+7. Binding: a resolved column, an unbound column, a mixed fallback from two columns, and an
+   unknown sender each resolve or not as §6 states; plotted data unchanged.
+8. FUEL-1: every row of the §6.1 table, including absent or unresolved assignments; no state is
+   qualified; limit results carry the unverified marking; logged values unchanged.
+9. Re-analysis on configuration change; flight identity, notes and exclusions preserved.
+10. Same results through Python, HTTP and the browser host (Spec 04).
+11. Owner's private dataset: aggregate table of applicability states and, separately, FUEL-1
+    states, reported in the implementing commit.
+12. **Practical case: an owner's sensor correction.: an owner's sensor correction.** The owner reviewed recorded data, found
    the fuel-pressure sender configured with the plain entry (`KAV V2 150PSI`), and changed it
    to the DIFF entry; in the same period the SkyView fuel-pressure alarm went from OFF to
    SELF-CLEAR. With the exports before and after imported: (a) the two configurations are
@@ -191,3 +239,5 @@ imports show nothing new.
   `exported_at` is the pilot's entry until it is.)
 - Q2. The DIFF entry's reference and logging (FUEL-1 qualification). Owner to obtain Dynon
   documentation or run a controlled check.
+- Q3. Which CSV columns each input writes (§6.2), in particular whether any column carries the
+  CAN fuel-pressure slot.
