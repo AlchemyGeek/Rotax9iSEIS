@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { samplingText, samplingTitle } from "../lib/sampling";
+import { reducedSampling, samplingText, samplingTitle } from "../lib/sampling";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { NavShell } from "../components/NavShell";
 import { InsightCard } from "../components/InsightCard";
@@ -556,7 +556,7 @@ export function FlightView() {
           {samplingText(h.sampling) && (
             // #8: how the recording was sampled — what its chart can show.
             <div data-testid="flight-sampling" title={samplingTitle(h.sampling)}
-                 style={{ fontSize: 11, color: (h.sampling?.interval_s ?? 0) > 2 ? "var(--severity-watch)" : "var(--text-tertiary)", marginTop: 4 }}>
+                 style={{ fontSize: 11, color: (h.sampling?.interval_s ?? 0) > 2 || reducedSampling(h.sampling) ? "var(--severity-watch)" : "var(--text-tertiary)", marginTop: 4 }}>
               {samplingText(h.sampling)}
             </div>
           )}

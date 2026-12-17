@@ -398,8 +398,10 @@ def analyze_flight(
         ))
     if info.source_format in AXIS_FORMATS + DYNON_FORMATS:
         # The rate the log was measured at (#8), not a format's typical rate.
-        cadence = info.sample_interval_s or info.raw.get("cadence_s") or 1.0
-        rate = f"one row every {cadence:g} s" if cadence >= 1 else f"{1 / cadence:.3g} rows a second"
+        # Unknown cadence (one row, repeated times) is said so, not 1 Hz (H03).
+        cadence = info.sample_interval_s
+        rate = ("an unknown rate" if not cadence
+                else f"one row every {cadence:g} s" if cadence >= 1 else f"{1 / cadence:.3g} rows a second")
         share = f"{info.filled_share:.1%}" if info.source_format == "aircraft_log" else f"{info.filled_share:.0%}"
         quality.append(Diagnostic(
             code="LOG_RESAMPLED_TO_1HZ", severity="info", scope="file",

@@ -83,7 +83,7 @@ export interface IncludeExcludedResult {
   scan_result: ScanResult | null;
   /** The flight holding this recording, when it was filed. */
   flight_id: string | null;
-  outcome?: "filed" | "needs_upload" | "changed" | "not_filed";
+  outcome?: "filed" | "needs_upload" | "changed" | "unavailable" | "not_filed";
 }
 
 export interface UploadFile {

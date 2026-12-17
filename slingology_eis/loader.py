@@ -1086,7 +1086,8 @@ def _load_dynon(data: bytes, filename: str, max_fill_gap_s: float,
         airframe_hours=_hours("Hobbs Time"),
         filled_share=float(df.attrs.get("filled_share", 0.0)),
         # The session's own cadence (Session Time), before the 1-second grid.
-        sample_interval_s=round(float(st.diff().median()), 3) if len(st) > 1 else None, resampled=True,
+        # The session's own cadence (Session Time); None when it repeats (H03).
+        sample_interval_s=native_sampling(st)[0], resampled=True,
         sample_count=int(len(st)),
         raw={
             "session": units.index((s, unit_name)) + 1, "sessions": len(units),
@@ -1240,8 +1241,7 @@ def load_log_bytes(
             df[col] = pd.to_numeric(df[col], errors="coerce")
 
     # A G3X log is used as written, not resampled (#8).
-    info.sample_interval_s, info.resampled = _median_interval_s(df["datetime"]), False
-    info.sample_count = int(len(df))
+    (info.sample_interval_s, info.sample_count), info.resampled = native_sampling(df["datetime"]), False
     return _finish_frame(df, filename), info
 
 
@@ -1311,6 +1311,10 @@ def _load_axis(text: str, filename: str, info: AirframeInfo, max_fill_gap_s: flo
     df = df.loc[:, ~df.columns.duplicated()]
 
     if info.source_format == "aircraft_log":
+        # Measured on the log's own millisecond clock, before it is rounded
+        # to the second and duplicates dropped (#8, review H02).
+        info.sample_interval_s, info.sample_count = native_sampling(
+            pd.to_datetime(df["timestamp"], utc=True, errors="coerce", format="ISO8601").dt.tz_localize(None))
         df["datetime"] = _aircraft_log_datetime(df)
     else:
         df["datetime"] = pd.to_datetime(
@@ -1319,6 +1323,9 @@ def _load_axis(text: str, filename: str, info: AirframeInfo, max_fill_gap_s: flo
             errors="coerce",
         )
     df = df.dropna(subset=["datetime"]).reset_index(drop=True)
+    if info.source_format != "aircraft_log":
+        # Every row the SD card wrote, before duplicate seconds are dropped (H02).
+        info.sample_interval_s, info.sample_count = native_sampling(df["datetime"])
     if info.source_format == "aircraft_log":
         # The local columns are unreliable in this format (they lag and
         # drift against `timestamp`); rewrite them from the clock in use.
@@ -1334,8 +1341,7 @@ def _load_axis(text: str, filename: str, info: AirframeInfo, max_fill_gap_s: flo
         df["cas_alert"] = df["cas_alert"].map(_normalise_axis_cas)
 
     df, filled_share = _resample_1hz(df, max_fill_gap_s)
-    info.sample_interval_s, info.resampled = df.attrs.get("native_interval_s"), True
-    info.sample_count = df.attrs.get("native_rows")
+    info.resampled = True                         # sampling was measured above, before the grid
     df = df.copy()   # one block, not dozens of per-column inserts
     df["elapsed_s"] = (df["datetime"] - df["datetime"].iloc[0]).dt.total_seconds()
     info.filled_share = filled_share
@@ -1560,12 +1566,42 @@ def _resample_1hz(df: pd.DataFrame, max_fill_gap_s: float) -> tuple[pd.DataFrame
     return out, share
 
 
+# A gap longer than this between two rows is a pause in logging, not its rate.
+_SAMPLING_GAP_S = 10.0
+
+
+def native_sampling(seconds) -> tuple[Optional[float], int]:
+    """How a log was written (#8, review H02/H03): (interval in seconds, rows),
+    from its ORIGINAL timestamps — before any rounding, deduplication or grid.
+    `seconds`: the rows' times as seconds (floats) or datetimes; blanks are
+    dropped. A clock with sub-second precision gives the median positive
+    interval; a whole-second clock (an AXIS SD card at about 0.83 Hz steps by
+    1 or 2 s, and may repeat a second) gives the mean interval, pauses longer
+    than _SAMPLING_GAP_S left out. The interval is None unless it is finite
+    and positive (repeated times, a single row)."""
+    s = pd.Series(list(seconds))
+    if pd.api.types.is_datetime64_any_dtype(s) or (len(s) and isinstance(s.dropna().iloc[0] if s.notna().any() else None, pd.Timestamp)):
+        t = pd.to_datetime(s, errors="coerce").dropna()
+        secs = (t - t.iloc[0]).dt.total_seconds() if len(t) else pd.Series(dtype=float)
+    else:
+        secs = pd.to_numeric(s, errors="coerce").dropna()
+    count = int(len(secs))
+    if count < 2:
+        return None, count
+    d = secs.diff().dropna()
+    d = d[(d >= 0) & (d <= _SAMPLING_GAP_S)]
+    whole = bool(((secs % 1).abs() < 1e-6).all())
+    if whole and len(d):
+        v = float(d.mean())
+    else:
+        pos = d[d > 0]
+        v = float(pos.median()) if len(pos) else float("nan")
+    return (round(v, 3) if v == v and v not in (float("inf"),) and v > 0 else None), count
+
+
 def _median_interval_s(t: pd.Series) -> Optional[float]:
-    """The median positive interval between timestamps, in seconds: how often
-    the log was written (#8). None with fewer than two distinct rows."""
-    d = pd.to_datetime(t).diff().dt.total_seconds()
-    d = d[d > 0]
-    return round(float(d.median()), 3) if len(d) else None
+    """native_sampling's interval (kept for the grid's own record)."""
+    return native_sampling(t)[0]
 
 
 def load_log(

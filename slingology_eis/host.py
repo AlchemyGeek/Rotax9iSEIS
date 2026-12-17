@@ -1689,7 +1689,7 @@ async def op_include_excluded_log(params: dict, ctx: dict) -> Any:
             # its own exclusion decision.
             data, origin = await _excluded_source(ctx, filename, key)
         except RpcError as e:
-            out["outcome"] = "changed" if e.code == "RECORDING_CHANGED" else "needs_upload"
+            out["outcome"] = {"RECORDING_CHANGED": "changed", "SOURCE_UNAVAILABLE": "unavailable"}.get(e.code, "needs_upload")
             return out
         if origin == "kept":
             # The kept copy holds the whole file: its other sessions are
@@ -1744,6 +1744,12 @@ async def _excluded_source(ctx: dict, filename: str, key=_ENTRY_KEY) -> tuple[by
         # simply not found.
         if _exclusions._find_entry(_exclusions.load_exclusions(ctx["workspace_dir"]), filename) is None:
             raise RpcError("NOT_FOUND", f"{filename} isn't a skipped log of this workspace")
+        # A watched folder that can't be listed may hold it: say so, without
+        # claiming it was uploaded (review H04).
+        for lf in manifest.log_folders:
+            if (await _sources(ctx)(lf).alist()) is None:
+                raise RpcError("SOURCE_UNAVAILABLE", f"{filename} wasn't found, and a watched folder can't be read "
+                               "right now; reconnect it and try again")
         raise RpcError("NO_KEPT_COPY", f"{filename} isn't in a watched folder, and the workspace keeps no copy "
                        "of it: an uploaded file is kept only when one of its sessions became a flight")
     try:

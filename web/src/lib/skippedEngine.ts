@@ -41,6 +41,8 @@ export function includeOutcomeMessage(filename: string, outcome: string | undefi
       return `${filename}: the app has no copy of this recording (none of its file's sessions became a flight). Upload the file again to bring it in — it's marked to be included.`;
     case "changed":
       return `${filename}: the file under this name is now a different recording. Sync, then try again.`;
+    case "unavailable":
+      return `${filename} was marked to be included, but a watched folder isn't available right now. Reconnect it and Sync to bring it in.`;
     case "not_filed":
       return `${filename} was marked to be included, but it couldn't be filed as a flight. Try Sync, or upload the file again.`;
     default:
@@ -57,7 +59,7 @@ export function previewErrorMessage(filename: string, code: string | undefined):
     case "RECORDING_CHANGED":
       return `${filename} now holds a different recording. Sync, then try again.`;
     case "SOURCE_UNAVAILABLE":
-      return `${filename} is in a watched folder that can't be read right now. Check that the folder is connected, then try again.`;
+      return `${filename} couldn't be read: a watched folder isn't available right now. Reconnect it, then try again.`;
     default:
       return `Couldn't reach the app's server to load ${filename}. Check that it is running, then try again.`;
   }
