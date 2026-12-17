@@ -1,7 +1,7 @@
 # Spec 19 — Aircraft Configuration and Sensor Resolution
 
 **Project:** SlingologyEIS web platform
-**Status:** Draft v0.4 — for review. Not implemented. Issue #7.
+**Status:** Draft v0.5 — for review. Not implemented. Issue #7.
 **Builds on:** Spec 01 (§6.4 channel registry, §6.5 log sources, §8.2 missingness), Spec 02 (§6
 workspace documents, §7 export), Spec 14 (§5 Settings, §6 Journal).
 **Evidence:** read-only inventory of one SkyView installation's exports (EIS-Engineering
@@ -11,6 +11,7 @@ workspace documents, §7 export), Spec 14 (§5 Settings, §6 Journal).
 
 | Rev | Change |
 |---|---|
+| 0.5 | **Third review** (Claude I007-CL2-001…007, Gemini r4; owner decisions 2026-12-17). **A:** FUEL-1 can be qualified on any SkyView installation whose configuration shows exactly one analog fuel-pressure sender and a manifold-pressure source, found by sensor type, not pin. **B:** configuration never changes a fuel-pressure value: older plain-entry flights stay as they are today, and a plain entry is reported as such, because those flights are how the owner found the misconfigured sender. The owner's sender on `c37_p8` confirmed. Prerequisites on recording time and identity recorded; before/after counts required; `exported_at` editable on an existing observation. |
 | 0.4 | **Second review** (Claude I007-CL-001…009, Gemini R2/R3, 2026-12-17). No free text stored (labels and sensor names dropped; unknown ids not kept). Time basis: recorded UTC start only; file-name dates give *unknown*. The unverified marking appears only in a workspace that has a configuration; without one, SkyView results are exactly as today. Observation identity and tie rule. Aircraft group chosen at import in a mixed workspace. Canonical `config_id`. FUEL-1 evidence stated as owner-accepted, not independent. Stale text fixed. |
 | 0.3 | **FUEL-1 qualified** (owner, 2026-12-17). The DIFF entry subtracts manifold pressure (owner; agrees with the data and with the installation, whose only manifold-pressure input is CAN MAP). §6.1: a plain entry is corrected against manifold pressure, a DIFF entry is already relative to it; *qualified* when a configuration applies and the data does not contradict it. §6.2: the fuel-pressure column binding accepted for qualification by the owner. Q2 closed. |
 | 0.2 | **First review** (Astra I007-CF-001…005, Gemini I007-GEM-01…05, 2026-12-17). §3: a configuration (definition) is separate from its **observations** (one per export), so repeated exports can bracket; slots are qualified by EMS block; `firmware` and alarms are outside `config_id`; the two files are imported together; non-empty `ems_user_cal` is a problem; problems are codes, never file text. §5: applicability from adjacent observations only; *unknown* vs *conflicting* made consistent; undated observations never bracket; pilot ranges are frozen sets of recordings. §6: column binding — a logged column resolves only through a documented binding to one input; the SkyView fuel-pressure binding is provisional (§6.2). §8: cases for each. |
@@ -73,8 +74,8 @@ interface AircraftConfiguration {        // the definition; immutable
     block: "ems1" | "ems2";
     slot: string;                        // "c37_p8", "can_gen_fuelp", …
     sensor_id?: string;                  // the .sfg id, only when it matches a library entry
-    sensor?: SensorDefinition;           // that entry: function, min/max, resolution, round,
-                                         // polynomial and resistance fields, differential — no name
+    sensor?: SensorDefinition;           // that entry: function, library name (firmware-defined, e.g. "FUEL", "MAP"),
+                                         // min/max, resolution, round, polynomial and resistance fields, differential
   }>;
   problems: ProblemCode[];               // codes only, never text from the files
 }
@@ -92,7 +93,9 @@ type ProblemCode = "UNKNOWN_SENSOR_ID" | "DUPLICATE_SLOT" | "MALFORMED_BLOCK" | 
 ```
 
 `config_id` is the sha-256 of a canonical text: one line per assignment, sorted by (`block`,
-`slot`), giving `block`, `slot`, `sensor_id` (or `-`) and the sensor's numeric fields, each number
+`slot`), giving `block`, `slot`, `sensor_id` (or `-` when it matches no library entry, so two
+configurations differing only in unmatched ids share a `config_id`; both resolve nothing for
+those slots) and the sensor's numeric fields, each number
 written in its shortest exact decimal form. Labels and names are not part of it (they are not
 stored), so renaming a gauge does not create a definition. Firmware, alarms, colour ranges, meters and every other setting are outside it, so
 an alarm-only or meter-only change is the same configuration: a new observation, not a new
@@ -100,7 +103,8 @@ definition. Two exports of the same subset are one definition with two observati
 
 `exported_at` is never inferred from a file name or the file's modification time. The import
 dialog may offer the modification time as an editable default that the pilot confirms; until
-then the observation has no `exported_at`.
+then the observation has no `exported_at`. The pilot can add or correct `exported_at` on an
+existing observation in Settings at any time (re-importing the same bytes does not replace it).
 
 **Importing.** The `.dfg` and `.sfg` of one export are imported **together**; a file alone is
 refused with a message asking for its companion, and nothing is kept. A file that isn't a
@@ -133,7 +137,11 @@ take no part in automatic ordering. Two observations with the same `exported_at`
 point if their `config_id`s are equal; if they differ, both are left out of ordering.
 
 A recording is placed by its start and end in UTC from its **recorded** timestamps (Spec 01
-§6.5). A recording whose date comes only from its file name or download is not placed: its
+§6.5). **Prerequisites** (Dynon recording time and identity): a SkyView start time counts as
+recorded only when its clock basis and zone are known (GPS time, or system time with a known
+zone), never a file-name date labelled as recorded; and a frozen set needs `flight_id`s that do
+not collide between partial and complete downloads of one recording. Until both hold for a
+recording, it is not placed and not added to a frozen set automatically. A recording whose date comes only from its file name or download is not placed: its
 applicability is *unknown* unless the pilot assigns it.
 
 For each recording, using only the **adjacent** dated observations before and after it:
@@ -148,6 +156,9 @@ For each recording, using only the **adjacent** dated observations before and af
 Only *bracketed* and *confirmed* recordings use a configuration; *conflicting* uses none until
 the pilot changes the assignment. Non-adjacent observations never bracket (A, B, A: the
 recordings between the first A and B, and between B and the second A, are unknown).
+
+Importing a first configuration makes every recording before its first dated export *unknown*
+(so unverified, values as before) until the pilot assigns it; the Aircraft page says so (§7).
 
 A pilot assignment is a **frozen set** of recordings (`flight_id`s chosen in Settings, shown as a
 range): a recording added later between them is not included by assumption. A flight removed
@@ -169,50 +180,65 @@ separate channel.
 A **configuration-dependent assessment** is one whose meaning depends on the sender or its
 reference. Each is declared with the evidence it needs. The first is FUEL-1.
 
-### 6.1 FUEL-1 — fuel pressure reference (v0.3: qualified)
+### 6.1 FUEL-1 — fuel pressure reference (v0.5)
 
 The Rotax iS regulator holds fuel pressure a fixed amount above airbox (manifold) pressure; the
 OM limits are that difference. SkyView logs fuel pressure either as read against outside air
-(plain sensor entry) or with a reference subtracted (`differential=1`, a "DIFF" entry). The
+(plain sensor entry) or with manifold pressure subtracted (`differential=1`, a "DIFF" entry). The
 loader already infers which from the data per session (`fuel_press_reference`: `outside_air`,
-`manifold`, `unknown`).
+`manifold`, `unknown`) and corrects only `outside_air` sessions.
 
-**Owner evidence (v0.3).** The DIFF entry subtracts manifold pressure: with it the logged fuel
-pressure is steady, without it it moves with throttle. The data agrees (reference inferred as
-`manifold` after the owner's change, `outside_air` before), and the installation's only
-manifold-pressure input is the CAN MAP channel. This is one installation and one change; the
-data agreement is not independent of the binding (§6.2), so the qualification rests on the
-owner's statement, which the owner accepted (v0.3).
+**Owner evidence (v0.3, v0.5).** The DIFF entry subtracts manifold pressure: with it the logged
+fuel pressure is steady, without it it moves with throttle. On the owner's aircraft the sender is
+on `c37_p8` (confirmed) and the only manifold-pressure input is CAN MAP. One installation and one
+change; the data agreement is not independent of the binding, so the qualification rests on the
+owner's statement.
 
-| Configuration evidence | Data inference | Fuel pressure used for limits | FUEL-1 state |
-|---|---|---|---|
-| Applies (§5), plain entry | `outside_air` or `unknown` | Logged value corrected to manifold reference (as today's `outside_air` correction) | **Qualified** |
-| Applies, DIFF entry | `manifold` or `unknown` | Logged value, already relative to manifold | **Qualified** |
-| Applies | the other one | Logged value as today | **Conflicting — unverified** |
-| Applies, assignment unresolved (`USER_CAL_PRESENT`, unknown sensor, no `differential` field, unbound column) | any | As today | **Unverified** |
-| Unknown or conflicting applicability (workspace has a configuration) | any | As today (data inference only) | **Unverified** |
-| Workspace has no configuration | any | As today | none — no marking (§2) |
+**Configuration never changes a value (owner, v0.5).** FUEL-1 adds a state and its evidence. The
+fuel-pressure values and limit results are exactly those of today's loader, for every recording.
+A plain entry is not corrected beyond what today's data inference already does: older flights
+logged with the wrong entry stay as they are, because they are the record of how the
+misconfiguration was found.
 
-Qualified results are shown normally, with the FUEL-1 state and evidence available on the flight.
-Unverified results are shown with the unverified marking. The logged value is always kept as
-`fuel_press_logged_psi`.
+**Preconditions for a qualified state**, from the applicable configuration (§5):
+- exactly one analog (not CAN) assignment whose library sensor is a fuel-pressure sender
+  (`function=PRESSURE`, library name `FUEL`), found by sensor type, not by pin; and
+- at least one assignment whose library sensor or CAN channel is manifold pressure (library
+  name `MAP`, or the CAN MAP channel).
 
-Without an applicable configuration, fuel pressure is handled exactly as today (Spec 01 §6.5).
+| Configuration (applies, preconditions met) | Data inference | FUEL-1 state |
+|---|---|---|
+| DIFF entry | `manifold` or `unknown` | **Qualified** — logged relative to manifold pressure |
+| Plain entry | `outside_air` or `unknown` | **Plain entry** — logged against outside air; the sender's DIFF entry is the documented setting. Values as today (corrected only where today's inference is `outside_air`) |
+| Either | the other one | **Conflicting — unverified** |
+
+| Otherwise | FUEL-1 state |
+|---|---|
+| Configuration applies but a precondition fails, or the assignment is unresolved (`USER_CAL_PRESENT`, unknown sensor, no `differential` field) | **Unverified** |
+| Workspace has a configuration; applicability unknown or conflicting | **Unverified** |
+| Workspace has no configuration | none — no marking (§2) |
+
+*Unverified* and *Plain entry* are shown on the flight's fuel-pressure results with their
+evidence; *Qualified* shows normally with the evidence available. The logged value is always kept
+as `fuel_press_logged_psi`. Because states and diagnostics are part of a stored analysis, the
+implementing release bumps the engine version; fuel-pressure values do not change.
 
 ### 6.2 Bindings
 
 | CSV column | Input | Evidence | Status |
 |---|---|---|---|
-| `Fuel Pressure (PSI)` and `FUEL PRESSURE (PSI)` | `ems1`/`c37_p8` (analog fuel pressure) | On the owner's logs the two columns are identical wherever both are written; the data-inferred reference changed exactly when the `c37_p8` sensor entry changed, which a CAN-sourced value would not do. The CAN fuel-pressure slot (`can_gen_fuelp`) is assigned but no column has been shown to carry it | **Accepted for FUEL-1** (owner, v0.3) on this evidence; revisited if a log shows the two columns differ or a CAN fuel-pressure column appears |
+| `Fuel Pressure (PSI)` and `FUEL PRESSURE (PSI)` | The single analog fuel-pressure sender of the applicable configuration (§6.1 preconditions) | Owner's aircraft: sender on `ems1`/`c37_p8` (owner-confirmed); the two columns identical wherever both are written; the inferred reference changed with that sender's entry | **Accepted** (owner, v0.3/v0.5); other installations through the §6.1 preconditions |
 
-A new binding is accepted the same way: documentation, a controlled check, or owner evidence
-consistent with the data, recorded here.
+The CAN fuel-pressure channel is a separate input; no SkyView column has been shown to carry it
+(Q3). A new binding is accepted the same way: documentation, a controlled check, or owner
+evidence consistent with the data, recorded here.
 
 ## 7. User interface (Spec 14 §5.4)
 
 Settings → Aircraft: import the `.dfg` and `.sfg` of one export together (asking for the aircraft
 group in a mixed workspace), the list of configurations with their observations (`exported_at`)
-and changed assignments since the previous one, and the applicability table for
+and changed assignments since the previous one; one line explains that recordings before the
+first dated export stay *unknown* until assigned; and the applicability table for
 recordings (assign a configuration to a range; clear an assignment). The Dynon import dialog
 offers *Add configuration…* when the workspace has a configuration and a new recording is not
 resolved by it; it is a separate choice from the CSV list and can be skipped. Garmin
@@ -241,13 +267,15 @@ imports show nothing new.
    same input (resolves — the owner's logs have such rows: the second fuel column alone);
    a fallback between columns bound to different inputs (does not resolve); an unknown sender.
    Plotted data unchanged.
-8. FUEL-1: every row of the §6.1 table, including absent or unresolved assignments: the
-   qualified rows use the stated value and show no unverified marking; the others are marked
-   unverified; logged values unchanged.
+8. FUEL-1: every row of both §6.1 tables, including a second analog fuel sender, no
+   manifold-pressure source, and a sender on a pin other than `c37_p8`. Numeric check: on
+   synthetic recordings for each state, fuel-pressure values and limit results are identical to
+   the current release; only the state and its evidence differ.
 9. Re-analysis on configuration change; flight identity, notes and exclusions preserved.
 10. Same results through Python, HTTP and the browser host (Spec 04).
-11. Owner's private dataset: aggregate table of applicability states and, separately, FUEL-1
-    states, reported in the implementing commit.
+11. Owner's private dataset (workspace copy): aggregate table of applicability states and,
+    separately, FUEL-1 states; and the count of fuel-pressure limit results that differ before
+    and after, by state — expected zero — reported in the implementing commit.
 12. **Practical case: an owner's sensor correction.** The owner reviewed recorded data, found
    the fuel-pressure sender configured with the plain entry (`KAV V2 150PSI`), and changed it
    to the DIFF entry; in the same period the SkyView fuel-pressure alarm went from OFF to
@@ -256,13 +284,13 @@ imports show nothing new.
    configuration); (b) recordings bracketed by plain-entry exports resolve to the plain entry,
    those bracketed by DIFF exports to DIFF, and those between the last plain and first DIFF
    export are unknown until the pilot assigns them; (c) no earlier recording takes the current
-   DIFF entry; (d) FUEL-1 states agree with the data inference where it has evidence (inventory:
-   no contradiction); (e) limit results are identical whatever the alarm setting.
+   DIFF entry; (d) plain-entry recordings show *Plain entry* and DIFF recordings *Qualified*, with
+   no *Conflicting* (inventory: no contradiction) and fuel-pressure values unchanged; (e) limit results are identical whatever the alarm setting.
 
 ## 9. Open questions
 
 - Q1. Does any SkyView export state its own export time inside the file? (Inventory: not found;
   `exported_at` is the pilot's entry until it is.)
 - ~~Q2~~ Closed v0.3: the DIFF entry subtracts manifold pressure (owner; §6.1).
-- Q3. Whether any SkyView column carries the CAN fuel-pressure slot (§6.2). Not needed for
-  FUEL-1 on the current evidence.
+- Q3. Whether any SkyView column carries the CAN fuel-pressure channel (§6.2). Not needed for
+  FUEL-1.
