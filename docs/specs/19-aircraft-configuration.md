@@ -1,7 +1,7 @@
 # Spec 19 — Aircraft Configuration and Sensor Resolution
 
 **Project:** SlingologyEIS web platform
-**Status:** Draft v0.6 — for review. Not implemented. Issue #7.
+**Status:** Draft v0.7 — for review. Not implemented. Issue #7.
 **Builds on:** Spec 01 (§6.4 channel registry, §6.5 log sources, §8.2 missingness), Spec 02 (§6
 workspace documents, §7 export), Spec 14 (§5 Settings, §6 Journal).
 **Evidence:** read-only inventory of one SkyView installation's exports (EIS-Engineering
@@ -11,6 +11,7 @@ workspace documents, §7 export), Spec 14 (§5 Settings, §6 Journal).
 
 | Rev | Change |
 |---|---|
+| 0.7 | **Fourth review** (Claude I007-CL3-001…006, Gemini R5-01/02, 2026-12-17). Exception to principle 2 stated (the warning replaces today's info diagnostic, with or without a configuration); warnings SkyView-only; profile field defined in Spec 01 §6.3 with OM citation; *Plain entry* never qualified and shown as such on fuel-pressure results; library `name` allow-listed; accepted risk of the MAP precondition recorded; implementation of §5 gated on the Dynon recording-time and identity fixes. |
 | 0.6 | **Fuel-pressure reference warnings** (owner, 2026-12-17). Required on Rotax iS profiles, absent elsewhere (UL Power), not silenceable by limit filters. §6.3: a warning when the data shows fuel pressure was not logged relative to manifold pressure (with or without a configuration), and when the configuration's fuel sender uses the plain entry. Values unchanged. |
 | 0.5 | **Third review** (Claude I007-CL2-001…007, Gemini r4; owner decisions 2026-12-17). **A:** FUEL-1 can be qualified on any SkyView installation whose configuration shows exactly one analog fuel-pressure sender and a manifold-pressure source, found by sensor type, not pin. **B:** configuration never changes a fuel-pressure value: older plain-entry flights stay as they are today, and a plain entry is reported as such, because those flights are how the owner found the misconfigured sender. The owner's sender on `c37_p8` confirmed. Prerequisites on recording time and identity recorded; before/after counts required; `exported_at` editable on an existing observation. |
 | 0.4 | **Second review** (Claude I007-CL-001…009, Gemini R2/R3, 2026-12-17). No free text stored (labels and sensor names dropped; unknown ids not kept). Time basis: recorded UTC start only; file-name dates give *unknown*. The unverified marking appears only in a workspace that has a configuration; without one, SkyView results are exactly as today. Observation identity and tie rule. Aircraft group chosen at import in a mixed workspace. Canonical `config_id`. FUEL-1 evidence stated as owner-accepted, not independent. Stale text fixed. |
@@ -36,7 +37,12 @@ judgement of the installation's correctness.
    of the EFIS source format (Spec 01 §6.5) and not part of the engine profile (Spec 01 §6.3). A
    SkyView aircraft need not have a Rotax; an engine profile never assumes a sender.
 2. **Optional.** No workflow requires a configuration. Garmin imports never ask for one. In a
-   workspace with no configuration, every result is exactly as today, with no new marking.
+   workspace with no configuration, every value and limit result is exactly as today, with no
+   new marking — with one exception (§6.3): on a SkyView recording with a Rotax iS profile, the
+   existing info diagnostic `FUEL_PRESS_REFERENCED_TO_MAP` becomes the warning
+   `FUEL_PRESS_NOT_MANIFOLD_REFERENCED`. That changes the stored diagnostics of those recordings
+   (covered by the engine bump and re-analysis); a warning-level diagnostic changes no count,
+   admission or status that the info one did not, beyond being shown as a warning.
 3. **Only the engine and sensor subset** is read and stored (§3). Everything else in the files —
    transponder codes, waypoints, network, serial numbers, user settings — is never stored,
    displayed or exported.
@@ -75,7 +81,8 @@ interface AircraftConfiguration {        // the definition; immutable
     block: "ems1" | "ems2";
     slot: string;                        // "c37_p8", "can_gen_fuelp", …
     sensor_id?: string;                  // the .sfg id, only when it matches a library entry
-    sensor?: SensorDefinition;           // that entry: function, library name (firmware-defined, e.g. "FUEL", "MAP"),
+    sensor?: SensorDefinition;           // that entry: function, library name only if in the allow-list
+                                         // (FUEL, MAP, OIL, COOLNT, VOLTS, AMPS — else dropped),
                                          // min/max, resolution, round, polynomial and resistance fields, differential
   }>;
   problems: ProblemCode[];               // codes only, never text from the files
@@ -201,7 +208,9 @@ A plain entry is not corrected beyond what today's data inference already does: 
 logged with the wrong entry stay as they are, because they are the record of how the
 misconfiguration was found.
 
-**Preconditions for a qualified state**, from the applicable configuration (§5):
+**Preconditions for a qualified state**, from the applicable configuration (§5). Accepted risk
+(owner, v0.5): the second precondition shows that a manifold-pressure source exists, not that the
+DIFF entry subtracts that source; the owner's evidence is that it does on his installation.
 - exactly one analog (not CAN) assignment whose library sensor is a fuel-pressure sender
   (`function=PRESSURE`, library name `FUEL`), found by sensor type, not by pin; and
 - at least one assignment whose library sensor or CAN channel is manifold pressure (library
@@ -220,7 +229,11 @@ misconfiguration was found.
 | Workspace has no configuration | none — no marking (§2) |
 
 *Unverified* and *Plain entry* are shown on the flight's fuel-pressure results with their
-evidence; *Qualified* shows normally with the evidence available. The logged value is always kept
+evidence; *Qualified* shows normally with the evidence available. *Plain entry* is never
+*Qualified*: where today's inference is `unknown`, its values are logged against outside air but
+checked against manifold-relative OM limits, so a pass under it is not evidence of compliance.
+Its fuel-pressure exceedances and passes carry the *Plain entry* label wherever they are listed,
+and in fleet and trend roll-ups such recordings are counted and labelled with their state. The logged value is always kept
 as `fuel_press_logged_psi`. Because states and diagnostics are part of a stored analysis, the
 implementing release bumps the engine version; fuel-pressure values do not change.
 
@@ -236,10 +249,12 @@ evidence consistent with the data, recorded here.
 
 ### 6.3 Warnings (v0.6)
 
-Two warnings tell the pilot the fuel-pressure sender may be set up wrongly. They apply only when
-the engine profile declares fuel pressure referenced to manifold pressure (Rotax 912iS, 915iS,
-916iS; a profile field, not an assumption about the EFIS), and never change a value or a limit
-result.
+Two warnings tell the pilot the fuel-pressure sender may be set up wrongly. They apply only to
+**SkyView recordings** and only when the engine profile declares fuel pressure referenced to
+manifold pressure (`fuel_press_reference`, Spec 01 §6.3), and never change a value or a limit
+result. `FUEL_SENSOR_ENTRY_PLAIN` needs the configuration to resolve the fuel sender (the first
+§6.1 precondition) but not the MAP-source one: a plain entry is a plain entry whatever else is
+installed.
 
 | Code | Severity | When | Message (gist) |
 |---|---|---|---|
@@ -275,7 +290,8 @@ imports show nothing new.
 2. Parsing: synthetic fixtures (valid; malformed; `.dfg` or `.sfg` alone, refused; unknown sensor
    id; mirrored `ems1`/`ems2` slots, no duplicate problem; duplicate slot within a block;
    non-empty `ems_user_cal`) give the stated records and problem codes.
-3. Privacy: seeded marker text never reaches stored records, diagnostics or an anonymised export.
+3. Privacy: seeded marker text (in labels, unknown ids, ignored settings, malformed blocks and the
+   `.sfg` `name` field) never reaches stored records, diagnostics or an anonymised export.
 4. `config_id`: equal for exports differing only outside the subset (alarm, meters, firmware);
    different when an assignment or its sensor definition changes.
 5. Observations: import A, A, B, B (also in reverse order, and after a workspace export and
@@ -286,8 +302,9 @@ imports show nothing new.
    and missing `exported_at`; a recording spanning an export; a recording dated only by its file
    name; pilot assignment (frozen set, and a flight removed from it) and conflict — each gives
    the §5 state.
-6a. A workspace without a configuration: every SkyView result identical to the current release,
-   no marking.
+6a. A workspace without a configuration: every SkyView value and limit result identical to the
+   current release, no marking; the only diagnostic change is §6.3's warning on Rotax iS
+   `outside_air` recordings.
 7. Binding: a resolved column; an unbound column; a fallback between two columns bound to the
    same input (resolves — the owner's logs have such rows: the second fuel column alone);
    a fallback between columns bound to different inputs (does not resolve); an unknown sender.
@@ -314,6 +331,10 @@ imports show nothing new.
    export are unknown until the pilot assigns them; (c) no earlier recording takes the current
    DIFF entry; (d) plain-entry recordings show *Plain entry* and DIFF recordings *Qualified*, with
    no *Conflicting* (inventory: no contradiction) and fuel-pressure values unchanged; (e) limit results are identical whatever the alarm setting.
+
+**Sequencing (§5).** Applicability needs the Dynon recording-time and recording-identity fixes
+(§5 prerequisites). Until they land, every recording in a workspace with a configuration is
+*unknown*; §5 is implemented after them.
 
 ## 9. Open questions
 
