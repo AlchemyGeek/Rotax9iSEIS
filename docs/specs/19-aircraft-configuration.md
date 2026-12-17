@@ -237,7 +237,11 @@ imports show nothing new.
 
 - Q1. Does any SkyView export state its own export time inside the file? (Inventory: not found;
   `exported_at` is the pilot's entry until it is.)
-- Q2. The DIFF entry's reference and logging (FUEL-1 qualification). Owner to obtain Dynon
-  documentation or run a controlled check.
+- Q2. The DIFF entry's reference and logging (FUEL-1 qualification). **Partly answered (owner,
+  2026-12-17):** the DIFF entry subtracts manifold pressure; with it the logged fuel pressure is
+  steady, without it it moves with throttle. This matches the data (the reference inferred as
+  `manifold` after the change) and the installation (the only manifold-pressure input assigned is
+  the CAN MAP channel; the analog MAP pin is unassigned). Whether this is enough to qualify FUEL-1
+  is the Owner's decision; until then every state stays unverified.
 - Q3. Which CSV columns each input writes (§6.2), in particular whether any column carries the
   CAN fuel-pressure slot.
