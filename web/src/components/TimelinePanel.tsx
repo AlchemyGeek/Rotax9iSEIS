@@ -7,6 +7,7 @@ import { PresetBar } from "./PresetBar";
 import { PhaseCaption } from "./PhaseCaption";
 import { PhaseMinimap } from "./PhaseMinimap";
 import { timelineRange } from "../lib/timeLabel";
+import { presentPhases } from "../lib/phases";
 
 const ZOOM_BUTTON: React.CSSProperties = {
   width: 24, height: 24, borderRadius: 6, background: "var(--panel-control)", border: "1px solid var(--border)",
@@ -34,6 +35,8 @@ export function TimelinePanel({
   below?: React.ReactNode;
 }) {
   const { visibleWindow } = tl;
+  // Issue #8: post-flight WARMUP shown as cool-down (presentation only).
+  const shownPhases = presentPhases(phases);
 
   function formatTimeRange(startS: number, endS: number): string {
     return timelineRange(startLocal, tz, startUtc, startS, endS);
@@ -85,7 +88,7 @@ export function TimelinePanel({
       {/* Spec 03 v0.7 §5.2: one navigational bar, not two — the minimap;
           the phases in view are a tint on the chart itself. */}
       <PhaseMinimap
-        phases={phases}
+        phases={shownPhases}
         fullEnd={tl.fullEnd}
         windowStart={visibleWindow[0]}
         windowEnd={visibleWindow[1]}
@@ -152,7 +155,7 @@ export function TimelinePanel({
             series={tl.series}
             activeChannels={tl.activeChannelIds}
             colorFor={tl.colorFor}
-            phases={phases}
+            phases={shownPhases}
             highlight={tl.highlight}
             zoomWindow={tl.zoomWindow}
             onZoomChange={(s, e) => tl.setVisibleWindow([s, e])}
@@ -166,7 +169,7 @@ export function TimelinePanel({
       )}
 
       <PhaseCaption
-        phases={phases}
+        phases={shownPhases}
         windowStart={visibleWindow[0]}
         windowEnd={visibleWindow[1]}
         undifferentiatedNote={hasPhaseWarning ? "undifferentiated" : undefined}

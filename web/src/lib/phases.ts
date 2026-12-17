@@ -28,6 +28,8 @@ const PHASE_COLORS: Record<string, string> = {
   APPROACH: "#EC4899",
   LANDING_ROLL: "#14B8A6",
   SHUTDOWN: "#374151",
+  // Presentation only (issue #8): WARMUP after the flight, shown as cool-down.
+  COOLDOWN: "#6B7A8C",
   UNKNOWN: "#1F2937",
 };
 
@@ -49,7 +51,30 @@ export function phaseColorAlpha(phase: string, alpha: number): string {
 }
 
 export function phaseLabel(phase: string): string {
+  if (phase === "COOLDOWN") return "cool-down";
   return phase.toLowerCase().replace(/_/g, " ");
+}
+
+// Legend order for the Flight view: the engine's phases plus the
+// presentation-only cool-down. PHASE_ORDER itself stays the engine contract
+// (filters and limits use it), so cool-down is never a filterable phase.
+export const LEGEND_ORDER = [
+  "PRE_START", "ENGINE_START", "WARMUP", "TAXI", "TAKEOFF_ROLL", "CLIMB",
+  "CRUISE", "DESCENT", "APPROACH", "LANDING_ROLL", "COOLDOWN", "SHUTDOWN", "UNKNOWN",
+] as const;
+
+const AIRBORNE = new Set(["CLIMB", "CRUISE", "DESCENT", "APPROACH", "LANDING_ROLL"]);
+
+// Issue #8, presentation label only: the engine labels the idle after landing
+// WARMUP, which reads as pre-flight. For display, a WARMUP segment that comes
+// after the flight's last airborne phase is shown as COOLDOWN. Stored phases,
+// filters, limits and analysis are unchanged; stops between circuits (a later
+// takeoff follows) stay WARMUP.
+export function presentPhases<T extends { phase: string; start_s: number }>(phases: T[]): T[] {
+  let lastAir = -Infinity;
+  for (const p of phases) if (AIRBORNE.has(p.phase)) lastAir = Math.max(lastAir, p.start_s);
+  if (lastAir === -Infinity) return phases;
+  return phases.map((p) => (p.phase === "WARMUP" && p.start_s > lastAir ? { ...p, phase: "COOLDOWN" } : p));
 }
 
 // The phase active at a given elapsed_s — the synced-cursor readout's use

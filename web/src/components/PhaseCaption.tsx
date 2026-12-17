@@ -1,5 +1,5 @@
 import type { Phase } from "../types/contract";
-import { clipPhasesToWindow, formatDuration, phaseColor, phaseLabel, PHASE_ORDER, totalsByPhase } from "../lib/phases";
+import { clipPhasesToWindow, formatDuration, phaseColor, phaseLabel, LEGEND_ORDER, totalsByPhase } from "../lib/phases";
 
 interface Props {
   phases: Phase[];
@@ -37,7 +37,7 @@ export function PhaseCaption({ phases, windowStart, windowEnd, undifferentiatedN
       </div>
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", marginBottom: 14 }}>
-        {PHASE_ORDER.map((phase) => (
+        {LEGEND_ORDER.map((phase) => (
           <span key={phase} style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 10, color: "var(--text-secondary)" }}>
             <span style={{ width: 8, height: 8, borderRadius: 2, background: phaseColor(phase), flexShrink: 0 }} />
             {phaseLabel(phase)}
