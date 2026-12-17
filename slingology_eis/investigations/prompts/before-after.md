@@ -13,8 +13,8 @@ Compare my engine before and after this change: {{change}}.
 2. If I gave the change in words, find its date. If a records server is present in this conversation (a
    maintenance-records application beside EIS, the guide's *Other servers the owner may have connected*), find
    the date there and cite the record — its date and id — in the question's scope and under *How this was
-   done*, never as a finding; then copy the fact into my notes with `aircraft_note_append` (date, text and
-   the record as its source). Otherwise look in my notes (`aircraft_get`), the Journal (`journal_list`) or a
+   done*, never as a finding; then copy the fact into my notes with `aircraft_note_append` (date, text, and as
+   its source that server's name and the record's id as the server gives it). Otherwise look in my notes (`aircraft_get`), the Journal (`journal_list`) or a
    records spreadsheet in my documents; if you can't find it, ask me.
 3. Start a notebook with `study_create`, and write the plan under *How this was done* before measuring.
 4. For the conditions the change could affect (full power, governed climb, stable cruise), compare the
