@@ -16,7 +16,7 @@ def _sampling(data, name):
 
 def test_a_g3x_log_is_used_as_written():
     assert _sampling(_flying_log_bytes(), "log_20260101_120000_TEST.csv") == \
-        {"interval_s": 1.0, "grid_s": None, "filled_share": None}
+        {"interval_s": 1.0, "samples": 756, "grid_s": None, "filled_share": None}
 
 
 def test_axis_logs_are_measured_before_the_grid():
@@ -29,7 +29,7 @@ def test_axis_logs_are_measured_before_the_grid():
 def test_a_skyview_session_s_own_cadence():
     """SkyView logs every 5 s with the engine off, faster in flight."""
     every5 = _sampling(_csv(_session(60, cadence=5.0)), NAME)
-    assert (every5["interval_s"], every5["grid_s"]) == (5.0, 1.0) and every5["filled_share"] > 0.7
+    assert (every5["interval_s"], every5["samples"], every5["grid_s"]) == (5.0, 60, 1.0) and every5["filled_share"] > 0.7
     quarter = _sampling(_csv(_session(400, cadence=0.25)), NAME)
     assert quarter["interval_s"] == 0.25 and quarter["filled_share"] == 0.0
 

@@ -453,6 +453,7 @@ def analyze_flight(
         # the 1-second grid. What a chart can and can't show depends on it.
         "sampling": {
             "interval_s": info.sample_interval_s,
+            "samples": info.sample_count,             # the log's own rows
             "grid_s": 1.0 if info.resampled else None,
             "filled_share": round(info.filled_share, 3) if info.resampled else None,
         },

@@ -44,9 +44,10 @@
         "sampling": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["interval_s", "grid_s", "filled_share"],
+          "required": ["interval_s", "samples", "grid_s", "filled_share"],
           "properties": {
             "interval_s": { "type": ["number", "null"] },
+            "samples": { "type": ["integer", "null"] },
             "grid_s": { "type": ["number", "null"] },
             "filled_share": { "type": ["number", "null"] }
           }

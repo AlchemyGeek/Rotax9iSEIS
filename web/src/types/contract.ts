@@ -941,6 +941,8 @@ export type FlightRowStatus =
  *  rows; the grid it was put on (1 s) and the share filled in, if any. */
 export interface Sampling {
   interval_s: number | null;
+  /** The log's own rows (absent before it was recorded). */
+  samples?: number | null;
   grid_s: number | null;
   filled_share: number | null;
 }

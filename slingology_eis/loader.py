@@ -242,6 +242,7 @@ class AirframeInfo:
     # between its own rows, in seconds, before any resampling; and whether
     # it was put on the 1-second grid (AXIS, aircraft log, SkyView).
     sample_interval_s: Optional[float] = None
+    sample_count: Optional[int] = None        # the log's own rows, before any grid
     resampled: bool = False
     # The primary meter's end reading was present but rejected (reset,
     # fault): engine_hours_end is then unknown, not estimated (#8 R07).
@@ -1086,6 +1087,7 @@ def _load_dynon(data: bytes, filename: str, max_fill_gap_s: float,
         filled_share=float(df.attrs.get("filled_share", 0.0)),
         # The session's own cadence (Session Time), before the 1-second grid.
         sample_interval_s=round(float(st.diff().median()), 3) if len(st) > 1 else None, resampled=True,
+        sample_count=int(len(st)),
         raw={
             "session": units.index((s, unit_name)) + 1, "sessions": len(units),
             "session_start_s": float(st.iloc[0]),
@@ -1239,6 +1241,7 @@ def load_log_bytes(
 
     # A G3X log is used as written, not resampled (#8).
     info.sample_interval_s, info.resampled = _median_interval_s(df["datetime"]), False
+    info.sample_count = int(len(df))
     return _finish_frame(df, filename), info
 
 
@@ -1332,6 +1335,7 @@ def _load_axis(text: str, filename: str, info: AirframeInfo, max_fill_gap_s: flo
 
     df, filled_share = _resample_1hz(df, max_fill_gap_s)
     info.sample_interval_s, info.resampled = df.attrs.get("native_interval_s"), True
+    info.sample_count = df.attrs.get("native_rows")
     df = df.copy()   # one block, not dozens of per-column inserts
     df["elapsed_s"] = (df["datetime"] - df["datetime"].iloc[0]).dt.total_seconds()
     info.filled_share = filled_share
@@ -1551,6 +1555,7 @@ def _resample_1hz(df: pd.DataFrame, max_fill_gap_s: float) -> tuple[pd.DataFrame
     out["_filled"] = fillable
     out = out.rename_axis("datetime").reset_index()
     out.attrs["native_interval_s"] = native       # the log's own sampling, before this grid
+    out.attrs["native_rows"] = int(len(df))
     share = float(fillable.mean()) if len(fillable) else 0.0
     return out, share
 
