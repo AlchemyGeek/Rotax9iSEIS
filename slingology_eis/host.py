@@ -1621,18 +1621,7 @@ async def op_list_exclusions(params: dict, ctx: dict) -> Any:
     return {"entries": entries, "summary": _exclusions.exclusion_summary(exclusions), "sender_missing": sender_missing}
 
 
-def _flight_holding(workspace_dir: Path, filename: str, key: Optional[str]) -> Optional[str]:
-    """The flight that holds this recording: an import with its key (the
-    recording's identity), or — for a legacy entry with no key — its name.
-    Never just "a flight the scan found"."""
-    for fid in ws.list_flight_ids(workspace_dir):
-        src = ws.load_sources(workspace_dir, fid)
-        for imp in (src.imports if src else []):
-            if key and imp.source_key == key:
-                return fid
-            if not key and imp.filename == filename:
-                return fid
-    return None
+_flight_holding = ws.flight_holding     # shared with the migration (review R02, R04)
 
 
 async def op_include_excluded_log(params: dict, ctx: dict) -> Any:
@@ -2392,6 +2381,7 @@ async def _reopen_ground_runs(ctx: dict) -> list[str]:
     async def file_upload(content: bytes, filename: str) -> None:
         base, _ = split_session_name(filename)
         await op_import_files({"files": [{"content": content, "filename": base}]}, ctx)
+        # The migration then checks what was actually filed.
 
     return await ws.reopen_ground_runs_async(ctx["workspace_dir"], _sources(ctx), file_upload)
 

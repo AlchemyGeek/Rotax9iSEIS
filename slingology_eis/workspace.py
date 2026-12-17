@@ -2768,23 +2768,39 @@ def scan_workspace(*args, **kwargs):
 GROUND_RUNS_REVIEWED = "admission_reviewed"
 
 
+def flight_holding(ws_dir: Path, filename: str, key: Optional[str]) -> Optional[str]:
+    """The flight that holds this recording: an import with its key (the
+    recording's identity) — or, for a legacy keyless entry, its name."""
+    for fid in list_flight_ids(ws_dir):
+        src = load_sources(ws_dir, fid)
+        for imp in (src.imports if src else []):
+            if (key and imp.source_key == key) or (not key and imp.filename == filename):
+                return fid
+    return None
+
+
 async def reopen_ground_runs_async(ws_dir: Path, sources: Callable = DISK,
                                    file_upload: Optional[Callable] = None) -> list[str]:
-    """One-time migration (#8, Spec 02 §5.11.2): before ground runs and
+    """One-time migration (#8, Spec 02 §5.11.3): before ground runs and
     short flights were kept as flights, every session with no airborne
     phase was skipped as a ground session, engine running or not, and
     every flight under min_flight_duration_min as a short flight. This
     re-reads each such automatic entry and, for a short flight or a
-    ground session whose engine ran, removes it:
-    - a log in a watched folder then comes back through the scan as a
-      new log (Sync's *Analyze*), filed as a ground run;
-    - an uploaded log, read from the workspace's kept copy, is handed to
-      `file_upload(content, filename)` to be filed as a re-upload would.
-      Without `file_upload` (the CLI) an uploaded one is left skipped.
-    Entries the user made or overrode, and logs that can't be read now,
-    are left alone. Runs until every entry has been settled; then the
-    exclusions file is marked and it never runs again. Returns the
+    ground session whose engine ran:
+    - a log in a watched folder: the entry is removed, and the log comes
+      back through the scan as a new log (Sync's *Analyze*);
+    - an uploaded log, read from the workspace's kept copy: it is handed to
+      `file_upload(content, filename)`, once per distinct kept file, and
+      the entry goes only once a flight verifiably holds that recording
+      (flight_holding); a failed filing leaves the entry as it was, to be
+      tried again. Without `file_upload` (the CLI) it is left for Sync.
+    Entries the user made or overrode are left alone. The work is marked
+    done (exclusions.json `admission_reviewed`) only when every entry is
+    settled — not while a watched folder is unreachable, a log can't be
+    read, or a filing hasn't verifiably succeeded (review R04, R05).
+    Idempotent: a rerun reopens only what is still open. Returns the
     filenames reopened."""
+    import hashlib
     data = _exclusions.load_exclusions(ws_dir)
     if data.get(GROUND_RUNS_REVIEWED):
         return []
@@ -2792,12 +2808,23 @@ async def reopen_ground_runs_async(ws_dir: Path, sources: Callable = DISK,
         manifest = load_manifest(ws_dir)
     except (FileNotFoundError, OSError):
         return []
+    candidates = [e for e in data.get("entries", [])
+                  if e.get("source") == "auto" and e.get("category") in ("ground_session", "short_flight")
+                  and not e.get("user_override")]
+    if not candidates:
+        data[GROUND_RUNS_REVIEWED] = True
+        _exclusions.save_exclusions(ws_dir, data)
+        return []
+    # A folder that can't be listed now may hold any of these logs (R05).
+    unreachable = False
+    for lf in manifest.log_folders:
+        if (await sources(lf).alist()) is None:
+            unreachable = True
     reopened: list[str] = []
     unsettled = False
-    uploads: list[tuple[bytes, str]] = []
-    for e in list(data.get("entries", [])):
-        if e.get("source") != "auto" or e.get("category") not in ("ground_session", "short_flight") or e.get("user_override"):
-            continue
+    folder_reopened: list[dict] = []
+    uploads: dict[str, list] = {}          # sha256 of the kept file -> [(content, entry)]
+    for e in candidates:
         fn = e["filename"]
         content, uploaded = None, False
         log = await find_log_file_by_name_async(manifest, fn, sources)
@@ -2807,40 +2834,62 @@ async def reopen_ground_runs_async(ws_dir: Path, sources: Callable = DISK,
             except LogUnavailable:
                 unsettled = True
                 continue
-        else:
+            if e.get("source_key") and e["source_key"] != unit_source_key(content, fn):
+                content = None                 # another recording under the name: try a kept copy
+        if content is None:
             for path in uploaded_copies(ws_dir, fn):
                 b = path.read_bytes()
                 if not e.get("source_key") or e["source_key"] == unit_source_key(b, fn):
                     content, uploaded = b, True
                     break
         if content is None:
-            continue          # nothing to read, now or later: stays skipped
-        if e.get("source_key") and e["source_key"] != unit_source_key(content, fn):
-            continue          # a different recording now: the scan judges it afresh
+            if unreachable:
+                unsettled = True               # it may be in the folder that can't be listed now
+            continue                           # else no copy of this recording exists: stays skipped
         try:
             df, _info = load_log_bytes(content, fn)
         except Exception:
-            continue
+            continue                           # unreadable for good: stays skipped
         if e["category"] == "ground_session" and not _exclusions.engine_ran(df):
-            continue
-        if uploaded and file_upload is None:
-            unsettled = True
-            continue
-        data["entries"].remove(e)
-        reopened.append(fn)
+            continue                           # engine off: rightly skipped
         if uploaded:
-            uploads.append((content, fn))
-    if not unsettled:
-        data[GROUND_RUNS_REVIEWED] = True
-    if reopened or not unsettled:
+            if file_upload is None:
+                unsettled = True
+                continue
+            uploads.setdefault(hashlib.sha256(content).hexdigest(), []).append((content, dict(e)))
+        else:
+            folder_reopened.append(e)
+    # Folder logs: the entry goes; the scan that follows offers the log.
+    if folder_reopened:
+        data["entries"] = [x for x in data["entries"] if not any(x is f for f in folder_reopened)]
+        reopened += [f["filename"] for f in folder_reopened]
         _exclusions.save_exclusions(ws_dir, data)
-    # One filing per uploaded file: filing it files every reopened session.
-    filed: set[str] = set()
-    for content, fn in uploads:
-        base, _ = split_session_name(fn)
-        if base not in filed:
-            filed.add(base)
-            await file_upload(content, fn)
+    # Uploaded logs: file each distinct kept file once, then settle each
+    # entry by what actually happened.
+    for group in uploads.values():
+        content, first = group[0]
+        try:
+            await file_upload(content, first["filename"])
+        except Exception:                      # noqa: BLE001 — settled below by what was filed
+            pass
+        for _content, e in group:
+            fn, key = e["filename"], e.get("source_key")
+            now = _exclusions.load_exclusions(ws_dir)
+            current = _exclusions._find_entry(now, fn)
+            if flight_holding(ws_dir, fn, key):
+                if current is not None and current.get("source") == "auto" and not current.get("user_override"):
+                    now["entries"].remove(current)
+                    _exclusions.save_exclusions(ws_dir, now)
+                reopened.append(fn)
+            else:
+                if current is None:            # filing dropped it but filed nothing: put it back
+                    now.setdefault("entries", []).append(e)
+                    _exclusions.save_exclusions(ws_dir, now)
+                unsettled = True
+    if not unsettled:
+        now = _exclusions.load_exclusions(ws_dir)
+        now[GROUND_RUNS_REVIEWED] = True
+        _exclusions.save_exclusions(ws_dir, now)
     return reopened
 
 

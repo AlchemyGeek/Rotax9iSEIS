@@ -123,3 +123,111 @@ def test_include_of_a_recording_already_filed_returns_that_flight(isolated_packa
     again = host.dispatch("include_excluded_log", {"filename": entry["filename"]}, ctx)
     assert (again["outcome"], again["flight_id"]) == ("filed", first["flight_id"])
     assert len(ws.list_flight_ids(ctx["workspace_dir"])) == n
+
+
+# ── R04 / R05: the reopening is recoverable ─────────────────────────────────
+
+def _as_before_v030(ctx, fid, filename):
+    """Put a ground run back as a pre-v0.30 workspace stored it: no flight,
+    an automatic ground_session entry bound to the recording."""
+    from slingology_eis import exclusions as X
+    d = ctx["workspace_dir"]
+    key = next(i.source_key for i in ws.load_sources(d, fid).imports if i.filename == filename)
+    ws.remove_flight(d, fid)
+    data = X.load_exclusions(d)
+    data["entries"] = [e for e in data.get("entries", []) if e["filename"] != filename]
+    data["entries"].append({"filename": filename, "source": "auto", "category": "ground_session", "source_key": key,
+                            "reason": "no airborne phase detected", "excluded_at": "", "user_override": False})
+    data.pop(ws.GROUND_RUNS_REVIEWED, None)
+    X.save_exclusions(d, data)
+    return key
+
+
+def _ground_runs(ctx):
+    from .test_ground_runs import _rows
+    return [r for r in _rows(ctx) if r["status"] == "ground_session"]
+
+
+def test_a_failed_filing_leaves_the_entry_for_the_next_sync(isolated_packaged_home, monkeypatch):  # noqa: F811
+    from slingology_eis import exclusions as X
+    from .test_dynon_loader import NAME
+    from .test_ground_runs import _one_file, _run
+    from .test_hour_meters import _skyview
+    ctx = _ctx()
+    host.dispatch("create_workspace", {"name": "r04", "engine_model": "912iS"}, ctx)
+    host.dispatch("import_files", {"files": [{"content": _one_file(_skyview(), _run()), "filename": NAME}]}, ctx)
+    run, = _ground_runs(ctx)
+    key = _as_before_v030(ctx, run["flight_id"], run["filename"])
+    d = ctx["workspace_dir"]
+    n = len(ws.list_flight_ids(d))
+
+    real = host.op_import_files
+
+    async def broken(params, c):
+        raise OSError("disk full")
+    monkeypatch.setattr(host, "op_import_files", broken)
+    host.dispatch("scan_workspace", {"analyze": False}, ctx)
+    data = X.load_exclusions(d)
+    assert not data.get(ws.GROUND_RUNS_REVIEWED)                                  # not marked done …
+    assert [e["source_key"] for e in data["entries"] if e["category"] == "ground_session"] == [key]   # … entry kept
+    assert _ground_runs(ctx) == []
+
+    monkeypatch.setattr(host, "op_import_files", real)
+    host.dispatch("scan_workspace", {"analyze": False}, ctx)                      # the next Sync recovers it
+    assert len(_ground_runs(ctx)) == 1 and len(ws.list_flight_ids(d)) == n + 1
+    data = X.load_exclusions(d)
+    assert data[ws.GROUND_RUNS_REVIEWED] is True and data["entries"] == []
+    host.dispatch("scan_workspace", {"analyze": False}, ctx)                      # idempotent
+    assert len(ws.list_flight_ids(d)) == n + 1
+
+
+def test_two_kept_files_of_one_name_are_both_reopened(isolated_packaged_home):  # noqa: F811
+    """Different downloads sharing a file name are kept apart; grouping the
+    filing by name filed only the first."""
+    from .test_dynon_loader import NAME
+    from .test_ground_runs import _off, _one_file, _run
+    from .test_hour_meters import _skyview
+    ctx = _ctx()
+    host.dispatch("create_workspace", {"name": "r04b", "engine_model": "912iS"}, ctx)
+    host.dispatch("import_files", {"files": [{"content": _one_file(_skyview(), _run()), "filename": NAME}]}, ctx)
+    # A later download under the same name: its own flight (so it is kept)
+    # and its own ground run.
+    from .test_ground_runs import _skyview_n
+    host.dispatch("import_files", {"files": [{"content": _one_file(_skyview_n(n_cruise=900), _off(),
+                                                                   _run(anchor="2026-11-29 18:00:00")),
+                                              "filename": NAME}]}, ctx)
+    runs = _ground_runs(ctx)
+    assert sorted(r["filename"] for r in runs) == [f"{NAME}#s02", f"{NAME}#s03"]
+    for r in runs:
+        _as_before_v030(ctx, r["flight_id"], r["filename"])
+    host.dispatch("scan_workspace", {"analyze": False}, ctx)
+    assert sorted(r["filename"] for r in _ground_runs(ctx)) == [f"{NAME}#s02", f"{NAME}#s03"]
+
+
+def test_an_unreachable_folder_keeps_the_reopening_open(isolated_packaged_home, tmp_path):  # noqa: F811
+    from slingology_eis import exclusions as X
+    from .test_dynon_loader import NAME
+    from .test_ground_runs import _one_file, _run
+    from .test_hour_meters import _skyview
+    ctx = _ctx()
+    host.dispatch("create_workspace", {"name": "r05", "engine_model": "912iS"}, ctx)
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / NAME).write_bytes(_one_file(_skyview(), _run()))
+    host.dispatch("add_log_folder", {"path": str(logs)}, ctx)
+    host.dispatch("scan_workspace", {}, ctx)
+    run, = _ground_runs(ctx)
+    _as_before_v030(ctx, run["flight_id"], run["filename"])
+    d = ctx["workspace_dir"]
+    X.add_user_exclusion(d, "someone_elses.csv", "the pilot's own")             # must survive
+    logs.rename(tmp_path / "away")                                              # unplugged
+    host.dispatch("scan_workspace", {"analyze": False}, ctx)
+    data = X.load_exclusions(d)
+    assert not data.get(ws.GROUND_RUNS_REVIEWED)
+    assert {e["filename"] for e in data["entries"]} == {run["filename"], "someone_elses.csv"}
+    (tmp_path / "away").rename(logs)                                            # plugged back in
+    host.dispatch("scan_workspace", {}, ctx)
+    assert [r["filename"] for r in _ground_runs(ctx)] == [run["filename"]]
+    data = X.load_exclusions(d)
+    assert data[ws.GROUND_RUNS_REVIEWED] is True
+    assert [e["filename"] for e in data["entries"]] == ["someone_elses.csv"]
