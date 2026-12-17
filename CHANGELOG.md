@@ -15,6 +15,61 @@ flights whose stored result predates the running engine. Web-only changes don't 
 
 ---
 
+## 1.3.2 — December 16, 2026
+
+**Ground runs and short flights are flights; uploaded workspaces work fully** (issue #8 on the
+`redmark-dev/Rotax9iSEIS` fork; Spec 01 v0.35, Spec 02 v0.30–v0.31, Spec 03 v0.46, Spec 16 E15),
+with the corrections from two independent code reviews.
+
+**Existing workspaces:** the engine version moves from 1.3.1 to **1.3.2**, so the next Sync offers
+to re-analyse every stored flight. Say yes once: each flight gains its engine running time. The same
+Sync also brings back, once, any ground runs and short flights that earlier versions skipped (see
+below). Every other result is unchanged; flight identity, names, notes and exclusions are kept.
+
+### Ground runs and short flights
+
+- **A ground run is a flight.** A session that never left the ground but where the engine ran (RPM
+  above 500) is listed with status *Ground session*. It has duration, engine hours and insights
+  like any flight, but it is never reference data: it stays out of baselines and Trends, and its
+  *In reference* column reads *—* with nothing to toggle. Only a session in which the engine never
+  ran, or with no RPM recorded at all, is still skipped. This applies to G3X, AXIS and SkyView logs.
+- **Each Ground session row says what the engine did:** *engine ran 8 min* (or *< 1 min*),
+  *engine not running* (RPM recorded, never above 500) or *no RPM recorded*. The time comes from the
+  RPM trace, so an engine that started and stopped early is not counted as running to the end.
+- **A short flight is an ordinary flight.** Anything airborne under 10 minutes used to be skipped,
+  which hid pattern work and test flights (two circuits testing a prop pitch change, say). It is
+  now a flight in the reference set, labelled *Short flight* so it is easy to find or exclude.
+- **Skipped ground runs and short flights come back once**, at the first Sync: logs in a watched
+  folder are offered for analysis; uploaded logs are filed from the copy the app keeps. Skips you
+  made yourself are left alone, and the step is retried until it has finished (an unplugged folder
+  or an interrupted Sync loses nothing).
+- **A recording with no GPS fix** that never took off is placed where the aircraft was: the airport
+  and time zone of the flight before it (or after it), within 14 days. A 1-minute power-up no longer
+  reads *16:20 UTC+00:00 · —* beside the same morning's sessions at 67FL in EST.
+
+### Workspaces built by uploading files
+
+- **Skipped sessions of an uploaded file** now preview with their chart, show their date, duration
+  and airborne time in the Skipped list, and can be included: the app reads them from the copy it
+  keeps of every uploaded file one of whose sessions became a flight.
+- **Include** opens the flight that holds the recording you asked for, never just the first new
+  flight a scan happened to find, and otherwise says what happened: upload the file again, the
+  recording under that name has changed, or it couldn't be filed.
+- **A recording you excluded stays out when you upload it again**, as it already did in a folder
+  scan and the CLI. Include it to bring it back.
+- **The Skipped list says why** a ground session was skipped: *Engine not running (RPM never above
+  500)* or *No RPM recorded — engine state unknown*.
+
+### Fixes
+
+- **Including a flight back into the reference** rebuilds it at once. The reference used to keep
+  the excluded flight's result until something else rebuilt it.
+- **A missing reference cache** is rebuilt with your exclusions, baseline settings and filters.
+- **The flight page of a ground run** says *Not reference data — a ground run* and offers no
+  *Exclude this flight from reference*.
+
+---
+
 ## 1.3.1 — December 16, 2026
 
 **The flight summary names its hour meters** (issue #8 on the `redmark-dev/Rotax9iSEIS` fork;
