@@ -37,7 +37,11 @@ vi.mock("../lib/engineClient", () => {
   const client = new Proxy(overrides, {
     get: (target, prop: string) => target[prop] ?? (async () => { throw new Error(`unmocked ${prop}`); }),
   });
-  return { getEngineClient: () => client };
+  class EngineRpcError extends Error {
+    code: string;
+    constructor(code: string, message: string) { super(message); this.code = code; }
+  }
+  return { getEngineClient: () => client, EngineRpcError };
 });
 
 import { LogPreview } from "./LogPreview";
@@ -126,6 +130,19 @@ describe("Log preview", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Include" }));
     expect(await screen.findByText(/Upload the file again/)).toBeTruthy();
     expect(screen.queryByText("flight page f_unrelated")).toBeNull();
+  });
+
+  it("tells a missing kept copy apart from a server that can't be reached (#8)", async () => {
+    const { EngineRpcError } = await import("../lib/engineClient");
+    previewExcludedLog.mockRejectedValue(new EngineRpcError("NO_KEPT_COPY", "no copy"));
+    renderAt(`/logs/${encodeURIComponent(FILE)}`);
+    expect(await screen.findByText(/has no copy of .*Upload the file again/)).toBeTruthy();
+  });
+
+  it("says the server couldn't be reached when it couldn't (#8)", async () => {
+    previewExcludedLog.mockRejectedValue(new TypeError("Failed to fetch"));
+    renderAt(`/logs/${encodeURIComponent(FILE)}`);
+    expect(await screen.findByText(/Couldn't reach the app's server/)).toBeTruthy();
   });
 
   it("is where a skipped log's row in Flights leads", async () => {

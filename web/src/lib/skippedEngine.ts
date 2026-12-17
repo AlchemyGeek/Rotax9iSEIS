@@ -47,3 +47,18 @@ export function includeOutcomeMessage(filename: string, outcome: string | undefi
       return null;
   }
 }
+
+/** Why a skipped log's preview couldn't load (#8, Codex's A32 check): the
+ *  server's reason when it gave one, else a connection failure. */
+export function previewErrorMessage(filename: string, code: string | undefined): string {
+  switch (code) {
+    case "NO_KEPT_COPY":
+      return `The app has no copy of ${filename}: it was uploaded, and none of its file's sessions became a flight. Upload the file again to preview or include it.`;
+    case "RECORDING_CHANGED":
+      return `${filename} now holds a different recording. Sync, then try again.`;
+    case "SOURCE_UNAVAILABLE":
+      return `${filename} is in a watched folder that can't be read right now. Check that the folder is connected, then try again.`;
+    default:
+      return `Couldn't reach the app's server to load ${filename}. Check that it is running, then try again.`;
+  }
+}

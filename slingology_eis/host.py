@@ -1689,7 +1689,7 @@ async def op_include_excluded_log(params: dict, ctx: dict) -> Any:
             # its own exclusion decision.
             data, origin = await _excluded_source(ctx, filename, key)
         except RpcError as e:
-            out["outcome"] = "changed" if "changed" in str(e).lower() else "needs_upload"
+            out["outcome"] = "changed" if e.code == "RECORDING_CHANGED" else "needs_upload"
             return out
         if origin == "kept":
             # The kept copy holds the whole file: its other sessions are
@@ -1739,7 +1739,12 @@ async def _excluded_source(ctx: dict, filename: str, key=_ENTRY_KEY) -> tuple[by
         data = kept()
         if data is not None:
             return data, "kept"
-        raise RpcError("NOT_FOUND", f"{filename} isn't in a watched folder, and the workspace keeps no copy "
+        # #8: a reason the page can tell apart from a connection failure —
+        # for a log that is skipped; a name the workspace doesn't know is
+        # simply not found.
+        if _exclusions._find_entry(_exclusions.load_exclusions(ctx["workspace_dir"]), filename) is None:
+            raise RpcError("NOT_FOUND", f"{filename} isn't a skipped log of this workspace")
+        raise RpcError("NO_KEPT_COPY", f"{filename} isn't in a watched folder, and the workspace keeps no copy "
                        "of it: an uploaded file is kept only when one of its sessions became a flight")
     try:
         data = await log.aread_bytes()
@@ -1747,12 +1752,12 @@ async def _excluded_source(ctx: dict, filename: str, key=_ENTRY_KEY) -> tuple[by
         data = kept()
         if data is not None:
             return data, "kept"
-        raise RpcError("NOT_FOUND", f"{filename} can't be read right now")
+        raise RpcError("SOURCE_UNAVAILABLE", f"{filename} is in a watched folder that can't be read right now")
     if key and key != unit_source_key(data, filename):
         data = kept()
         if data is not None:
             return data, "kept"
-        raise RpcError("NOT_FOUND", "Recording changed. Sync before previewing it.")
+        raise RpcError("RECORDING_CHANGED", "Recording changed. Sync before previewing it.")
     return data, "folder"
 
 

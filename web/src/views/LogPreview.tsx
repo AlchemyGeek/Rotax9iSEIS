@@ -4,11 +4,11 @@ import { useNavigate, useParams } from "react-router-dom";
 import { NavShell } from "../components/NavShell";
 import { TimelinePanel } from "../components/TimelinePanel";
 import { pickableChannels } from "../lib/channels";
-import { getEngineClient } from "../lib/engineClient";
+import { EngineRpcError, getEngineClient } from "../lib/engineClient";
 import { useTimeline } from "../lib/useTimeline";
 import { ECU_CLASS_LABEL } from "../lib/casEvent";
 import { EXCLUSION_CATEGORY_COLOR, EXCLUSION_CATEGORY_LABEL } from "../lib/exclusions";
-import { engineLine, includeOutcomeMessage } from "../lib/skippedEngine";
+import { engineLine, includeOutcomeMessage, previewErrorMessage } from "../lib/skippedEngine";
 import { SOURCE_FORMAT_LABEL, filledShareText } from "../lib/sourceFormat";
 import type { EcuClassification, ExclusionEntry, FlightAnalysis, LogSourceFormat } from "../types/contract";
 
@@ -75,8 +75,8 @@ export function LogPreview() {
           carried,
           isCancelled: () => cancelled,
         });
-      } catch {
-        if (!cancelled) setLoadError(`Couldn't load ${filename} — the server may be unreachable, or the file is no longer in a watched folder.`);
+      } catch (e) {
+        if (!cancelled) setLoadError(previewErrorMessage(filename, e instanceof EngineRpcError ? e.code : undefined));
       }
     })();
     return () => {

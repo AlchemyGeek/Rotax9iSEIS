@@ -47,8 +47,9 @@ def test_an_uploaded_file_with_no_flight_says_why(isolated_packaged_home):  # no
     host.dispatch("create_workspace", {"name": "up", "engine_model": "912iS"}, ctx)
     host.dispatch("import_files", {"files": [{"content": _ground_only(), "filename": NAME}]}, ctx)
     e, = host.dispatch("list_exclusions", {}, ctx)["entries"]
-    with pytest.raises(RpcError, match="keeps no copy"):
+    with pytest.raises(RpcError, match="keeps no copy") as err:
         host.dispatch("preview_excluded_log", {"filename": e["filename"]}, ctx)
+    assert err.value.code == "NO_KEPT_COPY"            # told apart from a connection failure (#8)
 
 
 def _upload_flight_and_ground(ctx):
