@@ -1,19 +1,20 @@
-# Spec 18 — Records servers (what EIS expects of a maintenance-records MCP server)
+# Spec 18 — Records servers (what makes a maintenance-records MCP server work with EIS)
 
-**Status:** v0.2 — after MX's review (Dec 16 2026): OAuth only; owner-only access explicit (administrators' broader access not inherited); MX's actual record types named and no others invented; equipment versions are current, not a dated history; bounded pagination everywhere; records keep their dates, missing hours and attachment names. v0.1 — first numbered revision (Dec 14 2026); supersedes the companion page `mx-records-server.md`. Owned behaviour: what the Investigations guide (Spec 16 D21, §4.6) assumes of a records server present beside EIS in Claude Desktop. EIS never calls such a server; the owner's Claude does. SlingologyMX is the first; any application that follows this page works the same.
+**Status:** v0.3 — vendor-neutral (owner, Dec 17 2026): the guide depends on capabilities, not tool names; this page lists the properties any records server should have, with the SlingologyMX shape as the reference implementation rather than the contract; acceptance 28 (a server with other tool names drives the same investigation). v0.2 — after MX's review (Dec 16 2026): OAuth only; owner-only access explicit (administrators' broader access not inherited); MX's actual record types named and no others invented; equipment versions are current, not a dated history; bounded pagination everywhere; records keep their dates, missing hours and attachment names. v0.1 — first numbered revision (Dec 14 2026); supersedes the companion page `mx-records-server.md`. Owned behaviour: what the Investigations guide (Spec 16 D21, §4.6) assumes of a records server present beside EIS in Claude Desktop. EIS never calls such a server; the owner's Claude does. SlingologyMX is the first; any application that follows this page works the same.
 
 ## Revision history
 
 | Rev | Change |
 |---|---|
+| 0.3 | **Vendor-neutral** (owner, Dec 17 2026). Reframed: §1 the properties that make *any* records server usable by EIS's guide (read-only, the owner's own account, ISO dates, hours at the time where known, stable ids, bounded lists, a self-description when possible, current values marked as current); §2 the SlingologyMX tool shape as the **reference implementation**, not a requirement — the guide (Spec 16 v1.29) reads a server's tool descriptions and uses whatever lists by date range, fetches by id and searches text; §4 what a third-party server need not do. Spec 16 acceptance 28: a stub with different tool names (`list_entries`, `get_entry`, no type description) drives the same *Before/after* run to the same notebook. |
 | 0.2 | **MX's review applied** (Lovable/MX, relayed by the owner, Dec 16 2026). §1: OAuth only — no personal-token fallback (MX's import keys stay separate); MX's OAuth authorization server is to be enabled, the connection request preserved through sign-in and the disclaimer; owner-only access is an explicit check in the server, not inherited from the app's permissions (administrators see more in the app and must not through this connector). §2: `record_types` returns what MX stores — maintenance (inspections and oil changes are maintenance records), directives, compliance events, equipment with current software versions, oil analyses, counters, reminders, commitments, transactions, reserves — and the server invents no type it lacks (no flight, fuel-consumption, squawk, weight-and-balance or document-library type). Equipment holds the *current* software version only: dated evidence of what was installed comes from maintenance records, and Claude must not present today's version as proof for a past flight (§3). Every list, search and timeline is paginated with a bound; records keep their actual dates, hours may be missing, attachment names are returned and attachments are never downloaded. |
 | 0.1 | **First numbered revision** (owner, Dec 14 2026). The self-describing shape: `aircraft_list`, `record_types`, `records_list`, `record_get`, `records_search`, `timeline`, `guide`; read-only; the signed-in owner only; ISO dates and hours at the time; errors in plain words. Carried over from `mx-records-server.md` v0.2 (same day), which now only points here. A Lovable prompt for the first implementation is in the project (`claude/mx-mcp-server-lovable-prompt.md`). |
 
 ## 0. Scope
 
-What a records server must offer for EIS's guide to use it without the owner explaining it; what it need not do. Not an EIS component: no EIS code reads this page's tools. The acceptance for the EIS side is Spec 16 acceptance 27 (a stub server shaped like this page).
+What makes a records server — any maintenance, logbook, work-order or equipment application that ships an MCP server — usable by EIS's guide without the owner explaining it; what it need not do. §1 is the requirement; §2 is the shape SlingologyMX implements, which other servers may follow but need not: the guide does not depend on tool names. Not an EIS component: no EIS code reads this page's tools. The acceptance for the EIS side is Spec 16 acceptance 27 (a stub server shaped like this page).
 
-## 1. Principles
+## 1. Properties (what the guide relies on)
 
 - **Read-only.** Claude reads records; it never creates, edits or deletes them through this server.
 - **The owner's own account, OAuth only.** Claude Desktop connects through the application's OAuth
@@ -26,11 +27,15 @@ What a records server must offer for EIS's guide to use it without the owner exp
   hours at the time. Those two fields are how Claude lines records up against flights.
 - **Plain fields, no interpretation.** The server returns what the record says, in the owner's words; EIS's
   guide tells Claude how to use it.
+- **Stable ids.** Every record has an id that does not change, so a notebook's citation and a notes line
+  can be followed back.
+- **Capabilities, not names.** The guide looks for tools that list records by date range, fetch one by id,
+  search text and, when offered, describe the record types — by reading the tool descriptions. Any names
+  work; clear descriptions matter more than the names.
 
-## 2. Tools
+## 2. The reference shape (SlingologyMX)
 
-EIS does not assume a fixed list of record types. The server **describes its own**, and Claude reads that
-description each conversation.
+This is the shape SlingologyMX implements. A third-party server may use other names and omit `record_types`; the properties in §1 are what count.
 
 | Tool | Arguments | Returns |
 |---|---|---|
@@ -52,8 +57,6 @@ Every list — `records_list`, `records_search`, `timeline` — is paginated wit
 - *Cite*: every fact used is written as *date · description (SlingologyMX record id)* into the notebook's
   *Scope* and *How this was done*, and one dated line into the aircraft's notes in EIS.
 
-## 4. What the server need not do
+## 4. What a third-party server need not do
 
-No EIS-specific shapes, no flight ids, no engine data. No write tools. No prompts (EIS's own prompts cover
-the investigation). A `guide`-style tool describing the fields is welcome but not required; the table above
-is what EIS's guide assumes.
+Nothing EIS-specific: no flight ids, no engine data, no EIS tool names. No write tools. No prompts (EIS's own prompts cover the investigation). A description of its record types and a `guide`-style tool are welcome and make Claude's first call surer, but §1's properties are the only requirement.
