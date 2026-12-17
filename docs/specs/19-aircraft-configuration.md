@@ -1,7 +1,7 @@
 # Spec 19 — Aircraft Configuration and Sensor Resolution
 
 **Project:** SlingologyEIS web platform
-**Status:** Draft v0.2 — for review. Not implemented. Issue #7.
+**Status:** Draft v0.3 — for review. Not implemented. Issue #7.
 **Builds on:** Spec 01 (§6.4 channel registry, §6.5 log sources, §8.2 missingness), Spec 02 (§6
 workspace documents, §7 export), Spec 14 (§5 Settings, §6 Journal).
 **Evidence:** read-only inventory of one SkyView installation's exports (EIS-Engineering
@@ -11,8 +11,9 @@ workspace documents, §7 export), Spec 14 (§5 Settings, §6 Journal).
 
 | Rev | Change |
 |---|---|
+| 0.3 | **FUEL-1 qualified** (owner, 2026-12-17). The DIFF entry subtracts manifold pressure (owner; agrees with the data and with the installation, whose only manifold-pressure input is CAN MAP). §6.1: a plain entry is corrected against manifold pressure, a DIFF entry is already relative to it; *qualified* when a configuration applies and the data does not contradict it. §6.2: the fuel-pressure column binding accepted for qualification by the owner. Q2 closed. |
 | 0.2 | **First review** (Astra I007-CF-001…005, Gemini I007-GEM-01…05, 2026-12-17). §3: a configuration (definition) is separate from its **observations** (one per export), so repeated exports can bracket; slots are qualified by EMS block; `firmware` and alarms are outside `config_id`; the two files are imported together; non-empty `ems_user_cal` is a problem; problems are codes, never file text. §5: applicability from adjacent observations only; *unknown* vs *conflicting* made consistent; undated observations never bracket; pilot ranges are frozen sets of recordings. §6: column binding — a logged column resolves only through a documented binding to one input; the SkyView fuel-pressure binding is provisional (§6.2). §8: cases for each. |
-| 0.1 | **First draft** (owner approval, 2026-12-17). Acceptance case 9 from the owner's own sensor correction; alarm settings independent of limits (§2). Import the engine/sensor subset of SkyView `USER_CONFIG.dfg` and `SENSOR_CONFIG.sfg`; remember configurations per workspace with the recordings they are known to apply to; resolve a logged channel to its configured sensor; FUEL-1 stays fail-closed until the differential-pressure semantics are validated. Spec 01 v0.37, Spec 02 v0.32, Spec 14 v0.29. |
+| 0.1 | **First draft** (owner approval, 2026-12-17). Acceptance case 9 from the owner's own sensor correction; alarm settings independent of limits (§2). Import the engine/sensor subset of SkyView `USER_CONFIG.dfg` and `SENSOR_CONFIG.sfg`; remember configurations per workspace with the recordings they are known to apply to; resolve a logged channel to its configured sensor; FUEL-1 fail-closed (qualified in v0.3). Spec 01 v0.37, Spec 02 v0.32, Spec 14 v0.29. |
 
 ## 1. Purpose and scope
 
@@ -156,7 +157,7 @@ separate channel.
 A **configuration-dependent assessment** is one whose meaning depends on the sender or its
 reference. Each is declared with the evidence it needs. The first is FUEL-1.
 
-### 6.1 FUEL-1 — fuel pressure reference (fail-closed)
+### 6.1 FUEL-1 — fuel pressure reference (v0.3: qualified)
 
 The Rotax iS regulator holds fuel pressure a fixed amount above airbox (manifold) pressure; the
 OM limits are that difference. SkyView logs fuel pressure either as read against outside air
@@ -164,32 +165,33 @@ OM limits are that difference. SkyView logs fuel pressure either as read against
 loader already infers which from the data per session (`fuel_press_reference`: `outside_air`,
 `manifold`, `unknown`).
 
-| Configuration evidence | Data inference | FUEL-1 state |
-|---|---|---|
-| Applies (§5), plain entry | `outside_air` | **Agrees — unqualified** |
-| Applies, DIFF entry | `manifold` | **Agrees — unqualified** |
-| Applies | the other one | **Conflicting** |
-| Applies | `unknown` | **Configuration only — unqualified** |
-| None or unknown | any | **As today** (data inference only), **unqualified** |
+**Owner evidence (v0.3).** The DIFF entry subtracts manifold pressure: with it the logged fuel
+pressure is steady, without it it moves with throttle. The data agrees (reference inferred as
+`manifold` after the owner's change, `outside_air` before), and the installation's only
+manifold-pressure input is the CAN MAP channel.
 
-In every state the fuel-pressure limit results are shown as **unverified**, with the state and
-its evidence. No state is **qualified** in this revision: what the DIFF entry subtracts (CAN
-MAP, another source) and how it is logged is not stated in the files and must be validated from
-Dynon documentation or controlled evidence first. Qualification is a later revision of this
-section with that evidence cited.
+| Configuration evidence | Data inference | Fuel pressure used for limits | FUEL-1 state |
+|---|---|---|---|
+| Applies (§5), plain entry | `outside_air` or `unknown` | Logged value corrected to manifold reference (as today's `outside_air` correction) | **Qualified** |
+| Applies, DIFF entry | `manifold` or `unknown` | Logged value, already relative to manifold | **Qualified** |
+| Applies | the other one | Logged value as today | **Conflicting — unverified** |
+| Applies, assignment unresolved (§3, §6) | any | As today | **Unverified** |
+| None, unknown or conflicting applicability | any | As today (data inference only) | **Unverified** |
 
-FUEL-1 does not change how fuel pressure is displayed or corrected today (Spec 01 §6.5); it adds
-the evidence state and the unverified marking.
+Qualified results are shown normally, with the FUEL-1 state and evidence available on the flight.
+Unverified results are shown with the unverified marking. The logged value is always kept as
+`fuel_press_logged_psi`.
 
-### 6.2 Bindings (provisional)
+Without an applicable configuration, fuel pressure is handled exactly as today (Spec 01 §6.5).
+
+### 6.2 Bindings
 
 | CSV column | Input | Evidence | Status |
 |---|---|---|---|
-| `Fuel Pressure (PSI)` and `FUEL PRESSURE (PSI)` | `ems1`/`c37_p8` (analog fuel pressure) | On the owner's logs the two columns are identical wherever both are written; the data-inferred reference changed exactly when the `c37_p8` sensor entry changed, which a CAN-sourced value would not do. The CAN fuel-pressure slot (`can_gen_fuelp`) is assigned but no column has been shown to carry it | **Provisional** — one installation; FUEL-1 uses it only to report its state (§6.1), never to qualify |
+| `Fuel Pressure (PSI)` and `FUEL PRESSURE (PSI)` | `ems1`/`c37_p8` (analog fuel pressure) | On the owner's logs the two columns are identical wherever both are written; the data-inferred reference changed exactly when the `c37_p8` sensor entry changed, which a CAN-sourced value would not do. The CAN fuel-pressure slot (`can_gen_fuelp`) is assigned but no column has been shown to carry it | **Accepted for FUEL-1** (owner, v0.3) on this evidence; revisited if a log shows the two columns differ or a CAN fuel-pressure column appears |
 
-A binding becomes **documented** when Dynon documentation or a controlled check (one input
-changed, one column observed) confirms it. Until then, a configuration-dependent result that
-relies on it is unverified.
+A new binding is accepted the same way: documentation, a controlled check, or owner evidence
+consistent with the data, recorded here.
 
 ## 7. User interface (Spec 14 §5.4)
 
@@ -216,8 +218,9 @@ imports show nothing new.
    conflict — each gives the §5 state.
 7. Binding: a resolved column, an unbound column, a mixed fallback from two columns, and an
    unknown sender each resolve or not as §6 states; plotted data unchanged.
-8. FUEL-1: every row of the §6.1 table, including absent or unresolved assignments; no state is
-   qualified; limit results carry the unverified marking; logged values unchanged.
+8. FUEL-1: every row of the §6.1 table, including absent or unresolved assignments: the
+   qualified rows use the stated value and show no unverified marking; the others are marked
+   unverified; logged values unchanged.
 9. Re-analysis on configuration change; flight identity, notes and exclusions preserved.
 10. Same results through Python, HTTP and the browser host (Spec 04).
 11. Owner's private dataset: aggregate table of applicability states and, separately, FUEL-1
@@ -237,11 +240,6 @@ imports show nothing new.
 
 - Q1. Does any SkyView export state its own export time inside the file? (Inventory: not found;
   `exported_at` is the pilot's entry until it is.)
-- Q2. The DIFF entry's reference and logging (FUEL-1 qualification). **Partly answered (owner,
-  2026-12-17):** the DIFF entry subtracts manifold pressure; with it the logged fuel pressure is
-  steady, without it it moves with throttle. This matches the data (the reference inferred as
-  `manifold` after the change) and the installation (the only manifold-pressure input assigned is
-  the CAN MAP channel; the analog MAP pin is unassigned). Whether this is enough to qualify FUEL-1
-  is the Owner's decision; until then every state stays unverified.
-- Q3. Which CSV columns each input writes (§6.2), in particular whether any column carries the
-  CAN fuel-pressure slot.
+- ~~Q2~~ Closed v0.3: the DIFF entry subtracts manifold pressure (owner; §6.1).
+- Q3. Whether any SkyView column carries the CAN fuel-pressure slot (§6.2). Not needed for
+  FUEL-1 on the current evidence.
