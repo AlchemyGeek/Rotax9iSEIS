@@ -276,3 +276,120 @@ def test_a_ground_session_row_reports_rpm_running_time_or_no_rpm(isolated_packag
     assert (run["engine_data"], run["engine_run_min"]) == (True, 10.0)    # 600 s at idle
     fa = ws.load_flight_analysis(ctx["workspace_dir"], run["flight_id"])
     assert fa.metrics["engine_run_min"] == {"id": "engine_run_min", "value": 10.0, "unit": "min"}
+
+
+# ── Second review ────────────────────────────────────────────────────────────
+
+def test_f01_include_keeps_the_recording_it_was_asked_for(isolated_packaged_home, tmp_path):  # noqa: F811
+    """Two multi-session files share both the name and the session number:
+    an uploaded one, its #s02 skipped (engine off), and a watched folder's,
+    whose #s02 is another engine-off recording. The scan rebinds the #s02
+    entry to the folder's; Include must still file the uploaded #s02 — and
+    the folder's #s02 keeps its own skip."""
+    from slingology_eis import exclusions as X
+    from .test_dynon_loader import NAME
+    from .test_ground_runs import _off, _one_file, _run
+    ctx = _ctx()
+    host.dispatch("create_workspace", {"name": "f01", "engine_model": "912iS"}, ctx)
+    host.dispatch("import_files", {"files": [{"content": _one_file(_run(), _off()), "filename": NAME}]}, ctx)
+    entry, = host.dispatch("list_exclusions", {}, ctx)["entries"]
+    assert entry["filename"] == f"{NAME}#s02"
+    original = entry["source_key"]
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / NAME).write_bytes(_one_file(_run(anchor="2026-12-20 10:00:00"), _off(anchor="2026-12-20 12:00:00")))
+    host.dispatch("add_log_folder", {"path": str(logs)}, ctx)
+
+    r = host.dispatch("include_excluded_log", {"filename": entry["filename"]}, ctx)
+    assert r["outcome"] == "filed" and original in _holder_keys(ctx, r["flight_id"])
+
+    host.dispatch("scan_workspace", {}, ctx)                                    # the replacement's own decision
+    data = X.load_exclusions(ctx["workspace_dir"])
+    live, = [e for e in data["entries"] if e["filename"] == entry["filename"]]
+    assert live["source_key"] != original and not live.get("user_override")
+    held = {k for f in ws.list_flight_ids(ctx["workspace_dir"]) for k in _holder_keys(ctx, f)}
+    assert original in held and live["source_key"] not in held
+
+
+def test_f02_an_interrupted_filing_loses_nothing(isolated_packaged_home, monkeypatch):  # noqa: F811
+    """Cancelled after classification, before the flight is filed: the
+    cancellation propagates, the skip entry is still there, nothing is
+    marked done, and a fresh Sync files exactly one flight for it."""
+    import asyncio
+    import pytest
+    from slingology_eis import exclusions as X
+    from .test_dynon_loader import NAME
+    from .test_ground_runs import _one_file, _run
+    from .test_hour_meters import _skyview
+    ctx = _ctx()
+    host.dispatch("create_workspace", {"name": "f02", "engine_model": "912iS"}, ctx)
+    host.dispatch("import_files", {"files": [{"content": _one_file(_skyview(), _run()), "filename": NAME}]}, ctx)
+    run, = _ground_runs(ctx)
+    key = _as_before_v030(ctx, run["flight_id"], run["filename"])
+    d = ctx["workspace_dir"]
+
+    real = ws.file_uploaded
+
+    def interrupted(*a, **k):
+        raise asyncio.CancelledError()
+    monkeypatch.setattr(ws, "file_uploaded", interrupted)
+    with pytest.raises(asyncio.CancelledError):
+        host.dispatch("scan_workspace", {"analyze": False}, ctx)
+    data = X.load_exclusions(d)
+    assert [e["source_key"] for e in data["entries"]] == [key]
+    assert not data.get(ws.GROUND_RUNS_REVIEWED) and ws.flight_holding(d, run["filename"], key) is None
+
+    monkeypatch.setattr(ws, "file_uploaded", real)
+    host.dispatch("scan_workspace", {"analyze": False}, ctx)
+    holders = [f for f in ws.list_flight_ids(d) if key in _holder_keys(ctx, f)]
+    assert len(holders) == 1 and len(_ground_runs(ctx)) == 1
+    data = X.load_exclusions(d)
+    assert data[ws.GROUND_RUNS_REVIEWED] is True and data["entries"] == []
+
+
+def test_r03_a_recording_excluded_by_identity_stays_out_until_included(isolated_packaged_home):  # noqa: F811
+    """Host-level R03 with the recording's verified identity: excluded,
+    uploaded again — still excluded, no flight; Included, uploaded again —
+    exactly one flight."""
+    from slingology_eis import exclusions as X
+    from slingology_eis.loader import dynon_version, unit_source_key
+    from .test_dynon_loader import NAME
+    from .test_hour_meters import _skyview
+    ctx = _ctx()
+    host.dispatch("create_workspace", {"name": "r03b", "engine_model": "912iS"}, ctx)
+    content = _skyview()
+    d = ctx["workspace_dir"]
+    X.add_user_exclusion(d, NAME, "a maintenance test", key=unit_source_key(content, NAME),
+                         recording=dynon_version(content, NAME))
+    r, = host.dispatch("import_files", {"files": [{"content": content, "filename": NAME}]}, ctx)["results"]
+    assert r["classification"] == "user_defined" and ws.list_flight_ids(d) == []
+    r = host.dispatch("include_excluded_log", {"filename": NAME}, ctx)
+    host.dispatch("import_files", {"files": [{"content": content, "filename": NAME}]}, ctx)
+    assert len(ws.list_flight_ids(d)) == 1
+
+
+def test_f03_a_few_seconds_of_running_is_not_zero():
+    """1, 2 and 3 s at 2,000 rpm: a positive stored time, which the row
+    must not round to 0 (it read "engine off")."""
+    from slingology_eis.exclusions import engine_running_minutes
+    for s in (1, 2, 3):
+        v = engine_running_minutes(_frame([2000] * s + [0] * 300))
+        assert v == round(s / 60, 2) and v > 0
+
+
+def test_f03_the_row_keeps_the_unrounded_time():
+    class FA:
+        metrics = {"engine_run_min": {"id": "engine_run_min", "value": 0.03, "unit": "min"}}
+    assert host._engine_run_fields(FA(), "ground_session") == {"engine_run_min": 0.03, "engine_data": True}
+
+
+def test_f04_no_rpm_is_not_engine_not_running():
+    import pandas as pd
+    from slingology_eis import exclusions as X
+    base = {"datetime": pd.date_range("2026-12-08 16:00", periods=5, freq="s"), "phase": ["PRE_START"] * 5}
+    zero = pd.DataFrame({**base, "rpm": [0] * 5})
+    none = pd.DataFrame(base)
+    blank = pd.DataFrame({**base, "rpm": [None] * 5})
+    assert X.classify_for_auto_exclusion(zero, 10)[1] == "no airborne phase detected; engine not running (RPM never above 500)"
+    assert X.classify_for_auto_exclusion(none, 10)[1] == "no airborne phase detected; no RPM recorded"
+    assert X.classify_for_auto_exclusion(blank, 10)[1] == "no airborne phase detected; no RPM recorded"

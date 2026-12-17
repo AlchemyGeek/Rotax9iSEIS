@@ -300,6 +300,16 @@ def is_ground_run(fa) -> bool:
     return bool(phases) and not any(p.get("phase") in AIRBORNE_PHASES for p in phases)
 
 
+def reopenable(exclusions: dict, filename: str, source_key: Optional[str] = None) -> bool:
+    """Whether this name's entry is the app's own pre-v0.30 ground-session or
+    short-flight skip of this recording — the kind the classifier now
+    admits (Spec 02 v0.30), and drop_auto_ground_session removes once the
+    log is filed. The pilot's entries and overrides are never reopenable."""
+    e = _find_entry(exclusions, filename)
+    return bool(e and e.get("source") == "auto" and e.get("category") in ("ground_session", "short_flight")
+                and not e.get("user_override") and (not source_key or e.get("source_key") in (None, source_key)))
+
+
 def drop_auto_ground_session(workspace_dir: Path, filename: str, source_key: Optional[str] = None) -> bool:
     """An automatic `ground_session` or `short_flight` entry for a log now
     admitted (a ground run or a short flight, Spec 02 v0.30): removed, so
@@ -390,7 +400,10 @@ def classify_for_auto_exclusion(
         # the engine never ran is skipped (#8, Spec 02 §5.11.2).
         if engine_ran(df):
             return None, None
-        return "ground_session", "no airborne phase detected; engine not running"
+        # Review F04: RPM that never passed 500 is not the same as no RPM.
+        has_rpm = "rpm" in df.columns and pd.to_numeric(df["rpm"], errors="coerce").notna().any()
+        return "ground_session", ("no airborne phase detected; engine not running (RPM never above 500)" if has_rpm
+                                  else "no airborne phase detected; no RPM recorded")
 
     if not check_short_flight_and_gap:
         return None, None

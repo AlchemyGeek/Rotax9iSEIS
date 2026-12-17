@@ -8,7 +8,7 @@ const e = (x: Partial<ExclusionEntry>) =>
 
 describe("a skipped ground session says why (#8)", () => {
   it("tells engine-off apart from no engine data", () => {
-    expect(engineLine(e({ engine_ran: false, engine_data: true, max_rpm: 0 }))).toBe("Engine not running");
+    expect(engineLine(e({ engine_ran: false, engine_data: true, max_rpm: 0 }))).toBe("Engine not running (RPM never above 500)");
     expect(engineLine(e({ engine_ran: false, engine_data: false }))).toBe("No RPM recorded — engine state unknown");
   });
 
@@ -26,7 +26,7 @@ describe("a Ground session row says whether the engine ran (#8)", () => {
   it("gives minutes, under a minute, or engine off", () => {
     expect(engineRunLabel(8.2)).toBe("engine ran 8 min");
     expect(engineRunLabel(0.4)).toBe("engine ran < 1 min");
-    expect(engineRunLabel(0)).toBe("engine off");
+    expect(engineRunLabel(0)).toBe("engine not running");
     expect(engineRunLabel(null)).toBe("no RPM recorded");
   });
 });
@@ -37,5 +37,15 @@ describe("Include says what happened when it filed nothing (review R02)", () => 
     expect(includeOutcomeMessage("f#s05", "changed")).toContain("different recording");
     expect(includeOutcomeMessage("f#s05", "not_filed")).toContain("couldn't be filed");
     expect(includeOutcomeMessage("f#s05", "filed")).toBeNull();
+  });
+});
+
+describe("a few seconds of running is not 'engine off' (review F03)", () => {
+  it("reads < 1 min for 1, 2 and 3 s", () => {
+    for (const s of [1, 2, 3]) {
+      expect(engineRunLabel(Math.round((s / 60) * 100) / 100)).toBe("engine ran < 1 min");    // 0.02, 0.03, 0.05
+      expect(engineLine(e({ engine_ran: true, engine_run_min: Math.round((s / 60) * 100) / 100, engine_data: true })))
+        .toBe("Engine ran < 1 min");
+    }
   });
 });

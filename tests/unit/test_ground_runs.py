@@ -46,7 +46,7 @@ def test_a_ground_run_is_a_flight_shown_as_a_ground_session(isolated_packaged_ho
     fleet = fleet.get("fleet", fleet)
     assert run["flight_id"] not in fleet["flight_ids"] and flight["flight_id"] in fleet["flight_ids"]
     skipped, = host.dispatch("list_exclusions", {}, ctx)["entries"]          # the engine-off session only
-    assert skipped["reason"] == "no airborne phase detected; engine not running"
+    assert skipped["reason"] == "no airborne phase detected; engine not running (RPM never above 500)"
 
 
 def test_the_fleet_never_holds_a_ground_run():
@@ -95,7 +95,7 @@ def test_skipped_ground_runs_are_reopened_once(isolated_packaged_home):  # noqa:
     assert sorted(r["status"] for r in _rows(ctx)) == ["analyzed", "ground_session"]
     after = X.load_exclusions(d)
     assert after[ws.GROUND_RUNS_REVIEWED] is True
-    assert [e["reason"] for e in after["entries"]] == ["no airborne phase detected; engine not running"]
+    assert [e["reason"] for e in after["entries"]] == ["no airborne phase detected; engine not running (RPM never above 500)"]
     assert ws.reopen_ground_runs(d) == []                         # once only
     json.dumps(after)
 

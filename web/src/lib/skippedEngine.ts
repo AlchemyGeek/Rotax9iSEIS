@@ -13,18 +13,25 @@ export function engineLine(e: ExclusionEntry): string | null {
   if (e.engine_ran == null) return null;
   if (e.engine_ran) {
     const rpm = e.max_rpm != null ? ` · peak ${Math.round(e.max_rpm).toLocaleString("en-US")} rpm` : "";
-    return `Engine ran ${e.engine_run_min ?? 0} min${rpm}`;
+    return `Engine ran ${runMinutes(e.engine_run_min ?? 0)}${rpm}`;
   }
-  return e.engine_data ? "Engine not running" : "No RPM recorded — engine state unknown";
+  return e.engine_data ? "Engine not running (RPM never above 500)" : "No RPM recorded — engine state unknown";
 }
 
-/** A Ground session row: "engine ran 8 min" / "engine ran < 1 min" /
- *  "engine off" (RPM recorded, never running) / "no RPM recorded" (null:
- *  the engine's state is unknown — review minor item). */
+/** "8 min", or "< 1 min" for any positive time under a minute — never
+ *  rounded down to nothing (review F03). */
+function runMinutes(min: number): string {
+  return min < 1 ? "< 1 min" : `${Math.round(min)} min`;
+}
+
+/** A Ground session row, in the three states the review asks to keep apart
+ *  (F04): "engine ran 8 min" / "engine ran < 1 min" (running seen); "engine
+ *  not running" (RPM recorded, never above 500); "no RPM recorded" (null:
+ *  the engine's state is unknown). */
 export function engineRunLabel(min: number | null): string {
   if (min == null) return "no RPM recorded";
-  if (min <= 0) return "engine off";
-  return min < 1 ? "engine ran < 1 min" : `engine ran ${Math.round(min)} min`;
+  if (min <= 0) return "engine not running";
+  return `engine ran ${runMinutes(min)}`;
 }
 
 /** What to tell the pilot when Include didn't file the recording (review R02). */

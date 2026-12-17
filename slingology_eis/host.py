@@ -228,16 +228,16 @@ async def _classify_ingest(content: bytes, filename: str, workspace_dir: Path, s
             return {"classification": category, "filename": filename, "reason": reason}
         # else: this exact filename was already overridden -> falls through, becomes a flight below.
     else:
-        # A ground run (Spec 02 v0.30) skipped before ground runs were kept,
-        # uploaded again: it is filed now, so its old entry goes.
-        _exclusions.drop_auto_ground_session(workspace_dir, filename, key)
         # Review R03: an exclusion in force — the pilot's own, or any entry
         # bound to this recording — applies to an upload as it does to the
         # folder scan and the CLI (which check before analysing), whatever
         # the classifier says now. is_excluded honours overrides, recording
-        # binding and rolling SkyView names.
+        # binding and rolling SkyView names. The one exception: the app's own
+        # pre-v0.30 ground-session / short-flight entry, which the classifier
+        # now admits (Spec 02 v0.30); it is removed only once the flight is
+        # filed (op_import_files), so an interruption loses nothing (F02).
         data = _exclusions.load_exclusions(workspace_dir)
-        if _exclusions.is_excluded(filename, data, key):
+        if _exclusions.is_excluded(filename, data, key) and not _exclusions.reopenable(data, filename, key):
             entry = _exclusions._find_entry(data, filename) or {}
             return {"classification": entry.get("category") or "user_defined", "filename": filename,
                     "reason": entry.get("reason")}
@@ -1194,8 +1194,12 @@ async def op_import_files(params: dict, ctx: dict) -> Any:
         classification = await _classify_ingest(content, filename, workspace_dir, _sources(ctx))
         if classification["classification"] == "merged":
             _merge_uploaded(content, filename, classification, workspace_dir, engine_cfg, engine_name, unit_key)
+            _exclusions.drop_auto_ground_session(workspace_dir, filename, unit_key)   # held now (F02)
             by_unit[n] = classification
             continue
+        if classification["classification"] == "duplicate":
+            # Already a flight: a pre-v0.30 automatic skip of it goes too.
+            _exclusions.drop_auto_ground_session(workspace_dir, filename, unit_key)
         if classification["classification"] not in ("new", "updated"):
             by_unit[n] = classification
             continue
@@ -1209,6 +1213,9 @@ async def op_import_files(params: dict, ctx: dict) -> Any:
         fa = with_flight_id(fa, classification["flight_id"], dynon=bool(imp.recording))
         ambiguous = classification.pop("_ambiguous", [])
         ws.file_uploaded(workspace_dir, content, imp, fa)
+        # Filed: a pre-v0.30 automatic skip of this recording goes now, not
+        # before (review F02).
+        _exclusions.drop_auto_ground_session(workspace_dir, filename, unit_key)
         flagged = [ws.flag_ambiguous(workspace_dir, ws.load_sources(workspace_dir, ofid), oimp, fa.flight_id, filename)
                    for ofid, oimp in ambiguous]
         new_fas.append(fa)
@@ -1578,7 +1585,7 @@ async def _enrich_exclusion_entry(entry: dict, manifest: Optional["ws.WorkspaceM
             "airborne_min": round(airborne_s / 60),
             "aircraft_ident": info.aircraft_ident,
             "engine_ran": bool(run_min) if run_min is not None else False,
-            "engine_run_min": round(run_min, 1) if run_min is not None else None,
+            "engine_run_min": run_min,                          # unrounded (review F03)
             "max_rpm": float(rpm.max()) if rpm.notna().any() else None,
             "engine_data": run_min is not None,
         }
@@ -1634,7 +1641,8 @@ def _engine_run_fields(fa, status: str) -> dict:
         return {"engine_run_min": None, "engine_data": None}
     if m.get("missing"):
         return {"engine_run_min": None, "engine_data": False}
-    return {"engine_run_min": round(float(m["value"]), 1), "engine_data": True}
+    # Unrounded (review F03): 2 s running is 0.03 min, not 0 ("engine off").
+    return {"engine_run_min": float(m["value"]), "engine_data": True}
 
 
 _flight_holding = ws.flight_holding     # shared with the migration (review R02, R04)
@@ -1676,7 +1684,10 @@ async def op_include_excluded_log(params: dict, ctx: dict) -> Any:
     fid = _flight_holding(workspace_dir, filename, key)
     if fid is None:
         try:
-            data, origin = await _excluded_source(ctx, filename)   # key-verified: folder, else kept copy
+            # The recording captured before the scan (review F01): the scan may
+            # have bound this name's entry to a newer recording, which keeps
+            # its own exclusion decision.
+            data, origin = await _excluded_source(ctx, filename, key)
         except RpcError as e:
             out["outcome"] = "changed" if "changed" in str(e).lower() else "needs_upload"
             return out
@@ -1695,19 +1706,26 @@ async def op_include_excluded_log(params: dict, ctx: dict) -> Any:
     return out
 
 
-async def _excluded_source(ctx: dict, filename: str) -> tuple[bytes, str]:
+_ENTRY_KEY = object()
+
+
+async def _excluded_source(ctx: dict, filename: str, key=_ENTRY_KEY) -> tuple[bytes, str]:
     """A skipped recording's bytes and where they came from: "folder" (a
     watched folder's file under its name) or "kept" (the workspace's own
     copy of an uploaded file, ws.uploaded_copies). Either must be the
     recording the exclusion entry names (its key); a folder file that is
-    now a different recording gives way to a kept copy that still is."""
+    now a different recording gives way to a kept copy that still is.
+    `key`: the recording to find, when the caller captured it earlier — a
+    scan may since have bound this name's entry to another recording
+    (review F01); by default, the entry's key now."""
     _require_active(ctx)
     try:
         manifest = ws.load_manifest(ctx["workspace_dir"])
     except (FileNotFoundError, OSError):
         raise RpcError("NOT_FOUND", f"{filename} not found in any watched folder")
-    entries = _exclusions.load_exclusions(ctx["workspace_dir"])["entries"]
-    key = next((e.get("source_key") for e in entries if e["filename"] == filename), None)
+    if key is _ENTRY_KEY:
+        entries = _exclusions.load_exclusions(ctx["workspace_dir"])["entries"]
+        key = next((e.get("source_key") for e in entries if e["filename"] == filename), None)
 
     def kept() -> Optional[bytes]:
         for path in ws.uploaded_copies(ctx["workspace_dir"], filename):

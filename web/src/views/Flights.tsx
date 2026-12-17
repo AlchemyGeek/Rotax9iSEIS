@@ -377,7 +377,7 @@ export function Flights() {
         updated ? `${plural(updated, "flight")} updated from a longer recording` : "",
         duplicates ? `${duplicates} skipped — already in this workspace` : "",
         merged ? `${plural(merged, "file")} added to a flight already here — the same flight's other AXIS log` : "",
-        excluded ? `${excluded} skipped — a ground session with the engine off, or a corrupt log (recorded in Skipped)` : "",
+        excluded ? `${excluded} skipped — a ground session with no engine running or no RPM recorded, or a corrupt log (recorded in Skipped)` : "",
         userExcluded ? `${userExcluded} skipped — you excluded ${userExcluded.startsWith("1 ") ? "it" : "them"} (in Skipped; Include to bring back)` : "",
         ...newResults.filter((r) => r.classification === "unsupported")
           .map((r) => `${r.filename} — ${r.reason ?? "Unsupported log format"}`),
