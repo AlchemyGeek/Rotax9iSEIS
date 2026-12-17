@@ -238,6 +238,11 @@ class AirframeInfo:
     # Empty where only engine_hours/airframe_hours are known (G3X:
     # operations fills in).
     meters: list = field(default_factory=list)
+    # How the log was sampled (#8, Spec 01 v0.36): the median interval
+    # between its own rows, in seconds, before any resampling; and whether
+    # it was put on the 1-second grid (AXIS, aircraft log, SkyView).
+    sample_interval_s: Optional[float] = None
+    resampled: bool = False
     # The primary meter's end reading was present but rejected (reset,
     # fault): engine_hours_end is then unknown, not estimated (#8 R07).
     engine_hours_end_rejected: bool = False
@@ -1079,6 +1084,8 @@ def _load_dynon(data: bytes, filename: str, max_fill_gap_s: float,
         system_id=names["serial"], source_format="dynon",
         airframe_hours=_hours("Hobbs Time"),
         filled_share=float(df.attrs.get("filled_share", 0.0)),
+        # The session's own cadence (Session Time), before the 1-second grid.
+        sample_interval_s=round(float(st.diff().median()), 3) if len(st) > 1 else None, resampled=True,
         raw={
             "session": units.index((s, unit_name)) + 1, "sessions": len(units),
             "session_start_s": float(st.iloc[0]),
@@ -1230,6 +1237,8 @@ def load_log_bytes(
         if col in df.columns:
             df[col] = pd.to_numeric(df[col], errors="coerce")
 
+    # A G3X log is used as written, not resampled (#8).
+    info.sample_interval_s, info.resampled = _median_interval_s(df["datetime"]), False
     return _finish_frame(df, filename), info
 
 
@@ -1322,6 +1331,7 @@ def _load_axis(text: str, filename: str, info: AirframeInfo, max_fill_gap_s: flo
         df["cas_alert"] = df["cas_alert"].map(_normalise_axis_cas)
 
     df, filled_share = _resample_1hz(df, max_fill_gap_s)
+    info.sample_interval_s, info.resampled = df.attrs.get("native_interval_s"), True
     df = df.copy()   # one block, not dozens of per-column inserts
     df["elapsed_s"] = (df["datetime"] - df["datetime"].iloc[0]).dt.total_seconds()
     info.filled_share = filled_share
@@ -1516,6 +1526,7 @@ def _resample_1hz(df: pd.DataFrame, max_fill_gap_s: float) -> tuple[pd.DataFrame
     the previous value forward across the same holes; longer holes stay
     missing. Filled rows are marked in `_filled`. Returns (frame, share)."""
     df = df.drop_duplicates(subset="datetime", keep="first").set_index("datetime")
+    native = _median_interval_s(df.index.to_series())
     span_s = (df.index[-1] - df.index[0]).total_seconds()
     if span_s > _MAX_SESSION_S:
         # A corrupt clock would otherwise ask for millions of rows.
@@ -1539,8 +1550,17 @@ def _resample_1hz(df: pd.DataFrame, max_fill_gap_s: float) -> tuple[pd.DataFrame
         out[col] = out[col].where(~fillable, filled)
     out["_filled"] = fillable
     out = out.rename_axis("datetime").reset_index()
+    out.attrs["native_interval_s"] = native       # the log's own sampling, before this grid
     share = float(fillable.mean()) if len(fillable) else 0.0
     return out, share
+
+
+def _median_interval_s(t: pd.Series) -> Optional[float]:
+    """The median positive interval between timestamps, in seconds: how often
+    the log was written (#8). None with fewer than two distinct rows."""
+    d = pd.to_datetime(t).diff().dt.total_seconds()
+    d = d[d > 0]
+    return round(float(d.median()), 3) if len(d) else None
 
 
 def load_log(

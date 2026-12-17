@@ -397,14 +397,10 @@ def analyze_flight(
             refs={"airborne_rows": airborne_rows},
         ))
     if info.source_format in AXIS_FORMATS + DYNON_FORMATS:
-        if info.source_format == "axis":
-            rate, share = "about 0.83 Hz", f"{info.filled_share:.0%}"
-        elif info.source_format == "dynon":
-            cadence = info.raw.get("cadence_s") or 1.0
-            rate = f"one row every {cadence:g} s" if cadence >= 1 else f"{1 / cadence:g} Hz"
-            share = f"{info.filled_share:.0%}"
-        else:
-            rate, share = "about 1 Hz with sub-second jitter", f"{info.filled_share:.1%}"
+        # The rate the log was measured at (#8), not a format's typical rate.
+        cadence = info.sample_interval_s or info.raw.get("cadence_s") or 1.0
+        rate = f"one row every {cadence:g} s" if cadence >= 1 else f"{1 / cadence:.3g} rows a second"
+        share = f"{info.filled_share:.1%}" if info.source_format == "aircraft_log" else f"{info.filled_share:.0%}"
         quality.append(Diagnostic(
             code="LOG_RESAMPLED_TO_1HZ", severity="info", scope="file",
             message=f"Logged at {rate}; put on a 1-second grid — {share} of rows filled.",
@@ -452,6 +448,14 @@ def analyze_flight(
         # Only Garmin's own log_YYYYMMDD_HHMMSS_<airport>.csv names carry an
         # airport (Spec 02 v0.12): an anonymised copy's flight_001.csv has none.
         "airport_hint": _airport_from_filename(filename),
+        # #8 (Spec 01 v0.36): how the log was sampled — the median interval
+        # between its own rows, and whether (and how fully) it was put on
+        # the 1-second grid. What a chart can and can't show depends on it.
+        "sampling": {
+            "interval_s": info.sample_interval_s,
+            "grid_s": 1.0 if info.resampled else None,
+            "filled_share": round(info.filled_share, 3) if info.resampled else None,
+        },
         "aircraft": {"ident": info.aircraft_ident or None, "system_id": info.system_id or None},
     }
     header["meters"] = _meters(info, header["engine_hours_end"])

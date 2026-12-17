@@ -150,6 +150,8 @@ export interface FlightAnalysis {
     engine_hours_start: number | null;
     // #8 (engine 1.3.1): every hour meter the log records; the first is the one engine_hours_* come from.
     meters?: HourMeter[];
+    /** #8 (Spec 01 v0.36): absent from analyses before 1.3.3. */
+    sampling?: Sampling;
     engine_hours_end: number | null;
     airport_hint: string | null;
     aircraft: { ident: string | null; system_id: string | null };
@@ -935,6 +937,14 @@ export type FlightRowStatus =
 // and reference membership are null, the date comes from the file name
 // (or a SkyView session's own clock, see date_basis), and source_key (a folder log) or upload_key (a dropped file waiting in
 // the browser) says which log it is.
+/** How a recording was sampled (#8): the median interval between its own
+ *  rows; the grid it was put on (1 s) and the share filled in, if any. */
+export interface Sampling {
+  interval_s: number | null;
+  grid_s: number | null;
+  filled_share: number | null;
+}
+
 export interface HourMeter {
   meter: string;
   label: string;

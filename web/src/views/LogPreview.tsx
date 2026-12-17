@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { samplingText, samplingTitle } from "../lib/sampling";
 import { useNavigate, useParams } from "react-router-dom";
 import { NavShell } from "../components/NavShell";
 import { TimelinePanel } from "../components/TimelinePanel";
@@ -150,8 +151,11 @@ export function LogPreview() {
                   // Spec 03 v0.22 §5.9: the format and, if resampled, the filled share.
                   <span data-testid="log-format">
                     <span style={{ color: "var(--text-tertiary)" }}>Format:</span> {SOURCE_FORMAT_LABEL[sourceFormat]}
-                    {filledShare ? ` · resampled to 1 s, ${filledShareText(filledShare)}` : ""}
+                    {!samplingText(header?.sampling) && filledShare ? ` · resampled to 1 s, ${filledShareText(filledShare)}` : ""}
                   </span>
+                )}
+                {samplingText(header?.sampling) && (
+                  <span data-testid="log-sampling" title={samplingTitle(header?.sampling)}>{samplingText(header?.sampling)}</span>
                 )}
               </div>
               <div style={{ marginTop: 12, display: "flex", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>

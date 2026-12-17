@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { samplingText, samplingTitle } from "../lib/sampling";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { NavShell } from "../components/NavShell";
 import { InsightCard } from "../components/InsightCard";
@@ -552,6 +553,13 @@ export function FlightView() {
               &middot; {h.airport_hint ?? "—"}
             </span>
           </div>
+          {samplingText(h.sampling) && (
+            // #8: how the recording was sampled — what its chart can show.
+            <div data-testid="flight-sampling" title={samplingTitle(h.sampling)}
+                 style={{ fontSize: 11, color: (h.sampling?.interval_s ?? 0) > 2 ? "var(--severity-watch)" : "var(--text-tertiary)", marginTop: 4 }}>
+              {samplingText(h.sampling)}
+            </div>
+          )}
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6, flexWrap: "wrap" }}>
             <span className="mono" style={{ fontSize: 11, color: "var(--text-secondary)" }}>{filename}</span>
             {!usingFixture && referenceState && (

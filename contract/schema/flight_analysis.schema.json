@@ -41,6 +41,16 @@
           }
         },
         "airport_hint": { "type": ["string", "null"] },
+        "sampling": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["interval_s", "grid_s", "filled_share"],
+          "properties": {
+            "interval_s": { "type": ["number", "null"] },
+            "grid_s": { "type": ["number", "null"] },
+            "filled_share": { "type": ["number", "null"] }
+          }
+        },
         "aircraft": {
           "type": "object",
           "additionalProperties": false,
