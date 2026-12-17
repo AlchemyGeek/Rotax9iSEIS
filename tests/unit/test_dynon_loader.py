@@ -1019,3 +1019,13 @@ def test_fuel_preset_includes_fuel_remaining_within_slots():
     from slingology_eis.channels import MAX_CHART_SLOTS
     fuel = next(p for p in json.loads(resource("chart_presets.json").read_text())["presets"] if p["id"] == "fuel")
     assert "fuel_remaining_gal" in fuel["channels"] and len(fuel["channels"]) <= MAX_CHART_SLOTS
+
+
+def test_lane_voltages_map_to_registry_channels():
+    """Rotax iS ECU lane supply voltages from SkyView's CAN columns (Spec 01 v0.39)."""
+    from slingology_eis import loader
+    from slingology_eis.channels import CHANNEL_REGISTRY
+    assert loader.DYNON_COLUMN_MAP["A VOLTS (CAN)"] == "lane_a_volts"
+    assert loader.DYNON_COLUMN_MAP["B VOLTS (CAN)"] == "lane_b_volts"
+    for cid in ("lane_a_volts", "lane_b_volts"):
+        assert CHANNEL_REGISTRY[cid].group == "electrical" and CHANNEL_REGISTRY[cid].unit == "V"

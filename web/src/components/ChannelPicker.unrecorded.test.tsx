@@ -42,3 +42,16 @@ describe("ChannelPicker — unrecorded channels", () => {
     expect(screen.getByText(/Fuel\ Qty\ L/)).toBeTruthy();
   });
 });
+
+describe("ChannelPicker — popover state", () => {
+  it("an active channel the log doesn't record is not ticked", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    render(
+      <ChannelPicker registry={REGISTRY} slotGroups={[]} maxSlots={6} activeSlots={ACTIVE}
+        availableChannels={["fuel_press_psi"]} colorFor={() => "#fff"} onToggle={() => {}} expandGroups={null} />,
+    );
+    fireEvent.click(screen.getByText(/Add channel/));
+    const ticks = screen.queryAllByText("✓");
+    expect(ticks.length).toBe(1);
+  });
+});

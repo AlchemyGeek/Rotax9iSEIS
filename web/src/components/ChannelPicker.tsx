@@ -219,8 +219,9 @@ export function ChannelPicker({ registry, slotGroups, maxSlots, activeSlots, ava
                   {(GROUP_LABEL[group] ?? group).toUpperCase()}
                 </div>
                 {groupItems.map((item) => {
-                  const isActive = activeSlots.includes(item.id);
                   const unavailable = isUnavailable(item);
+                  // Spec 07 v0.5 §5: a preset channel this log doesn't record is not shown as on.
+                  const isActive = activeSlots.includes(item.id) && !unavailable;
                   const replacesLabel = replaces(item);
                   const disabled = !isActive && !replacesLabel && (chartFull || unavailable);
                   return (
