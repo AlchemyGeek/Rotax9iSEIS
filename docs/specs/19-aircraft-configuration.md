@@ -11,7 +11,7 @@ workspace documents, §7 export), Spec 14 (§5 Settings, §6 Journal).
 
 | Rev | Change |
 |---|---|
-| 0.1 | **First draft** (owner approval, 2026-12-17). Import the engine/sensor subset of SkyView `USER_CONFIG.dfg` and `SENSOR_CONFIG.sfg`; remember configurations per workspace with the recordings they are known to apply to; resolve a logged channel to its configured sensor; FUEL-1 stays fail-closed until the differential-pressure semantics are validated. Spec 01 v0.37, Spec 02 v0.32, Spec 14 v0.29. |
+| 0.1 | **First draft** (owner approval, 2026-12-17). Acceptance case 9 from the owner's own sensor correction; alarm settings independent of limits (§2). Import the engine/sensor subset of SkyView `USER_CONFIG.dfg` and `SENSOR_CONFIG.sfg`; remember configurations per workspace with the recordings they are known to apply to; resolve a logged channel to its configured sensor; FUEL-1 stays fail-closed until the differential-pressure semantics are validated. Spec 01 v0.37, Spec 02 v0.32, Spec 14 v0.29. |
 
 ## 1. Purpose and scope
 
@@ -42,7 +42,12 @@ judgement of the installation's correctness.
 5. **Fail closed.** Where configuration is absent, inconclusive or conflicting, a
    configuration-dependent assessment is marked unverified — never reported as normal and never
    as a qualified exceedance. Recorded values are always shown as logged.
-6. **Recorded values are kept.** Resolution adds interpreted channels; it never overwrites the
+6. **Avionics alarms are not engine limits.** SkyView's own alarm settings (`alarm_type`,
+   colour ranges) are the display's alerting. They are not imported and never change, enable or
+   suppress the application's engine-limit analysis, which comes from the engine profile alone.
+7. **History is kept.** A recording keeps the configuration that applied when it was made; a
+   later correction never rewrites earlier recordings (§5).
+8. **Recorded values are kept.** Resolution adds interpreted channels; it never overwrites the
    logged reading (Spec 01 §6.4 already keeps `fuel_press_logged_psi`).
 
 ## 3. What is imported
@@ -168,6 +173,17 @@ imports show nothing new.
 7. Same results through Python, HTTP and the browser host (Spec 04).
 8. Owner's private dataset: aggregate agreement table (sessions by FUEL-1 state) reported in the
    implementing commit, as in the inventory.
+
+9. **Practical case: an owner's sensor correction.** The owner reviewed recorded data, found
+   the fuel-pressure sender configured with the plain entry (`KAV V2 150PSI`), and changed it
+   to the DIFF entry; in the same period the SkyView fuel-pressure alarm went from OFF to
+   SELF-CLEAR. With the exports before and after imported: (a) the two configurations are
+   distinct (`config_id` differs on the sensor entry only; the alarm change creates no new
+   configuration); (b) recordings bracketed by plain-entry exports resolve to the plain entry,
+   those bracketed by DIFF exports to DIFF, and those between the last plain and first DIFF
+   export are unknown until the pilot assigns them; (c) no earlier recording takes the current
+   DIFF entry; (d) FUEL-1 states agree with the data inference where it has evidence (inventory:
+   no contradiction); (e) limit results are identical whatever the alarm setting.
 
 ## 9. Open questions
 
