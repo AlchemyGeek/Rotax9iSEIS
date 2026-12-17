@@ -357,6 +357,7 @@ DYNON_COLUMN_MAP = {
     "Percent Power":              "power_pct",
     "Fuel Level L (gal)":         "fuel_qty_l_gal",
     "Fuel Level R (gal)":         "fuel_qty_r_gal",
+    "Fuel Remaining (gal)":       "fuel_remaining_gal",   # SkyView's estimate: the pilot's entry less fuel flow (not a tank sender)
     "Volts 1":                    "main_volts",
     "Amps":                       "batt_amps",
     "Hobbs Time":                 "flight_time_h",

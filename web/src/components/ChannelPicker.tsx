@@ -107,14 +107,15 @@ export function ChannelPicker({ registry, slotGroups, maxSlots, activeSlots, ava
   // activation-ordered once the row is showing more than just actives.
   const rowTags = useMemo<PickerItem[]>(() => {
     if (!expandGroups) {
-      return activeSlots.map((id) => itemFor(id)).filter((i): i is PickerItem => Boolean(i));
+      return activeSlots.map((id) => itemFor(id)).filter((i): i is PickerItem => Boolean(i) && !isUnavailable(i as PickerItem));
     }
     const activeSet = new Set(activeSlots);
+    // Spec 07 v0.4 §5: a channel this log doesn't record gets no chip; the note under the row names it.
     return items
-      .filter((i) => expandGroups.has(i.group) || activeSet.has(i.id))
+      .filter((i) => (expandGroups.has(i.group) || activeSet.has(i.id)) && !isUnavailable(i))
       .sort((a, b) => groupRank(a.group) - groupRank(b.group) || items.indexOf(a) - items.indexOf(b));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [expandGroups, items, activeSlots]);
+  }, [expandGroups, items, activeSlots, availableChannels]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

@@ -1,7 +1,7 @@
 # Spec 07 — Flight Chart: Channel Registry, Picker, and Presets
 
 **Project:** SlingologyEIS web platform
-**Status:** v0.3 — detail on zoom, and a limit event's worst moment marked (2026-10-22); v0.2 — design agreed
+**Status:** v0.4 — a channel the log doesn't record gets no chip; Fuel system preset adds the EFIS fuel-remaining estimate (2026-12-17); v0.3 — detail on zoom, and a limit event's worst moment marked (2026-10-22); v0.2 — design agreed
 **Suggested repo path:** `docs/specs/07-flight-chart-channels-and-presets.md`
 **Builds on:** Spec 01 v0.4 (§6.4 channel registry, §8.7 SeriesData, insight evidence), Spec 02 (app vs. workspace settings), Spec 03 v0.5 (§5.2 palettes, §6.1 Flight view), Spec 05 v0.2 (§4 overlaid indexed timeline, channel picker)
 **Depends on:** the downsampling fix (§11.2), which is tracked and implemented separately
@@ -14,6 +14,7 @@
 | 0.1 | Initial draft. Presets first-class; hard cap of 6 slots; registry as single source of truth. |
 | 0.2 | Open questions Q1–Q5 resolved (§15). User presets are app-level. The chart opens on the last-used preset, and chart state carries across flights. Individual cylinder EGTs are offered alongside the group and are mutually exclusive with it. Insight context channels come from registry `companions`, not `insight_rules.json`; the `context_channels` evidence field is dropped. The downsampling fix is split out as a prerequisite. |
 | 0.3 | **Chart detail and the worst moment** (2026-10-22, from the owner: the value at an event's triangle didn't match the event's reported value). New §11.3: zoomed to 10 minutes or less, the chart fetches the visible stretch at full resolution (`get_flight_series` takes an optional `start_s`/`end_s`; a stretch of up to 800 rows comes back whole). New §11.4: the event triangle stays at the event's start (the Events table's *Time*), and selecting a limit event adds a dashed line where it reached the worst value it reports, labelled with that value. No stored analysis changes; engine version unchanged. |
+| 0.4 | **Unrecorded channels and fuel remaining** (owner, 2026-12-17). §5: a preset's channel that the log doesn't record is not shown as a chip; the quiet note still names it, and the preset stays selected (D7). §6: the Fuel system preset adds `fuel_remaining_gal` (Spec 01 v0.38), so an aircraft with no tank senders shows pressure, flow and the EFIS's estimate. |
 
 ---
 
@@ -119,7 +120,7 @@ Older or Garmin Pilot exports may lack columns. The picker needs to know before 
 
 - Add `available_channels: string[]` to `FlightAnalysis`: the chartable registry ids present and not entirely NaN in the loaded frame. It is computed at ingest and cached with the analysis, so no extra re-parse is needed.
 - An unavailable channel appears greyed in the picker with the reason "Not recorded in this log".
-- A preset containing an unavailable channel applies the rest and shows a quiet note ("Fuel Press not recorded in this log"). The preset itself stays selected, so the chart keeps the same state as you move on to a flight that does record the channel (D7).
+- A preset containing an unavailable channel applies the rest and shows a quiet note ("Fuel Press not recorded in this log"). The unavailable channel gets **no chip** in the row (v0.4): the row shows only what this log can draw. The preset itself stays selected, so the chart keeps the same state as you move on to a flight that does record the channel (D7).
 
 ## 6. Presets
 
