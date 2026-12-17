@@ -53,12 +53,26 @@ function refsMatch(a: Annotation["ref"], b: Annotation["ref"]): boolean {
 // main column — timeline, Events, topic cards. The rule editor is a side
 // panel over all of it (Spec 14 v0.9 §7.3). A log the loader skipped is
 // not a flight and is not shown here (Log preview, §5.9).
+// Where the flight was: the route the airport lookup found (any source),
+// else the G3X file name's airport, else a dash.
+export function flightPlace(
+  ident: { route?: string[]; dep_airport?: string | null; arr_airport?: string | null } | null,
+  airportHint: string | null | undefined,
+): string {
+  const route = (ident?.route ?? []).filter((c) => c && c !== "?");
+  if (route.length > 1 && route.every((c) => c === route[0])) return route[0];
+  if (route.length) return route.join(" → ");
+  const dep = ident?.dep_airport, arr = ident?.arr_airport;
+  if (dep && arr && dep !== arr) return `${dep} → ${arr}`;
+  return dep ?? arr ?? airportHint ?? "—";
+}
+
 export function FlightView() {
   const { flightId } = useParams();
   const navigate = useNavigate();
 
   const [flightAnalysis, setFlightAnalysis] = useState<FlightAnalysis>(fixtureFlight);
-  const [ident, setIdent] = useState<{ start_local?: string | null; tz_abbrev?: string | null } | null>(null);
+  const [ident, setIdent] = useState<{ start_local?: string | null; tz_abbrev?: string | null; route?: string[]; dep_airport?: string | null; arr_airport?: string | null } | null>(null);
   const [insightSet, setInsightSet] = useState<InsightSet>(fixtureInsights);
   const [filename, setFilename] = useState(sourceFilename(fixtureFlight.source_keys[0]));
   const [usingFixture, setUsingFixture] = useState(true);
@@ -550,7 +564,7 @@ export function FlightView() {
               ) : (
                 <>{hours(h.engine_hours_start)} engine hrs</>
               )}{" "}
-              &middot; {h.airport_hint ?? "—"}
+              &middot; <span data-testid="flight-place">{flightPlace(ident, h.airport_hint)}</span>
             </span>
           </div>
           {samplingText(h.sampling) && (
