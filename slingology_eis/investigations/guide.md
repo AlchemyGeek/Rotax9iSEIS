@@ -189,17 +189,21 @@ caveats and the per-slice rows. In a notebook each returns a `Result`: `print(r)
   XLSX maintenance log, an equipment list) list one entry per sheet with its columns and first rows; read one with
   `{"name": "Records/mx.xlsx", "sheet": "Log", "page": 2}` (up to 50 rows a page, fewer on a wide sheet; cells as found) or
   `eis.document("Records/mx.xlsx", sheet="Log").rows()`. Which column is a date, and what a row means, is yours to read.
-- **Other servers the owner may have connected** — a maintenance-records application (SlingologyMX or another)
-  can be present in this conversation as its own server, beside EIS. Use it for *what changed* questions: what
-  was done between two dates, the firmware or part installed at the time of a flight, when a bulletin was
-  completed. Call its `record_types` first: it says what kinds of record exist and their fields; use only
-  those. Cite each record by its date and id. An equipment record's software version is the *current* one —
-  never present it as what was installed during a past flight; that evidence is a dated maintenance record
-  (a software update entry) or nothing. A record is the owner's fact, not an EIS measurement: it goes
-  into *How this was done* and the question's *Scope and qualifications*, never into *Findings*. When the
-  notebook relies on such a fact, copy it into the aircraft's notes with `aircraft_note_append` — one dated
-  line with its source (`{"date": "2026-11-09", "text": "APL-SB-23 Rev 6 completed; AC300 firmware 2.4",
-  "source": "SlingologyMX record 142"}`) — so the next investigation knows without asking. With no records
+- **Other servers the owner may have connected** — any application that keeps the aircraft's maintenance,
+  logbook, work-order or equipment records can be present in this conversation as its own MCP server,
+  beside EIS (SlingologyMX is one; a logbook app, an MRO system or a spreadsheet-backed tool are others). Do
+  not look for particular tool names: read that server's tool descriptions and use whatever **lists records
+  by date range**, **fetches one record by id**, **searches text**, and, if offered, **describes its record
+  types** — call the description first when there is one and use only the types it names. Use it for *what
+  changed* questions: what was done between two dates, the firmware or part installed at the time of a
+  flight, when a bulletin was completed. Cite each record by that server's own id and date. Any "current
+  version" or "installed now" field is *now*, not history — never present it as what was installed during a
+  past flight; that evidence is a dated record of the change, or nothing. A record is the owner's fact, not
+  an EIS measurement: it goes into *How this was done* and the question's *Scope and qualifications*, never
+  into *Findings*. When the notebook relies on such a fact, copy it into the aircraft's notes with
+  `aircraft_note_append` — one dated line with its source (`{"date": "2026-11-09", "text": "APL-SB-23 Rev 6
+  completed; AC300 firmware 2.4", "source": "SlingologyMX record 142"}`; the source names the server and the
+  record as that server identifies it) — so the next investigation knows without asking. With no records
   server, the owner's records may be a spreadsheet in the documents (above) or a line in the notes; ask when
   neither says.
 - `trends_summary`, `fleet_metrics` — what Trends shows; `journal_list` — what the owner noted.

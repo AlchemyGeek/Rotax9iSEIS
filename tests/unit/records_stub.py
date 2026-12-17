@@ -4,8 +4,10 @@ acceptance 27: a read-only MCP server a maintenance-records application
 might offer beside EIS in Claude Desktop. EIS never calls it — the
 Desktop-shaped harness in test_records_server.py does, as Claude would.
 
-Synthetic records only (no tail number, no airports). Runs in process
-(`RecordsStub().handle(msg)`) or over stdio (`python -m tests.unit.records_stub`).
+Synthetic records only (no tail number, no airports). Two shapes: `RecordsStub`, Spec 18 §2's reference
+(SlingologyMX's tools), and `LogbookStub`, a different vendor's tools with no
+type description (acceptance 28). Runs in process (`.handle(msg)`) or over stdio
+(`python -m tests.unit.records_stub [--logbook]`).
 """
 from __future__ import annotations
 
@@ -42,15 +44,15 @@ RECORDS = [
 _S = {"type": "string"}
 TOOLS = [
     ("aircraft_list", "The owner's aircraft", {}, ()),
-    ("record_types", "Every type of record held, with fields and counts", {"aircraft_id": _S}, ("aircraft_id",)),
+    ("record_types", "Describes every type of record held, with its fields and count", {"aircraft_id": _S}, ("aircraft_id",)),
     ("records_list", "Records of one type, newest first, paginated",
      {"aircraft_id": _S, "type": _S, "date_from": _S, "date_to": _S, "text": _S,
       "limit": {"type": "integer", "maximum": 100}, "offset": {"type": "integer"}}, ("aircraft_id", "type")),
-    ("record_get", "One record in full, attachments by name", {"id": _S}, ("id",)),
-    ("records_search", "Matches across all types, newest first, paginated",
+    ("record_get", "Fetches one record in full by its id, attachments by name", {"id": _S}, ("id",)),
+    ("records_search", "Searches records of every type for text, newest first, paginated",
      {"aircraft_id": _S, "text": _S, "date_from": _S, "date_to": _S, "limit": {"type": "integer", "maximum": 100}},
      ("aircraft_id", "text")),
-    ("timeline", "Every record in a date range, newest first, paginated",
+    ("timeline", "Every record of every type in a date range, newest first, paginated",
      {"aircraft_id": _S, "date_from": _S, "date_to": _S}, ("aircraft_id", "date_from", "date_to")),
     ("guide", "What this server is: read-only records, the tools, the fields", {}, ()),
 ]
@@ -72,9 +74,45 @@ def _text(r: dict, text: str) -> bool:
     return text.lower() in json.dumps(r).lower()
 
 
-class RecordsStub:
+class _Stub:
+    """A read-only MCP server over JSON-RPC: `TOOLS` and `tool()` per subclass."""
+    NAME = "stub"
+    TOOLS: list = []
+
     def __init__(self):
         self.calls: list = []
+
+    def tool(self, name: str, args: dict) -> Any:
+        raise NotImplementedError
+
+    def handle(self, msg: dict) -> Optional[dict]:
+        mid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
+        if mid is None:
+            return None
+        if method == "initialize":
+            result = {"protocolVersion": params.get("protocolVersion", "2025-06-18"),
+                      "capabilities": {"tools": {"listChanged": False}},
+                      "serverInfo": {"name": self.NAME, "version": "0.0.0"}}
+        elif method == "tools/list":
+            result = {"tools": [{"name": n, "description": d, "annotations": {"readOnlyHint": True},
+                                 "inputSchema": {"type": "object", "properties": p, "required": list(req)}}
+                                for n, d, p, req in self.TOOLS]}
+        elif method == "tools/call":
+            try:
+                body = self.tool(params["name"], params.get("arguments") or {})
+                result = {"content": [{"type": "text", "text": json.dumps(body)}], "structuredContent": body,
+                          "isError": False}
+            except ValueError as e:
+                result = {"content": [{"type": "text", "text": str(e)}], "isError": True}
+        else:
+            return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"no method {method}"}}
+        return {"jsonrpc": "2.0", "id": mid, "result": result}
+
+
+class RecordsStub(_Stub):
+    """Spec 18 §2's reference shape (SlingologyMX's tools)."""
+    NAME = "SlingologyMX"
+    TOOLS = TOOLS
 
     def tool(self, name: str, args: dict) -> Any:
         self.calls.append((name, args))
@@ -102,32 +140,48 @@ class RecordsStub:
             return r
         raise ValueError(f"No tool {name!r}.")
 
-    def handle(self, msg: dict) -> Optional[dict]:
-        mid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
-        if mid is None:
-            return None
-        if method == "initialize":
-            result = {"protocolVersion": params.get("protocolVersion", "2025-06-18"),
-                      "capabilities": {"tools": {"listChanged": False}},
-                      "serverInfo": {"name": "records-stub", "version": "0.0.0"}}
-        elif method == "tools/list":
-            result = {"tools": [{"name": n, "description": d, "annotations": {"readOnlyHint": True},
-                                 "inputSchema": {"type": "object", "properties": p, "required": list(req)}}
-                                for n, d, p, req in TOOLS]}
-        elif method == "tools/call":
-            try:
-                body = self.tool(params["name"], params.get("arguments") or {})
-                result = {"content": [{"type": "text", "text": json.dumps(body)}], "structuredContent": body,
-                          "isError": False}
-            except ValueError as e:
-                result = {"content": [{"type": "text", "text": str(e)}], "isError": True}
-        else:
-            return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"no method {method}"}}
-        return {"jsonrpc": "2.0", "id": mid, "result": result}
+
+# ── A second, differently shaped server (Spec 18 v0.3; Spec 16 acceptance 28) ──
+
+LOGBOOK = [
+    {"entry_id": "LB-0031", "when": "2026-01-04", "tach": 104.2,
+     "summary": "Service bulletin APL-SB-23 Rev 6 completed; governor firmware 2.4 loaded", "signed": "owner"},
+    {"entry_id": "LB-0030", "when": "2025-12-20", "tach": 101.0, "summary": "Oil and filter changed", "signed": "owner"},
+    {"entry_id": "LB-0029", "when": "2025-11-02", "tach": 96.5, "summary": "Condition inspection", "signed": "A&P"},
+]
+
+LOGBOOK_TOOLS = [
+    ("list_entries", "Logbook entries for an aircraft between two dates (a date range), newest first, at most 50",
+     {"aircraft": _S, "start": _S, "end": _S}, ("aircraft", "start", "end")),
+    ("get_entry", "Fetch one logbook entry by its id", {"id": _S}, ("id",)),
+    ("find_entries", "Search the logbook's entries for text, newest first, at most 50", {"text": _S}, ("text",)),
+]
+
+
+class LogbookStub(_Stub):
+    """A logbook app's server: other tool names, other field names, no
+    description of record types — what Spec 18 v0.3 says the guide must
+    still be able to use."""
+    NAME = "Hangar Logbook"
+    TOOLS = LOGBOOK_TOOLS
+
+    def tool(self, name: str, args: dict) -> Any:
+        self.calls.append((name, args))
+        newest = sorted(LOGBOOK, key=lambda e: e["when"], reverse=True)
+        if name == "list_entries":
+            return {"entries": [e for e in newest if args["start"] <= e["when"] <= args["end"]][:50]}
+        if name == "find_entries":
+            return {"entries": [e for e in newest if args["text"].lower() in e["summary"].lower()][:50]}
+        if name == "get_entry":
+            e = next((e for e in LOGBOOK if e["entry_id"] == args["id"]), None)
+            if e is None:
+                raise ValueError(f"No entry {args['id']!r}.")
+            return {"entry": e}
+        raise ValueError(f"No tool {name!r}.")
 
 
 def main() -> None:
-    stub = RecordsStub()
+    stub = LogbookStub() if "--logbook" in sys.argv else RecordsStub()
     for line in sys.stdin:
         if line.strip():
             out = stub.handle(json.loads(line))
