@@ -106,7 +106,8 @@ describe("Log preview", () => {
   });
 
   it("Include this log asks for confirmation and a reason, includes, then opens the new flight", async () => {
-    includeExcludedLog.mockResolvedValue({ filename: FILE, included: true, scan_result: { new_flight_ids: ["f_new"] } });
+    includeExcludedLog.mockResolvedValue({ filename: FILE, included: true, scan_result: { new_flight_ids: ["f_other", "f_new"] },
+                                           flight_id: "f_new", outcome: "filed" });
     renderAt(`/logs/${encodeURIComponent(FILE)}`);
     fireEvent.click(await screen.findByRole("button", { name: "Include this log" }));
     const dialog = screen.getByRole("dialog", { name: "Include this log" });
@@ -114,6 +115,17 @@ describe("Log preview", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Include" }));
     await screen.findByText("flight page f_new");
     expect(includeExcludedLog).toHaveBeenCalledWith(FILE, "a real test flight");
+  });
+
+  it("never opens a flight the scan found that isn't this recording (review R02)", async () => {
+    includeExcludedLog.mockResolvedValue({ filename: FILE, included: true, scan_result: { new_flight_ids: ["f_unrelated"] },
+                                           flight_id: null, outcome: "needs_upload" });
+    renderAt(`/logs/${encodeURIComponent(FILE)}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Include this log" }));
+    const dialog = screen.getByRole("dialog", { name: "Include this log" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Include" }));
+    expect(await screen.findByText(/Upload the file again/)).toBeTruthy();
+    expect(screen.queryByText("flight page f_unrelated")).toBeNull();
   });
 
   it("is where a skipped log's row in Flights leads", async () => {

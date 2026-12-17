@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { engineLine, engineRunLabel } from "./skippedEngine";
+import { engineLine, engineRunLabel, includeOutcomeMessage } from "./skippedEngine";
 import type { ExclusionEntry } from "../types/contract";
 
 const e = (x: Partial<ExclusionEntry>) =>
@@ -27,5 +27,14 @@ describe("a Ground session row says whether the engine ran (#8)", () => {
     expect(engineRunLabel(8.2)).toBe("engine ran 8 min");
     expect(engineRunLabel(0.4)).toBe("engine ran < 1 min");
     expect(engineRunLabel(0)).toBe("engine off");
+  });
+});
+
+describe("Include says what happened when it filed nothing (review R02)", () => {
+  it("names the recovery path for each outcome", () => {
+    expect(includeOutcomeMessage("f#s05", "needs_upload")).toContain("Upload the file again");
+    expect(includeOutcomeMessage("f#s05", "changed")).toContain("different recording");
+    expect(includeOutcomeMessage("f#s05", "not_filed")).toContain("couldn't be filed");
+    expect(includeOutcomeMessage("f#s05", "filed")).toBeNull();
   });
 });

@@ -7,7 +7,7 @@ import { getEngineClient } from "../lib/engineClient";
 import { useTimeline } from "../lib/useTimeline";
 import { ECU_CLASS_LABEL } from "../lib/casEvent";
 import { EXCLUSION_CATEGORY_COLOR, EXCLUSION_CATEGORY_LABEL } from "../lib/exclusions";
-import { engineLine } from "../lib/skippedEngine";
+import { engineLine, includeOutcomeMessage } from "../lib/skippedEngine";
 import { SOURCE_FORMAT_LABEL, filledShareText } from "../lib/sourceFormat";
 import type { EcuClassification, ExclusionEntry, FlightAnalysis, LogSourceFormat } from "../types/contract";
 
@@ -91,14 +91,13 @@ export function LogPreview() {
     setIncludeError(null);
     try {
       const res = await client.includeExcludedLog(filename, reason.trim() || "included from the log preview");
-      if (res.needs_upload) {
-        setIncludeError("It was uploaded and the app kept no copy of it (none of its sessions became a flight). Upload the file again to bring it in.");
+      // Review R02: open the flight holding *this* recording — never just
+      // the first flight the scan happened to find.
+      if (res.flight_id) {
+        navigate(`/flights/${res.flight_id}`, { replace: true });
         return;
       }
-      // A folder log comes back through the scan; an uploaded one is filed
-      // from the workspace's kept copy and names its flight.
-      const newId = res.flight_id ?? res.scan_result?.new_flight_ids[0];
-      navigate(newId ? `/flights/${newId}` : "/flights", { replace: true });
+      setIncludeError(includeOutcomeMessage(filename, res.outcome) ?? `${filename} was marked to be included, but no flight holds it yet.`);
     } catch {
       setIncludeError(`Couldn't include ${filename} — the server may be unreachable. Try again.`);
     } finally {

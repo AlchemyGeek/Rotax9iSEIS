@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { engineLine, engineRunLabel } from "../lib/skippedEngine";
+import { engineLine, engineRunLabel, includeOutcomeMessage } from "../lib/skippedEngine";
 import { NewWorkspaceChoices } from "../components/NewWorkspace";
 import { ImportWorkspaceDialog } from "../components/ImportWorkspaceDialog";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -370,12 +370,15 @@ export function Flights() {
       };
       const duplicates = skipped(["duplicate"]);
       const excluded = skipped(["ground_session", "short_flight", "corrupt_log"]);
+      // Review R03: a recording the pilot excluded stays out on upload too.
+      const userExcluded = skipped(["user_defined"]);
       const lines = [
         added ? `${plural(added, "new flight")} analyzed` : "",
         updated ? `${plural(updated, "flight")} updated from a longer recording` : "",
         duplicates ? `${duplicates} skipped — already in this workspace` : "",
         merged ? `${plural(merged, "file")} added to a flight already here — the same flight's other AXIS log` : "",
-        excluded ? `${excluded} skipped — ground session, short flight, or corrupt log (recorded in Skipped)` : "",
+        excluded ? `${excluded} skipped — a ground session with the engine off, or a corrupt log (recorded in Skipped)` : "",
+        userExcluded ? `${userExcluded} skipped — you excluded ${userExcluded.startsWith("1 ") ? "it" : "them"} (in Skipped; Include to bring back)` : "",
         ...newResults.filter((r) => r.classification === "unsupported")
           .map((r) => `${r.filename} — ${r.reason ?? "Unsupported log format"}`),
         failed ?? "",
@@ -573,7 +576,8 @@ export function Flights() {
     setIncludeError(null);
     try {
       const res = await client.includeExcludedLog(filename, "included from the Flights tab");
-      if (res.needs_upload) setIncludeError(`${filename}: It was uploaded and the app kept no copy of it (none of its sessions became a flight). Upload the file again to bring it in.`);
+      const msg = res.flight_id ? null : includeOutcomeMessage(filename, res.outcome);
+      if (msg) setIncludeError(msg);
       await refresh();
       await fetchSkippedDetails();
     } catch {

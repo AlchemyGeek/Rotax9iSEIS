@@ -231,6 +231,16 @@ async def _classify_ingest(content: bytes, filename: str, workspace_dir: Path, s
         # A ground run (Spec 02 v0.30) skipped before ground runs were kept,
         # uploaded again: it is filed now, so its old entry goes.
         _exclusions.drop_auto_ground_session(workspace_dir, filename, key)
+        # Review R03: an exclusion in force — the pilot's own, or any entry
+        # bound to this recording — applies to an upload as it does to the
+        # folder scan and the CLI (which check before analysing), whatever
+        # the classifier says now. is_excluded honours overrides, recording
+        # binding and rolling SkyView names.
+        data = _exclusions.load_exclusions(workspace_dir)
+        if _exclusions.is_excluded(filename, data, key):
+            entry = _exclusions._find_entry(data, filename) or {}
+            return {"classification": entry.get("category") or "user_defined", "filename": filename,
+                    "reason": entry.get("reason")}
 
     fid = _compute_flight_id(flight_fingerprint(df, info))
     if version:
@@ -1611,23 +1621,44 @@ async def op_list_exclusions(params: dict, ctx: dict) -> Any:
     return {"entries": entries, "summary": _exclusions.exclusion_summary(exclusions), "sender_missing": sender_missing}
 
 
+def _flight_holding(workspace_dir: Path, filename: str, key: Optional[str]) -> Optional[str]:
+    """The flight that holds this recording: an import with its key (the
+    recording's identity), or — for a legacy entry with no key — its name.
+    Never just "a flight the scan found"."""
+    for fid in ws.list_flight_ids(workspace_dir):
+        src = ws.load_sources(workspace_dir, fid)
+        for imp in (src.imports if src else []):
+            if key and imp.source_key == key:
+                return fid
+            if not key and imp.filename == filename:
+                return fid
+    return None
+
+
 async def op_include_excluded_log(params: dict, ctx: dict) -> Any:
     """
     Bring an auto/user-excluded log back — the exclusions.json
     counterpart to op_include_flight (which un-excludes an already-
-    analyzed flight from baselines instead). This flips an exclusion
-    that currently prevents the file from ever becoming a flight_id, and
-    immediately runs a scan so a folder-scanned file's flight appears in
-    the same round trip. An uploaded file isn't in any folder, but when
-    one of its sessions became a flight the workspace keeps its copy
-    (ws.uploaded_copies): the included session is filed from that copy,
-    as a re-upload would file it. An uploaded file with no copy (none of
-    its sessions became a flight) can only come back by uploading it
-    again; the override clears the way for that.
+    analyzed flight from baselines instead). The exclusion is overridden;
+    the recording is then filed — a folder log by the scan, an uploaded
+    one from the workspace's kept copy (ws.uploaded_copies, verified by
+    the entry's recording key) as a re-upload would file it — and the
+    result names the flight that actually holds *this* recording (review
+    R02: an unrelated log the scan found is never taken for it).
+
+    `outcome`: "filed" (flight_id: the flight holding it, new or one it
+    joined as a duplicate), "needs_upload" (no readable copy anywhere —
+    the override stays, so uploading it again files it), "changed" (the
+    file under this name is now a different recording; Sync first) or
+    "not_filed" (read, but the import filed nothing for it).
     """
     _require_active(ctx)
     workspace_dir = ctx["workspace_dir"]
     filename = params["filename"]
+    entry = _exclusions._find_entry(_exclusions.load_exclusions(workspace_dir), filename)
+    if entry is None:
+        raise RpcError("NOT_FOUND", f"no exclusion entry for {filename!r}")
+    key = entry.get("source_key")
     try:
         _exclusions.set_user_override(workspace_dir, filename, True, params.get("reason", ""))
     except ValueError as e:
@@ -1635,28 +1666,36 @@ async def op_include_excluded_log(params: dict, ctx: dict) -> Any:
     scan_result = await ws.scan_workspace_async(workspace_dir, ctx["registry_path"], sources=_sources(ctx))
     if scan_result.new_flight_ids or scan_result.reanalyzed_flight_ids:
         ws.rebuild_fleet(workspace_dir)
-    out = {"filename": filename, "included": True, "scan_result": scan_result.to_dict()}
-    if not scan_result.new_flight_ids:
+    out = {"filename": filename, "included": True, "scan_result": scan_result.to_dict(), "flight_id": None}
+
+    fid = _flight_holding(workspace_dir, filename, key)
+    if fid is None:
         try:
-            data = await _excluded_bytes(ctx, filename)
-        except RpcError:
-            data = None
-        manifest = ws.load_manifest(workspace_dir)
-        in_folder = await ws.find_log_file_by_name_async(manifest, filename, _sources(ctx)) is not None
-        if data is not None and not in_folder:
-            # File the whole kept copy again: its other sessions are
-            # already flights or still skipped; this one now has the
-            # override, so it is filed as a new flight.
+            data, origin = await _excluded_source(ctx, filename)   # key-verified: folder, else kept copy
+        except RpcError as e:
+            out["outcome"] = "changed" if "changed" in str(e).lower() else "needs_upload"
+            return out
+        if origin == "kept":
+            # The kept copy holds the whole file: its other sessions are
+            # already flights or still skipped; this one has the override.
             base, _ = split_session_name(filename)
             imported = await op_import_files({"files": [{"content": data, "filename": base}]}, ctx)
             out["import_results"] = [r for r in imported["results"] if r.get("filename") == filename]
-            out["flight_id"] = next((r.get("flight_id") for r in out["import_results"] if r.get("flight_id")), None)
-        elif data is None and not in_folder:
-            out["needs_upload"] = True
+            fid = _flight_holding(workspace_dir, filename, key) or next(
+                (r["flight_id"] for r in out["import_results"]
+                 if r.get("classification") in ("new", "updated", "duplicate", "merged") and r.get("flight_id")
+                 and (workspace_dir / "flights" / r["flight_id"] / "analysis.json").exists()), None)
+    out["flight_id"] = fid
+    out["outcome"] = "filed" if fid else "not_filed"
     return out
 
 
-async def _excluded_bytes(ctx: dict, filename: str) -> bytes:
+async def _excluded_source(ctx: dict, filename: str) -> tuple[bytes, str]:
+    """A skipped recording's bytes and where they came from: "folder" (a
+    watched folder's file under its name) or "kept" (the workspace's own
+    copy of an uploaded file, ws.uploaded_copies). Either must be the
+    recording the exclusion entry names (its key); a folder file that is
+    now a different recording gives way to a kept copy that still is."""
     _require_active(ctx)
     try:
         manifest = ws.load_manifest(ctx["workspace_dir"])
@@ -1664,24 +1703,38 @@ async def _excluded_bytes(ctx: dict, filename: str) -> bytes:
         raise RpcError("NOT_FOUND", f"{filename} not found in any watched folder")
     entries = _exclusions.load_exclusions(ctx["workspace_dir"])["entries"]
     key = next((e.get("source_key") for e in entries if e["filename"] == filename), None)
-    log = await ws.find_log_file_by_name_async(manifest, filename, _sources(ctx))
-    if log is None:
-        # An uploaded file (no watched folder): the workspace keeps its own
-        # copy with a flight the same file produced. Pick the copy that
-        # holds this recording.
+
+    def kept() -> Optional[bytes]:
         for path in ws.uploaded_copies(ctx["workspace_dir"], filename):
             data = path.read_bytes()
             if not key or key == unit_source_key(data, filename):
                 return data
+        return None
+
+    log = await ws.find_log_file_by_name_async(manifest, filename, _sources(ctx))
+    if log is None:
+        data = kept()
+        if data is not None:
+            return data, "kept"
         raise RpcError("NOT_FOUND", f"{filename} isn't in a watched folder, and the workspace keeps no copy "
                        "of it: an uploaded file is kept only when one of its sessions became a flight")
     try:
         data = await log.aread_bytes()
     except LogUnavailable:
+        data = kept()
+        if data is not None:
+            return data, "kept"
         raise RpcError("NOT_FOUND", f"{filename} can't be read right now")
     if key and key != unit_source_key(data, filename):
+        data = kept()
+        if data is not None:
+            return data, "kept"
         raise RpcError("NOT_FOUND", "Recording changed. Sync before previewing it.")
-    return data
+    return data, "folder"
+
+
+async def _excluded_bytes(ctx: dict, filename: str) -> bytes:
+    return (await _excluded_source(ctx, filename))[0]
 
 
 async def op_preview_excluded_log(params: dict, ctx: dict) -> Any:

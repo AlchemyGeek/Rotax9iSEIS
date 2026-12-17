@@ -87,4 +87,4 @@ def test_include_without_a_kept_copy_asks_for_the_file(isolated_packaged_home): 
     host.dispatch("create_workspace", {"name": "up", "engine_model": "912iS"}, ctx)
     host.dispatch("import_files", {"files": [{"content": _ground_only(), "filename": NAME}]}, ctx)
     e, = host.dispatch("list_exclusions", {}, ctx)["entries"]
-    assert host.dispatch("include_excluded_log", {"filename": e["filename"]}, ctx)["needs_upload"] is True
+    assert host.dispatch("include_excluded_log", {"filename": e["filename"]}, ctx)["outcome"] == "needs_upload"

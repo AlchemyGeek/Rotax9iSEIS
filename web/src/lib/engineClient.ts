@@ -75,6 +75,17 @@ function withTarget<T extends { target?: FilterTarget; limit_id?: string }>(x: T
 // of fetch (Spec 04 §9.1/§9.2): "all adapters expose the Spec 01
 // operations through the same envelope, so the UI cannot tell them
 // apart." This client interface is that seam.
+/** Review R02: what Include did for the requested recording — never inferred
+ *  from whatever else the scan found. */
+export interface IncludeExcludedResult {
+  filename: string;
+  included: boolean;
+  scan_result: ScanResult | null;
+  /** The flight holding this recording, when it was filed. */
+  flight_id: string | null;
+  outcome?: "filed" | "needs_upload" | "changed" | "not_filed";
+}
+
 export interface UploadFile {
   content: ArrayBuffer;
   filename: string;
@@ -82,7 +93,7 @@ export interface UploadFile {
 
 export interface IngestResult {
   // "merged": the other AXIS log of a flight already here, kept as a second import (Spec 02 v0.16 §5.7).
-  classification: "new" | "updated" | "duplicate" | "merged" | "ground_session" | "short_flight" | "corrupt_log" | "unsupported";
+  classification: "new" | "updated" | "duplicate" | "merged" | "ground_session" | "short_flight" | "corrupt_log" | "user_defined" | "unsupported";
   filename: string;
   reason?: string; // present for skipped or unsupported logs
   flight_id?: string; // present for new/duplicate
@@ -192,7 +203,7 @@ export interface EngineClient {
   // Spec 02 §5.11 — files that never became a
   // flight_id (ground session / short flight / corrupt log / user).
   listExclusions(enrich?: boolean): Promise<ExclusionsResult>;
-  includeExcludedLog(filename: string, reason?: string): Promise<{ filename: string; included: boolean; scan_result: ScanResult | null; flight_id?: string | null; needs_upload?: boolean }>;
+  includeExcludedLog(filename: string, reason?: string): Promise<IncludeExcludedResult>;
   previewExcludedLog(filename: string): Promise<{ flight_analysis: FlightAnalysis; source_filename: string; source_format?: LogSourceFormat; filled_share?: number }>;
   // Spec 14 v0.14 §5.3 — Settings → Engine → Log channels.
   getLogChannels(): Promise<{ channels: LogChannelRow[] }>;
@@ -619,7 +630,7 @@ export class LocalServerClient implements EngineClient {
   }
 
   includeExcludedLog(filename: string, reason?: string) {
-    return this.rpc<{ filename: string; included: boolean; scan_result: ScanResult | null; flight_id?: string | null; needs_upload?: boolean }>(
+    return this.rpc<IncludeExcludedResult>(
       "include_excluded_log", { filename, reason }
     );
   }
