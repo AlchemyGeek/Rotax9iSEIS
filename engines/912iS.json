@@ -102,7 +102,7 @@
       "unit": "°F",
       "min_val": 122.0,
       "severity": "WARNING",
-      "phases": ["TAKEOFF", "CLIMB", "CRUISE"],
+      "phases": ["TAKEOFF_ROLL", "CLIMB", "CRUISE"],
       "note": "Oil temperature min. 50°C (OM 2.1 prints 120°F; 50°C = 122°F, and OM 3.5 warm-up gives 50°C / 122°F). Warm up until oil reaches 50°C before run-up. Phase-filtered — pre-flight readings excluded."
     },
     {

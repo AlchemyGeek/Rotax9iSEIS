@@ -109,7 +109,7 @@
       "unit": "°F",
       "min_val": 122.0,
       "severity": "WARNING",
-      "phases": ["TAKEOFF", "CLIMB", "CRUISE"],
+      "phases": ["TAKEOFF_ROLL", "CLIMB", "CRUISE"],
       "note": "Must reach 50°C / 122°F before takeoff. Phase-filtered — pre-flight readings excluded."
     },
     {

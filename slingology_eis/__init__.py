@@ -31,5 +31,5 @@ server      : The local HTTP server — /rpc operations and the built web UI
 cli         : The `slingology-eis` command-line adapter
 """
 
-__version__ = "1.3.3"
+__version__ = "1.3.4"
 __author__  = "Slingology EIS Research"
