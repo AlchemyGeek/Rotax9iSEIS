@@ -1480,9 +1480,9 @@ async def find_log_file_by_name_async(manifest: WorkspaceManifest, filename: str
     (Spec 02 §6.8), never a path, so this is how a
     skipped log's own data (date, duration, etc.) gets found again for
     display — e.g. the Flights tab's Skipped list. None if the file
-    isn't in any currently-reachable watched folder (including the
-    always-true case of a browser-uploaded exclusion, which was never
-    in a folder at all — its bytes were never saved anywhere). A session
+    isn't in any currently-reachable watched folder — as for an uploaded
+    file, which never was; its kept copy, if any, is found by
+    uploaded_copies instead (Spec 02 v0.31). A session
     of a Dynon file (`<file>#sNN`, loader.log_units) is found by its
     file's name; the caller loads it under the session's name.
     """

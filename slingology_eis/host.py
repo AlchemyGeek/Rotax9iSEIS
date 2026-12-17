@@ -1349,7 +1349,9 @@ async def op_list_flights_with_status(params: dict, ctx: dict) -> Any:
             "name": (names.get(fid) or {}).get("name") or None,
             # #8: a ground session's engine running time (0: engine off),
             # from its phases; None for any other row.
-            "engine_run_min": round(_exclusions.engine_run_min(fa), 1) if status == "ground_session" else None,
+            # From the stored RPM measure (review R06): None when the analysis
+            # predates it or the log has no RPM; engine_data says which.
+            **_engine_run_fields(fa, status),
         })
     # Spec 03 §5.1 "Unreadable": logs the scan couldn't read or analyse,
     # with the reason — not "Needs analysis", which they'd never leave.
@@ -1568,18 +1570,17 @@ async def _enrich_exclusion_entry(entry: dict, manifest: Optional["ws.WorkspaceM
             if seg["phase"] in AIRBORNE_PHASES
         )
         rpm = pd.to_numeric(df["rpm"], errors="coerce") if "rpm" in df.columns else pd.Series(dtype=float)
-        running = rpm > ENGINE_RUNNING_RPM
-        dt = df["datetime"].diff().dt.total_seconds().fillna(0)
+        run_min = _exclusions.engine_running_minutes(df)     # the analysed flights' measure (review R06)
         return {
             **entry,
             "date": start.strftime("%Y-%m-%d"),
             "duration_min": round((end - start).total_seconds() / 60),
             "airborne_min": round(airborne_s / 60),
             "aircraft_ident": info.aircraft_ident,
-            "engine_ran": bool(running.any()),
-            "engine_run_min": round(float(dt[running].sum()) / 60, 1),
+            "engine_ran": bool(run_min) if run_min is not None else False,
+            "engine_run_min": round(run_min, 1) if run_min is not None else None,
             "max_rpm": float(rpm.max()) if rpm.notna().any() else None,
-            "engine_data": bool(rpm.notna().any()),
+            "engine_data": run_min is not None,
         }
     except Exception:
         return entry
@@ -1619,6 +1620,21 @@ async def op_list_exclusions(params: dict, ctx: dict) -> Any:
     from . import workspace_export as wx
     sender_missing = wx.missing_flights(workspace_dir) if ctx.get("active_workspace_id") else []
     return {"entries": entries, "summary": _exclusions.exclusion_summary(exclusions), "sender_missing": sender_missing}
+
+
+def _engine_run_fields(fa, status: str) -> dict:
+    """A Ground session row's engine running time (review R06): the stored
+    RPM measure; None/None for any other row or an analysis that predates
+    it (it is then due for re-analysis anyway); engine_data False when the
+    log has no RPM evidence — not the same as an engine seen off."""
+    if status != "ground_session":
+        return {"engine_run_min": None, "engine_data": None}
+    m = (fa.metrics or {}).get("engine_run_min")
+    if m is None:
+        return {"engine_run_min": None, "engine_data": None}
+    if m.get("missing"):
+        return {"engine_run_min": None, "engine_data": False}
+    return {"engine_run_min": round(float(m["value"]), 1), "engine_data": True}
 
 
 _flight_holding = ws.flight_holding     # shared with the migration (review R02, R04)

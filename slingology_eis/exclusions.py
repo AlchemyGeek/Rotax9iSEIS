@@ -323,17 +323,31 @@ def airborne_min(fa) -> float:
                if p.get("phase") in AIRBORNE_PHASES) / 60.0
 
 
-# Phases in which the engine isn't running (phases.py's own names).
-_ENGINE_OFF_PHASES = ("PRE_START", "SHUTDOWN")
+# A gap between two readings longer than this many cadences isn't counted
+# as running time: the log stopped, not the engine (review R06).
+RUNNING_GAP_CADENCES = 3
 
 
-def engine_run_min(fa) -> float:
-    """Minutes a stored flight's engine ran: the length of its phases other
-    than pre-start and shutdown (engine start, warm-up, taxi, ...). 0 for an
-    avionics-only session. For the Flights row of a ground session (#8)."""
-    phases = fa.get("phases") if isinstance(fa, dict) else getattr(fa, "phases", None)
-    return sum(float(p["end_s"]) - float(p["start_s"]) for p in (phases or [])
-               if p.get("phase") not in _ENGINE_OFF_PHASES) / 60.0
+def engine_running_minutes(df: pd.DataFrame) -> Optional[float]:
+    """Minutes the engine was observed running: the time from each reading
+    with RPM above ENGINE_RUNNING_RPM to the next reading, a gap longer
+    than RUNNING_GAP_CADENCES typical intervals counted as one interval.
+    Several starts add up. None when the log has no RPM evidence at all
+    (no RPM channel, or every reading blank) — not the same as 0, an
+    engine seen stopped throughout. From RPM, not phases: an engine that
+    starts and stops below the warm-up threshold stays in ENGINE_START for
+    the rest of the log (review R06)."""
+    if "rpm" not in df.columns or "datetime" not in df.columns or df.empty:
+        return None
+    rpm = pd.to_numeric(df["rpm"], errors="coerce")
+    if not rpm.notna().any():
+        return None
+    t = pd.to_datetime(df["datetime"])
+    dt = t.diff().dt.total_seconds().shift(-1)            # reading i lasts until reading i+1
+    step = float(dt[dt > 0].median()) if (dt > 0).any() else 1.0
+    dt = dt.fillna(step).clip(lower=0)
+    dt = dt.where(dt <= RUNNING_GAP_CADENCES * step, step)
+    return round(float(dt[(rpm > ENGINE_RUNNING_RPM).to_numpy()].sum()) / 60.0, 2)
 
 
 def is_short_flight(fa, min_flight_duration_min: int) -> bool:

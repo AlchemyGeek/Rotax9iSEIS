@@ -1503,10 +1503,10 @@ export function Flights() {
                           {row.status === "missing" || row.status === "folder_unreachable" ? "⚠ " : ""}
                           {STATUS_LABEL[row.status]}
                         </span>
-                        {row.status === "ground_session" && row.engine_run_min != null && (
-                          // #8: whether the engine ran — a ground run, or avionics only.
+                        {row.status === "ground_session" && (row.engine_run_min != null || row.engine_data === false) && (
+                          // #8: whether the engine ran — a ground run, seen stopped, or no RPM at all.
                           <div data-testid="ground-engine" style={{ fontSize: 11, color: "var(--text-secondary)", marginTop: 2 }}>
-                            {engineRunLabel(row.engine_run_min)}
+                            {engineRunLabel(row.engine_data === false ? null : row.engine_run_min ?? null)}
                           </div>
                         )}
                       </td>

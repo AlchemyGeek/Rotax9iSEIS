@@ -9,7 +9,7 @@ const e = (x: Partial<ExclusionEntry>) =>
 describe("a skipped ground session says why (#8)", () => {
   it("tells engine-off apart from no engine data", () => {
     expect(engineLine(e({ engine_ran: false, engine_data: true, max_rpm: 0 }))).toBe("Engine not running");
-    expect(engineLine(e({ engine_ran: false, engine_data: false }))).toBe("No engine data — avionics on, engine off");
+    expect(engineLine(e({ engine_ran: false, engine_data: false }))).toBe("No RPM recorded — engine state unknown");
   });
 
   it("still describes an engine run kept skipped (the pilot's own entry)", () => {
@@ -27,6 +27,7 @@ describe("a Ground session row says whether the engine ran (#8)", () => {
     expect(engineRunLabel(8.2)).toBe("engine ran 8 min");
     expect(engineRunLabel(0.4)).toBe("engine ran < 1 min");
     expect(engineRunLabel(0)).toBe("engine off");
+    expect(engineRunLabel(null)).toBe("no RPM recorded");
   });
 });
 

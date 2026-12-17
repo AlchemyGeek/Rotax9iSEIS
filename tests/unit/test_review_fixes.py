@@ -231,3 +231,48 @@ def test_an_unreachable_folder_keeps_the_reopening_open(isolated_packaged_home, 
     data = X.load_exclusions(d)
     assert data[ws.GROUND_RUNS_REVIEWED] is True
     assert [e["filename"] for e in data["entries"]] == ["someone_elses.csv"]
+
+
+# ── R06: engine running time from RPM evidence ──────────────────────────────
+
+def _frame(rpm, step_s=1.0, gaps=None):
+    import pandas as pd
+    t = [0.0]
+    for i in range(1, len(rpm)):
+        t.append(t[-1] + (gaps or {}).get(i, step_s))
+    return pd.DataFrame({"datetime": pd.to_datetime("2026-12-08 16:00:00") + pd.to_timedelta(t, unit="s"), "rpm": rpm})
+
+
+def test_running_time_is_what_rpm_shows_not_the_phase_span():
+    """The review's case: 900 rpm for 60 s, then 540 s stopped. Below the
+    warm-up threshold the phase stays ENGINE_START to the end, which read
+    as 10 minutes; RPM shows one."""
+    from slingology_eis.exclusions import engine_running_minutes
+    assert engine_running_minutes(_frame([900] * 60 + [0] * 540)) == 1.0
+
+
+def test_running_time_cases():
+    from slingology_eis.exclusions import engine_running_minutes as m
+    assert m(_frame([0] * 600)) == 0.0                                    # seen stopped throughout
+    assert m(_frame([None] * 600)) is None                                # no RPM evidence
+    import pandas as pd
+    assert m(pd.DataFrame({"datetime": pd.to_datetime(["2026-12-08 16:00"]), "ias_kt": [0]})) is None   # no channel
+    assert m(_frame([2000] * 60 + [0] * 60 + [2000] * 120)) == 3.0        # two starts add up
+    assert m(_frame([2000] * 6 + [0] * 600)) == 0.1                       # a short run
+    assert m(_frame([400] * 600)) == 0.0                                  # cranking/noise below 500: not running
+    # A 30-minute hole in the log while "running" counts as one interval.
+    assert m(_frame([2000] * 120, gaps={60: 1800.0})) == 2.0
+    assert m(_frame([2000] * 24, step_s=5.0)) == 2.0                      # a 5 s SkyView cadence
+
+
+def test_a_ground_session_row_reports_rpm_running_time_or_no_rpm(isolated_packaged_home):  # noqa: F811
+    from .test_dynon_loader import NAME
+    from .test_ground_runs import _one_file, _run, _rows
+    from .test_hour_meters import _skyview
+    ctx = _ctx()
+    host.dispatch("create_workspace", {"name": "r06", "engine_model": "912iS"}, ctx)
+    host.dispatch("import_files", {"files": [{"content": _one_file(_skyview(), _run()), "filename": NAME}]}, ctx)
+    run, = [r for r in _rows(ctx) if r["status"] == "ground_session"]
+    assert (run["engine_data"], run["engine_run_min"]) == (True, 10.0)    # 600 s at idle
+    fa = ws.load_flight_analysis(ctx["workspace_dir"], run["flight_id"])
+    assert fa.metrics["engine_run_min"] == {"id": "engine_run_min", "value": 10.0, "unit": "min"}

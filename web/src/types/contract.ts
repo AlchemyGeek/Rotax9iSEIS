@@ -953,8 +953,11 @@ export interface HourMeter {
 export interface FlightTableRow {
   /** Review R07: false for a ground run (never reference data). */
   reference_eligible?: boolean;
-  /** #8: a Ground session row's engine running time in minutes; 0 = engine off. */
+  /** #8: a Ground session row's engine running time in minutes, from RPM
+   *  (review R06); 0 = seen stopped throughout. null with engine_data false:
+   *  the log has no RPM, so the engine's state is unknown. */
   engine_run_min?: number | null;
+  engine_data?: boolean | null;
   flight_id: string | null;
   source_key?: string;
   upload_key?: string;

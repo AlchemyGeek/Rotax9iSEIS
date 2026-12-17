@@ -362,6 +362,12 @@ def analyze_flight(
         exceedances, limits, engine_running_s(df), channels_present,
         overboost_max_block_s=metrics.get("overboost_max_block_s", {}).get("value"),
     ))
+    # #8 (review R06): minutes the engine was observed running, from RPM —
+    # a ground session's "engine ran N min"; missing without RPM evidence.
+    from .exclusions import engine_running_minutes
+    run_min = engine_running_minutes(df)
+    metrics["engine_run_min"] = ({"id": "engine_run_min", "value": run_min, "unit": "min"} if run_min is not None
+                                 else {"id": "engine_run_min", "value": None, "unit": "min", "missing": "CHANNEL_MISSING"})
     cas_events = [_serialize_cas_event(e, t0) for e in parse_cas(df)]
 
     takeoff_missing, airborne_rows = takeoff_not_detected(df)

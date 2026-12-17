@@ -6,19 +6,23 @@ import type { ExclusionEntry } from "../types/contract";
 // yet reopened.) Only from an enriched entry (listExclusions with enrich);
 // an entry the server couldn't open says nothing.
 
-/** "Engine ran 8 min · peak 3,537 rpm" / "Engine not running" /
- *  "No engine data — avionics on, engine off"; null when unknown. */
+/** "Engine ran 8 min · peak 3,537 rpm" / "Engine not running" (RPM
+ *  recorded, never above idle threshold) / "No RPM recorded — engine state
+ *  unknown"; null when the server couldn't open the log. */
 export function engineLine(e: ExclusionEntry): string | null {
   if (e.engine_ran == null) return null;
   if (e.engine_ran) {
     const rpm = e.max_rpm != null ? ` · peak ${Math.round(e.max_rpm).toLocaleString("en-US")} rpm` : "";
     return `Engine ran ${e.engine_run_min ?? 0} min${rpm}`;
   }
-  return e.engine_data ? "Engine not running" : "No engine data — avionics on, engine off";
+  return e.engine_data ? "Engine not running" : "No RPM recorded — engine state unknown";
 }
 
-/** A Ground session row: "engine ran 8 min" / "engine ran < 1 min" / "engine off". */
-export function engineRunLabel(min: number): string {
+/** A Ground session row: "engine ran 8 min" / "engine ran < 1 min" /
+ *  "engine off" (RPM recorded, never running) / "no RPM recorded" (null:
+ *  the engine's state is unknown — review minor item). */
+export function engineRunLabel(min: number | null): string {
+  if (min == null) return "no RPM recorded";
   if (min <= 0) return "engine off";
   return min < 1 ? "engine ran < 1 min" : `engine ran ${Math.round(min)} min`;
 }

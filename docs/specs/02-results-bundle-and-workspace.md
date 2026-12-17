@@ -298,7 +298,7 @@ The one deliberate retroactive path is the explicit, pilot-triggered **reclassif
 - **`user_override: true`** admits the log as though it had never been excluded. The entry stays, so the rule that fired (or the pilot's own earlier exclusion) remains on record with the override reason beside it. There is **no delete** — including for `user_defined` entries; the CLI's `include` sets the override rather than removing the entry (the former spec's CLI section said otherwise, contradicting its own permanence rule; the permanence rule won).
 - An override takes effect in the **same** scan: the classifier re-reads the file from disk rather than the copy loaded at the scan's start.
 - Writing an automatic entry is idempotent and never clobbers an existing entry, so an override survives every later rescan. A pilot's explicit exclusion of a file replaces any existing entry for it with a fresh `user_defined` one.
-- Including a skipped log from the UI sets the override and immediately rescans, rebuilding the fleet if a flight appeared. A browser-uploaded file has no saved bytes to rescan (§5.9 — raw bytes are never stored), so for that case the override only clears the way for a re-upload of the same file to be admitted.
+- Including a skipped log from the UI sets the override and immediately rescans, rebuilding the fleet if a flight appeared. An uploaded file is not in any folder, but the workspace keeps a copy of every uploaded file one of whose sessions became a flight (with that flight, `ws.uploaded_copies`); a skipped session of such a file is filed from that copy. Only an uploaded file none of whose sessions became a flight has no copy: the override then clears the way for a re-upload of it (v0.31; Include's result says which, §5.11.1 R02).
 
 #### 5.11.5 Surfaces
 
@@ -308,7 +308,7 @@ The one deliberate retroactive path is the explicit, pilot-triggered **reclassif
 | Server ops | `list_exclusions` (`enrich` opt-in: re-locates and re-parses each skipped file for date/duration — real I/O, so only when the panel is open), `include_excluded_log`, `preview_excluded_log`, `get_excluded_log_series`, `reclassify_flights` | `exclude_flight`, `include_flight` |
 | UI | Flights tab Skipped panel; a skipped log opens read-only in Flight view (`/skipped/:filename`) with nothing persisted, so a pilot can check the call was right before Including it | In baselines toggle (Spec 03 §5.1) |
 
-`exclusions.json` records filenames, never paths, so the Skipped panel re-locates a skipped file by name across the workspace's currently reachable folders (`find_log_file_by_name`). A skipped file in an unreachable folder, or one that was browser-uploaded, still lists — just without its own date or duration.
+`exclusions.json` records filenames, never paths, so the Skipped panel re-locates a skipped file by name across the workspace's currently reachable folders (`find_log_file_by_name`). A skipped session of an uploaded file is read from the workspace's kept copy of that file when there is one (v0.31). A skipped file in an unreachable folder, or an uploaded one with no kept copy, still lists — just without its own date or duration.
 
 ## 6. Document shapes
 
