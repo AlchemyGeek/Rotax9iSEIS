@@ -1,7 +1,7 @@
 # Spec 19 — Aircraft Configuration and Sensor Resolution
 
 **Project:** SlingologyEIS web platform
-**Status:** Draft v0.5 — for review. Not implemented. Issue #7.
+**Status:** Draft v0.6 — for review. Not implemented. Issue #7.
 **Builds on:** Spec 01 (§6.4 channel registry, §6.5 log sources, §8.2 missingness), Spec 02 (§6
 workspace documents, §7 export), Spec 14 (§5 Settings, §6 Journal).
 **Evidence:** read-only inventory of one SkyView installation's exports (EIS-Engineering
@@ -11,6 +11,7 @@ workspace documents, §7 export), Spec 14 (§5 Settings, §6 Journal).
 
 | Rev | Change |
 |---|---|
+| 0.6 | **Fuel-pressure reference warnings** (owner, 2026-12-17). §6.3: a warning when the data shows fuel pressure was not logged relative to manifold pressure (with or without a configuration), and when the configuration's fuel sender uses the plain entry. Values unchanged. |
 | 0.5 | **Third review** (Claude I007-CL2-001…007, Gemini r4; owner decisions 2026-12-17). **A:** FUEL-1 can be qualified on any SkyView installation whose configuration shows exactly one analog fuel-pressure sender and a manifold-pressure source, found by sensor type, not pin. **B:** configuration never changes a fuel-pressure value: older plain-entry flights stay as they are today, and a plain entry is reported as such, because those flights are how the owner found the misconfigured sender. The owner's sender on `c37_p8` confirmed. Prerequisites on recording time and identity recorded; before/after counts required; `exported_at` editable on an existing observation. |
 | 0.4 | **Second review** (Claude I007-CL-001…009, Gemini R2/R3, 2026-12-17). No free text stored (labels and sensor names dropped; unknown ids not kept). Time basis: recorded UTC start only; file-name dates give *unknown*. The unverified marking appears only in a workspace that has a configuration; without one, SkyView results are exactly as today. Observation identity and tie rule. Aircraft group chosen at import in a mixed workspace. Canonical `config_id`. FUEL-1 evidence stated as owner-accepted, not independent. Stale text fixed. |
 | 0.3 | **FUEL-1 qualified** (owner, 2026-12-17). The DIFF entry subtracts manifold pressure (owner; agrees with the data and with the installation, whose only manifold-pressure input is CAN MAP). §6.1: a plain entry is corrected against manifold pressure, a DIFF entry is already relative to it; *qualified* when a configuration applies and the data does not contradict it. §6.2: the fuel-pressure column binding accepted for qualification by the owner. Q2 closed. |
@@ -233,6 +234,23 @@ The CAN fuel-pressure channel is a separate input; no SkyView column has been sh
 (Q3). A new binding is accepted the same way: documentation, a controlled check, or owner
 evidence consistent with the data, recorded here.
 
+### 6.3 Warnings (v0.6)
+
+Two warnings tell the pilot the fuel-pressure sender may be set up wrongly. They apply only when
+the engine profile declares fuel pressure referenced to manifold pressure (Rotax 912iS, 915iS,
+916iS; a profile field, not an assumption about the EFIS), and never change a value or a limit
+result.
+
+| Code | Severity | When | Message (gist) |
+|---|---|---|---|
+| `FUEL_PRESS_NOT_MANIFOLD_REFERENCED` | warning | The data inference for the recording is `outside_air` — with or without a configuration (replaces today's info-level `FUEL_PRESS_REFERENCED_TO_MAP`) | Fuel pressure moves with manifold pressure, so it was logged against outside air, not manifold pressure. The SkyView sensor entry is probably the plain one; the DIFF entry is the documented setting for this engine. Shown here corrected to manifold reference; the logged value is kept. |
+| `FUEL_SENSOR_ENTRY_PLAIN` | warning | The applicable configuration's fuel sender (§6.1) uses a plain entry (`differential` absent or 0) | The aircraft's configuration uses the plain entry for the fuel-pressure sender, so fuel pressure is logged against outside air. The DIFF entry is the documented setting for this engine. |
+
+Both appear in the flight's data-quality diagnostics and beside the fuel-pressure results; the
+second also appears on the configuration in Settings → Aircraft. A recording where both apply
+shows both. The warning is per recording: once the sender entry is corrected, later recordings
+stop showing it and earlier ones keep it, as their record (§2, principle 7).
+
 ## 7. User interface (Spec 14 §5.4)
 
 Settings → Aircraft: import the `.dfg` and `.sfg` of one export together (asking for the aircraft
@@ -271,6 +289,9 @@ imports show nothing new.
    manifold-pressure source, and a sender on a pin other than `c37_p8`. Numeric check: on
    synthetic recordings for each state, fuel-pressure values and limit results are identical to
    the current release; only the state and its evidence differ.
+8a. Warnings (§6.3): synthetic recordings with inference `outside_air`, `manifold` and `unknown`,
+   each with and without a configuration, plain and DIFF entries, and a non-Rotax-iS profile:
+   each warning appears exactly when §6.3 says; values unchanged.
 9. Re-analysis on configuration change; flight identity, notes and exclusions preserved.
 10. Same results through Python, HTTP and the browser host (Spec 04).
 11. Owner's private dataset (workspace copy): aggregate table of applicability states and,
