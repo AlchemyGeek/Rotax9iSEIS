@@ -146,6 +146,68 @@ def write_notes(root: Path, aircraft_id: str, text: str) -> str:
     return text
 
 
+TIMELINE_HEADING = "## Timeline"
+MAX_NOTE_LINE_CHARS = 500
+
+
+def _one_line(value, name: str, limit: int) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise AircraftError(f"{name} is required: one line of text")
+    v = value.strip()
+    if "\n" in v or "\r" in v:
+        raise AircraftError(f"{name} is one line — no line breaks")
+    if len(v) > limit:
+        raise AircraftError(f"{name} is at most {limit} characters")
+    return v
+
+
+def append_note(root: Path, aircraft_id: str, date, text, source) -> dict:
+    """Spec 16 D21: one dated, sourced line `- <date> — <text> (<source>)`
+    under the notes' `## Timeline` heading — appended after that section's
+    last line, the heading created at the end of the file if absent. Never
+    edits or removes; the same line already under the heading isn't added
+    twice. Returns {line, added, timeline (that section's lines), notes}."""
+    from datetime import date as _date
+    load(root, aircraft_id)
+    if not isinstance(date, str) or not date.strip():
+        raise AircraftError("date is required: an ISO date, YYYY-MM-DD")
+    try:
+        d = _date.fromisoformat(date.strip())
+    except ValueError:
+        raise AircraftError(f"date {date!r} is not an ISO date (YYYY-MM-DD)") from None
+    if len(date.strip()) != 10:
+        raise AircraftError(f"date {date!r} is not an ISO date (YYYY-MM-DD)")
+    text = _one_line(text, "text", MAX_NOTE_LINE_CHARS)
+    if source is None or (isinstance(source, str) and not source.strip()):
+        raise AircraftError("source is required: where the fact comes from (e.g. \"SlingologyMX record 142\")")
+    source = _one_line(source, "source", 200)
+    line = f"- {d.isoformat()} — {text} ({source})"
+    before = read_notes(root, aircraft_id)
+    nl = "\r\n" if "\r\n" in before else "\n"
+    lines = before.splitlines()
+    head = next((i for i, x in enumerate(lines) if x.strip() == TIMELINE_HEADING), None)
+    if head is None:
+        while lines and not lines[-1].strip():
+            lines.pop()
+        lines += ([""] if lines else []) + [TIMELINE_HEADING, ""]
+        head = len(lines) - 2
+    end = next((i for i in range(head + 1, len(lines)) if lines[i].startswith(("# ", "## "))), len(lines))
+    last = end
+    while last > head + 1 and not lines[last - 1].strip():
+        last -= 1
+    section = [x for x in lines[head + 1:last] if x.strip()]
+    added = line not in section
+    if added:
+        at = last if last > head + 1 else head + 1
+        ins = [line] if at > head + 1 else ["", line]
+        lines[at:at] = ins
+        if at + len(ins) < len(lines) and lines[at + len(ins)].strip():
+            lines.insert(at + len(ins), "")
+        section.append(line)
+        write_notes(root, aircraft_id, nl.join(lines).rstrip("\r\n") + nl)
+    return {"line": line, "added": added, "timeline": section, "notes": read_notes(root, aircraft_id)}
+
+
 def create(root: Path, name: str, engine_model: str, fields: Optional[dict] = None) -> dict:
     doc = _blank(f"ac_{uuid.uuid4().hex[:12]}", (name or "").strip() or engine_label(engine_model), engine_model)
     for k in KEYS:

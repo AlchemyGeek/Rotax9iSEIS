@@ -6,7 +6,7 @@ The tools the EIS extension gives Claude (Spec 16 §4.2). Claude calls them; you
 
 Every result is `{engine_version, workspace_id, result}`. Tools marked **writes** change something in the workspace (a notebook, the inbox, the workspace used for the conversation); the others only read. None reaches the internet. A refusal is an error whose text says why and what to ask instead.
 
-36 tools, in the order Claude sees them.
+37 tools, in the order Claude sees them.
 
 | Tool | | What it does |
 |---|---|---|
@@ -28,6 +28,7 @@ Every result is `{engine_version, workspace_id, result}`. Tools marked **writes*
 | [`code_run`](#code_run) | writes | Run Python on the bench and keep it as a code cell in the notebook study_id (study_create first: every executed cell belongs to a notebook) — appended, or replacing cell_id |
 | [`profile_get`](#profile_get) |  | The engine profile: limits with their Operators Manual references. |
 | [`aircraft_get`](#aircraft_get) |  | The aircraft record: name, airframe, engine serial, propeller, controller, firmware, avionics, the documents folders; the owner's notes (notes.md) whole; its workspaces; the engine model and the Settings → Log channels assignments. |
+| [`aircraft_note_append`](#aircraft_note_append) | writes | The one way Claude writes to the owner's notes: one dated, sourced line, `- <date> — <text> (<source>)`, appended under the notes' `## Timeline` heading (made at the end if there is none) |
 | [`documents_list`](#documents_list) |  | The aircraft's documents — the Operators Manual, service bulletins, manuals, notes — read in place from the folders the owner named (Settings → Aircraft → Documents folders; subfolders included): name, folder, kind, pages, first line |
 | [`document_read`](#document_read) |  | Pages of one document (at most 3 at a time), or the pages where a phrase occurs (find: case-insensitive, accents ignored, with snippets) |
 | [`events_list`](#events_list) |  | Every occurrence of one rule across the workspace's flights — the Events page: a rule is a limit at one level ("fuel_press_max/normal_range", "rpm_idle_min/limit") or a classified CAS alert ("cas:ENGINE ECU") |
@@ -239,6 +240,18 @@ No parameters.
 The aircraft record: name, airframe, engine serial, propeller, controller, firmware, avionics, the documents folders; the owner's notes (notes.md) whole; its workspaces; the engine model and the Settings → Log channels assignments.
 
 No parameters.
+
+## `aircraft_note_append`
+
+*Writes.*
+
+The one way Claude writes to the owner's notes: one dated, sourced line, `- <date> — <text> (<source>)`, appended under the notes' `## Timeline` heading (made at the end if there is none). Never edits or removes anything; the same line twice is written once. Use it when a notebook relied on a fact from outside EIS — a maintenance record from a records server, a bulletin's completion date the owner told you — so a later investigation, or one without that server, still knows. date (ISO), text (one line) and source (the record's server and id, or where else it came from) are all required. aircraft_get shows the notes whole. Example: {"date": "2026-11-09", "text": "APL-SB-23 Rev 6 completed; AC300 firmware 2.4", "source": "SlingologyMX record 142"}.
+
+| Parameter | Type | |
+|---|---|---|
+| `date` | string | required — ISO date of the fact, YYYY-MM-DD |
+| `text` | string | required — What happened, one line |
+| `source` | string | required — Where it comes from: a records server's record id, a document, the owner |
 
 ## `documents_list`
 

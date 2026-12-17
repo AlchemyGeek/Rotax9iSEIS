@@ -26,8 +26,8 @@ from tests.unit.test_research_ops import FULL_POWER, FP_START, _import, _ok
 from tests.unit.test_server import InProcess, isolated_packaged_home, rpc  # noqa: F401 — fixture
 
 WRITING = {"code_run", "study_create", "cell_append", "study_rerun", "study_accept", "study_discard", "study_finish",
-           "inbox_resolve", "question_resolve", "workspace_use", "study_followup", "cell_edit"}
-TOOL_COUNT = 36
+           "inbox_resolve", "question_resolve", "workspace_use", "study_followup", "cell_edit", "aircraft_note_append"}
+TOOL_COUNT = 37
 
 
 @pytest.fixture
@@ -234,6 +234,24 @@ def test_writing_tools(ws):
     assert seen == [("question_resolve", {"question_id": q["id"], "status": "acted", "note": "prop balanced"})]
     assert res["question"]["status"] == "acted"
 
+
+
+def test_aircraft_note_append_is_its_operation_trimmed(ws):
+    """D21: the tool's result is the operation's JSON with the trim
+    re-applied (the line, added, the Timeline section — not notes.md
+    whole); the tool calls exactly its operation; no source, no call."""
+    h, _ids, _sid, _ws_id, _home = ws
+    server = M.Server()
+    args = {"date": "2026-11-09", "text": "APL-SB-23 Rev 6 completed", "source": "SlingologyMX record 142"}
+    got, seen = _tool(server, "aircraft_note_append", args)
+    assert seen == [("aircraft_note_append", args)]
+    raw = _ok(rpc(h, "aircraft_note_append", args))      # the same line again: written once
+    assert not raw["added"] and got["added"]
+    assert {**got, "added": False} == _norm(T.shape_note_append(args, raw)) and "notes" not in got
+    for bad in ({k: v for k, v in args.items() if k != "source"}, {**args, "source": "  "}):
+        err, seen = _tool(server, "aircraft_note_append", bad, error=True)
+        assert "source" in err and seen == []
+    assert _tool(server, "aircraft_get", {})[0]["notes"].count(got["line"]) == 1
 
 def test_spec16_d19_the_shape_through_the_tools(ws):
     """D19: cell_append and code_run take role and section; cell_edit and

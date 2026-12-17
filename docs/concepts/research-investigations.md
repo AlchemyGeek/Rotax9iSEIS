@@ -56,6 +56,10 @@ Mark either kind *Nothing here*, *Watch* or *Acted*, with a note, from its **⋯
 
 The scan never puts anything on a flight's cards, and a single odd flight is not a scan item — that is what your own marks are for. EIS never says what a pattern means; that is the investigation's.
 
+## Other records
+
+Your maintenance-records application may offer its own server for Claude Desktop; SlingologyMX is the first to plan one. Install it next to the EIS extension and Claude uses both in the same conversation. For questions about *what changed*, such as before and after a bulletin, the firmware at the time of a flight or a part replaced, it finds the date in your records and cites each record by its date and id. A record is your fact, not an EIS measurement, so it goes under the question's scope and *How this was done*, never under the findings. Claude also copies it into your aircraft's notes as one dated line under **Timeline**, with the record as its source. A later investigation then knows it, even without that server. EIS itself never connects to the other server, holds no sign-in for it and keeps none of its records. Without such a server, your maintenance log as a spreadsheet in the documents folders, or a line in your notes, does the same job (see [What you need](#what-you-need)). What EIS expects of a records server is [Spec 18 — Records servers](https://github.com/AlchemyGeek/Rotax9iSEIS/blob/main/docs/specs/18-records-servers.md).
+
 ## What stays true
 
 - **No verdicts.** A notebook says what the data did, how big, how often, compared with what; it never says *fault* or *abnormal* without the reference beside it. The judgement is yours, with the Operators Manual and the people who built the parts.
