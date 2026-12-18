@@ -462,6 +462,9 @@ def analyze_flight(
         "aircraft": {"ident": info.aircraft_ident or None, "system_id": info.system_id or None},
     }
     header["meters"] = _meters(info, header["engine_hours_end"])
+    if info.source_format == "dynon":
+        header["recording_time"] = {key: info.raw[key] for key in
+                                    ("time_source", "date_source", "start_recorded", "start_utc", "end_utc")}
 
     params_hash = content_hash(params)
     profile_ref = engine_profile_ref(engine_config, engine_name)

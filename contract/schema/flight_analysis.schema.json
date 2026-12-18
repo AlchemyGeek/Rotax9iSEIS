@@ -21,6 +21,18 @@
       "properties": {
         "date": { "type": "string" },
         "start_utc": { "type": "string" },
+        "recording_time": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time_source", "date_source", "start_recorded", "start_utc", "end_utc"],
+          "properties": {
+            "time_source": { "enum": ["gps", "system_time", "neighbour", "file_name"] },
+            "date_source": { "enum": ["gps", "file_name"] },
+            "start_recorded": { "type": "boolean" },
+            "start_utc": { "type": ["string", "null"] },
+            "end_utc": { "type": ["string", "null"] }
+          }
+        },
         "engine_hours_start": { "type": ["number", "null"] },
         "engine_hours_end": { "type": ["number", "null"] },
         "meters": {
@@ -274,7 +286,7 @@
             "PHASE_TAKEOFF_NOT_DETECTED", "PHASE_NO_CLIMB", "PHASE_NO_CRUISE",
             "BASELINE_LOW_N", "MODEL_INSUFFICIENT_DATA",
             "ENGINE_PLACEHOLDER_CONFIG", "ENGINE_CUSTOM_OVERRIDE",
-            "FUEL_PRESS_REFERENCED_TO_MAP", "ALTITUDE_REFERENCE"
+            "LOG_RESAMPLED_TO_1HZ", "FUEL_PRESS_REFERENCED_TO_MAP", "ALTITUDE_REFERENCE"
           ]
         },
         "severity": { "type": "string", "enum": ["info", "warn", "error"] },

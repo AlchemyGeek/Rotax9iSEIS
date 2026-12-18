@@ -1653,7 +1653,14 @@ async def _match_recording(ws_dir, sources, existing, fid, incoming, data=None):
     if fid in existing or matches or exact:
         # Divergent tails or several plausible parents. Keep a separate
         # version, never choose by listing order or row count alone.
-        fid = _compute_flight_id(("dynon", version["digest"], None))
+        # A previously filed prefix may have been promoted in place. Its
+        # digest-derived ID is then occupied even though no match was proven.
+        digest = version["digest"]
+        fid = _compute_flight_id(("dynon", digest, None))
+        attempt = 0
+        while fid in existing:
+            attempt += 1
+            fid = _compute_flight_id(("dynon", f"{digest}:{attempt}", None))
     return fid, False
 
 

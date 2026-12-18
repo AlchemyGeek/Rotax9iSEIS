@@ -736,6 +736,7 @@ def test_a_workspace_scan_files_each_session_once(tmp_path):
     fa = ws.load_flight_analysis(ws_dir, fid)
     assert fa.source_keys == [imp.source_key]
     assert fa.header["start_utc"].startswith("2026-12-12T14:00:00")
+    assert fa.header["recording_time"]["start_utc"] == "2026-12-12T14:00:00.060000Z"
     assert [e["filename"] for e in X.load_exclusions(ws_dir)["entries"]] == [f"{NAME}#s01"]
 
     # Nothing left to do, and a rescan changes nothing.
@@ -917,6 +918,7 @@ def test_a_dynon_folder_by_every_call_path(registry_server, tmp_path):
     assert preview["ok"], preview
     assert preview["result"]["source_format"] == "dynon"
     assert preview["result"]["flight_analysis"]["header"]["start_utc"].startswith("2026-12-12T13:00:00")
+    assert preview["result"]["flight_analysis"]["header"]["recording_time"]["start_recorded"] is True
 
     included = rpc(registry_server, "include_excluded_log", {"filename": f"{NAME}#s01", "reason": "run-up"})
     assert included["ok"], included
@@ -1029,3 +1031,51 @@ def test_lane_voltages_map_to_registry_channels():
     assert loader.DYNON_COLUMN_MAP["B VOLTS (CAN)"] == "lane_b_volts"
     for cid in ("lane_a_volts", "lane_b_volts"):
         assert CHANNEL_REGISTRY[cid].group == "electrical" and CHANNEL_REGISTRY[cid].unit == "V"
+
+
+# ── Recorded start (Spec 19 §5 prerequisite; Spec 01 v0.41) ───────────────────
+
+def test_a_gps_dated_session_has_a_recorded_start():
+    _df, info = L.load_log_bytes(_csv(_session(60)), NAME)
+    assert info.raw["date_source"] == "gps" and info.raw["start_recorded"] is True
+
+
+def test_a_neighbours_gps_date_does_not_establish_a_system_clock_zone():
+    data = _csv(_session(300, anchor="2026-12-11 15:00:00"),
+                _session(40, anchor=None, system_time="16:20:24"))
+    _df, info = L.load_log_bytes(data, f"{NAME}#s02")
+    assert info.raw["time_source"] == "system_time" and info.raw["date_source"] == "gps"
+    assert info.raw["start_recorded"] is False
+    timing = _analysed(data, f"{NAME}#s02").header["recording_time"]
+    assert timing["start_utc"] is None and timing["end_utc"] is None
+
+
+def test_a_file_name_date_is_never_a_recorded_start():
+    _df, info = L.load_log_bytes(_csv(_session(40, anchor=None, system_time="09:15:00")), NAME)
+    assert info.raw["date_source"] == "file_name" and info.raw["start_recorded"] is False
+
+
+def test_an_inferred_clock_is_never_a_recorded_start():
+    quiet = dict(anchor=None, system_time=None)
+    data = _csv(_session(20), _session(20, **quiet))
+    _df, info = L.load_log_bytes(data, f"{NAME}#s02")
+    assert info.raw["clock_inferred"] and info.raw["start_recorded"] is False
+
+
+def test_recorded_interval_uses_native_rows_across_midnight():
+    data = _csv(_session(60, anchor="2026-12-11 23:59:00", st0=55, cadence=0.25))
+    timing = _analysed(data).header["recording_time"]
+    assert timing["start_recorded"]
+    assert T(timing["start_utc"]) == T("2026-12-11T23:59:55Z")
+    assert T(timing["end_utc"]) == T("2026-12-12T00:00:09.750Z")
+    assert "recording_time" not in _analysed(_flying_log_bytes(), "log_20260101_120000_TEST.csv").header
+
+
+def test_recorded_interval_includes_out_of_order_native_endpoints():
+    rows = _session(60, st0=0, cadence=0.25)
+    # A quarter-second reversal is within the loader's session tolerance.
+    rows[0], rows[1] = rows[1], rows[0]
+    rows[-2], rows[-1] = rows[-1], rows[-2]
+    timing = _analysed(_csv(rows)).header["recording_time"]
+    assert T(timing["start_utc"]) == T("2026-12-12T13:00:00Z")
+    assert T(timing["end_utc"]) == T("2026-12-12T13:00:14.750Z")

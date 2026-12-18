@@ -37,6 +37,15 @@ def test_analyze_flight_validates_against_schema_synthetic():
     jsonschema.validate(fa.to_dict(), _SCHEMA)
 
 
+def test_skyview_recording_time_validates_and_legacy_headers_still_load():
+    from ..unit.test_dynon_loader import _analysed, _csv, _session
+    for session in (_session(60), _session(60, anchor=None, system_time="09:15:00")):
+        result = _analysed(_csv(session)).to_dict()
+        jsonschema.validate(result, _SCHEMA)
+        result["header"].pop("recording_time")
+        jsonschema.validate(result, _SCHEMA)
+
+
 def test_analyze_flight_result_has_no_bare_nan():
     fa = analyze_flight(_SYNTHETIC_LOG, "log_20260101_120000_TEST.csv", _engine_config(), "916iS")
     # A bare NaN survives json.dumps as an invalid literal that json.loads
