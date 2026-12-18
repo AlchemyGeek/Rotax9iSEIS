@@ -1947,6 +1947,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#aircraft_note_append" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        aircraft_note_append
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#documents_list" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2665,6 +2676,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#aircraft_note_append" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        aircraft_note_append
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#documents_list" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2884,7 +2906,7 @@
 <h1 id="investigation-tools">Investigation tools<a class="headerlink" href="#investigation-tools" title="Permanent link">&para;</a></h1>
 <p>The tools the EIS extension gives Claude (Spec 16 §4.2). Claude calls them; you don't need to — this page is for reading what Claude can and cannot do, and for checking a tool from the command line with <code>slingology-eis mcp call TOOL '{…}'</code>, which prints the same JSON Claude receives.</p>
 <p>Every result is <code>{engine_version, workspace_id, result}</code>. Tools marked <strong>writes</strong> change something in the workspace (a notebook, the inbox, the workspace used for the conversation); the others only read. None reaches the internet. A refusal is an error whose text says why and what to ask instead.</p>
-<p>36 tools, in the order Claude sees them.</p>
+<p>37 tools, in the order Claude sees them.</p>
 <table>
 <thead>
 <tr>
@@ -2983,6 +3005,11 @@
 <td><a href="#aircraft_get"><code>aircraft_get</code></a></td>
 <td></td>
 <td>The aircraft record: name, airframe, engine serial, propeller, controller, firmware, avionics, the documents folders; the owner's notes (notes.md) whole; its workspaces; the engine model and the Settings → Log channels assignments.</td>
+</tr>
+<tr>
+<td><a href="#aircraft_note_append"><code>aircraft_note_append</code></a></td>
+<td>writes</td>
+<td>The one way Claude writes to the owner's notes: one dated, sourced line, <code>- &lt;date&gt; — &lt;text&gt; (&lt;source&gt;)</code>, appended under the notes' <code>## Timeline</code> heading (made at the end if there is none)</td>
 </tr>
 <tr>
 <td><a href="#documents_list"><code>documents_list</code></a></td>
@@ -3597,6 +3624,35 @@
 <h2 id="aircraft_get"><code>aircraft_get</code><a class="headerlink" href="#aircraft_get" title="Permanent link">&para;</a></h2>
 <p>The aircraft record: name, airframe, engine serial, propeller, controller, firmware, avionics, the documents folders; the owner's notes (notes.md) whole; its workspaces; the engine model and the Settings → Log channels assignments.</p>
 <p>No parameters.</p>
+<h2 id="aircraft_note_append"><code>aircraft_note_append</code><a class="headerlink" href="#aircraft_note_append" title="Permanent link">&para;</a></h2>
+<p><em>Writes.</em></p>
+<p>The one way Claude writes to the owner's notes: one dated, sourced line, <code>- &lt;date&gt; — &lt;text&gt; (&lt;source&gt;)</code>, appended under the notes' <code>## Timeline</code> heading (made at the end if there is none). Never edits or removes anything; the same line twice is written once. Use it when a notebook relied on a fact from outside EIS — a maintenance record from a records server, a bulletin's completion date the owner told you — so a later investigation, or one without that server, still knows. date (ISO), text (one line) and source (the record's server and id, or where else it came from) are all required. aircraft_get shows the notes whole. Example: {"date": "2026-11-09", "text": "APL-SB-23 Rev 6 completed; AC300 firmware 2.4", "source": "SlingologyMX record 142"}.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>date</code></td>
+<td>string</td>
+<td>required — ISO date of the fact, YYYY-MM-DD</td>
+</tr>
+<tr>
+<td><code>text</code></td>
+<td>string</td>
+<td>required — What happened, one line</td>
+</tr>
+<tr>
+<td><code>source</code></td>
+<td>string</td>
+<td>required — Where it comes from: a records server's record id, a document, the owner</td>
+</tr>
+</tbody>
+</table>
 <h2 id="documents_list"><code>documents_list</code><a class="headerlink" href="#documents_list" title="Permanent link">&para;</a></h2>
 <p>The aircraft's documents — the Operators Manual, service bulletins, manuals, notes — read in place from the folders the owner named (Settings → Aircraft → Documents folders; subfolders included): name, folder, kind, pages, first line. Records — a CSV or XLSX file, such as a maintenance log or an equipment list — are listed one entry per sheet: its columns (the first row, as found), row count and first 3 rows. With no folder set it says so. When the owner syncs the aircraft's documents through Google Drive, the ones from another computer are listed too, marked in_drive: true until first read.</p>
 <p>No parameters.</p>

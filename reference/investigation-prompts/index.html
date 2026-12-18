@@ -2302,8 +2302,12 @@ Answer rewritten as it now stands and <code>changed</code> saying what changed a
 <p>Compare my engine before and after this change: {{change}}.</p>
 <ol>
 <li>Call <code>guide</code> first and follow its method.</li>
-<li>If I gave the change in words, find its date in my notes (<code>aircraft_get</code>) or the Journal (<code>journal_list</code>);
-   if you can't, ask me.</li>
+<li>If I gave the change in words, find its date. If a records server is present in this conversation (a
+   maintenance-records application beside EIS, the guide's <em>Other servers the owner may have connected</em>), find
+   the date there and cite the record — its date and id — in the question's scope and under <em>How this was
+   done</em>, never as a finding; then copy the fact into my notes with <code>aircraft_note_append</code> (date, text, and as
+   its source that server's name and the record's id as the server gives it). Otherwise look in my notes (<code>aircraft_get</code>), the Journal (<code>journal_list</code>) or a
+   records spreadsheet in my documents; if you can't find it, ask me.</li>
 <li>Start a notebook with <code>study_create</code>, and write the plan under <em>How this was done</em> before measuring.</li>
 <li>For the conditions the change could affect (full power, governed climb, stable cruise), compare the
    slices before and after with <code>groups</code> split by date — <code>eis.groups("full_power", "rpm.swing", by="date",
