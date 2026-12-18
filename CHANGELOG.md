@@ -18,7 +18,7 @@ flights whose stored result predates the running engine. Web-only changes don't 
 ## 1.2.5 — December 18, 2026
 
 **Records from another server: Claude reads your maintenance tracker beside EIS** (Spec 18 v0.1–v0.3;
-Spec 16 v1.24–v1.30, D21), three fixes to Google Drive sync and Settings, and research paper
+Spec 16 v1.24–v1.31, D21), three fixes to Google Drive sync and Settings, and research paper
 Edition 0.5.
 
 **Existing workspaces:** the engine version stays **1.2.4** — nothing stored changes and Sync offers
@@ -48,8 +48,8 @@ engine): install this release's `.mcpb` over the old one to get the new tool.
   version as current, not history.
 - **Acceptance 27 and 28** pass against two differently shaped stub servers (SlingologyMX's shape
   and a *Hangar Logbook* with other tool names and fields), run in a Desktop-shaped harness and
-  over stdio; the scripted run picks each tool by its description. Claude in Desktop with a real
-  third-party server is the owner's check.
+  over stdio; the scripted run picks each tool by its description. The owner's Claude Desktop run
+  of *Before/after* with SlingologyMX beside the extension confirmed it (RN1–RN8, RV1–RV5).
 
 ### Google Drive sync and Settings
 
