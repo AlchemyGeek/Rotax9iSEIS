@@ -158,7 +158,30 @@ export interface ConfigGroup {
   recordings: { flight_id: string; date: string; recorded: boolean; pressure?: PressureEvidence }[];
 }
 
+export interface LaneInterval {
+  lane_off: "A" | "B";
+  reported_by: "A" | "B";
+  start_utc: string | null;
+  elapsed_s: number;
+  duration_s: number;
+  rows: number;
+  rpm_median: number;
+  in_runup_band: boolean;
+}
+export interface LaneEvidence {
+  source: "skyview_device_status";
+  outcome: "both" | "one" | "none" | "unable_to_assess";
+  reason?: "no_status_channels" | "no_decoder" | "coarse_sampling" | "status_unavailable" | "no_stationary_run" | "no_takeoff";
+  recording_interval_s: number | null;
+  intervals: LaneInterval[];
+}
+export interface LaneSamples {
+  samples: { elapsed_s: number; rpm: number | null; volts_a: number | null; volts_b: number | null; A: string | null; B: string | null }[];
+  total: number;
+}
+
 export interface FlightAnalysis {
+  lane_check_evidence?: LaneEvidence;
   flight_id: string;
   analysis_key: string;
   source_keys: string[];

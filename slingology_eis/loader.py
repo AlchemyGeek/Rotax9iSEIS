@@ -1043,8 +1043,7 @@ def dynon_version(data: bytes, filename: str, count: Optional[int] = None) -> di
     return {"session": head.hexdigest(), "rows": len(rows), "digest": full, "v": RECORDING_VERSION}
 
 
-def _load_dynon(data: bytes, filename: str, max_fill_gap_s: float,
-                channel_assignments: Optional[dict]) -> tuple[pd.DataFrame, AirframeInfo]:
+def _dynon_unit(data: bytes, filename: str):
     p = _dynon_parse(data)
     base, idx = split_session_name(filename)
     units = _dynon_units(p, base)
@@ -1060,6 +1059,42 @@ def _load_dynon(data: bytes, filename: str, max_fill_gap_s: float,
         # A plain name on a multi-session file: the longest session.
         counts = p.frame["_session"].value_counts()
         s, unit_name = max(units, key=lambda u: int(counts[u[0]]))
+    return p, base, units, s, unit_name
+
+
+DEVICE_WORDS = {"A": "A DEVICE STS (CAN 1508)", "B": "B DEVICE STS (CAN 1528)"}
+
+
+def _status_word(value):
+    text = str(value).strip().upper()
+    if text != "FFFFFFFF" and re.fullmatch(r"[0-9A-F]{8}", text):
+        return int(text, 16)
+    return None
+
+
+def dynon_lane_rows(data: bytes, filename: str):
+    """Native timestamps and measurements only. No engine interpretation or chart filling."""
+    p, base, _, s, _ = _dynon_unit(data, filename)
+    session = p.session(s)
+    anchor, clock = _session_anchors(p, base)[s]
+    seconds = session["Session Time"].astype(float)
+    rows = pd.DataFrame({"elapsed_s": seconds - np.floor(seconds.min())})
+    rpm = _first_reading(session, DYNON_ENGINE_SOURCES["rpm"], p.can_temp_unit)
+    rows["rpm"] = rpm if rpm is not None else np.nan
+    for column, key in (("Ground Speed (knots)", "gs"), ("Indicated Airspeed (knots)", "ias"),
+                        ("A VOLTS (CAN)", "volts_a"), ("B VOLTS (CAN)", "volts_b")):
+        rows[key] = pd.to_numeric(session[column], errors="coerce") if column in session else np.nan
+    rows = rows.replace([np.inf, -np.inf], np.nan)
+    for lane, column in DEVICE_WORDS.items():
+        if column in session:
+            rows[lane] = session[column].map(_status_word)
+    origin = anchor + pd.Timedelta(seconds=float(np.floor(seconds.min())))
+    return rows.sort_values("elapsed_s", kind="stable").reset_index(drop=True), origin if clock == "gps" else None
+
+
+def _load_dynon(data: bytes, filename: str, max_fill_gap_s: float,
+                channel_assignments: Optional[dict]) -> tuple[pd.DataFrame, AirframeInfo]:
+    p, base, units, s, unit_name = _dynon_unit(data, filename)
     anchors = _session_anchors(p, base)
     anchor, time_source = anchors[s]
     date_source = _session_date_sources(p, base)[s]

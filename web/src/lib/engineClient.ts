@@ -160,6 +160,7 @@ export interface EngineClient {
   getFleet(includePressureCounts?: boolean): Promise<FleetAnalysis>;
   rebuildFleet(): Promise<FleetAnalysis>;
   /** With `window`, that stretch of the flight in full detail (Spec 07 §11.3). */
+  laneSamples(flightId: string, start: number, end: number, offset: number): Promise<import("../types/contract").LaneSamples>;
   getFlightSeries(flightId: string, channels: string[], window?: SeriesWindowRange): Promise<SeriesResult>;
 
   // Spec 02 §6.5 annotations — pilot notes on a specific insight or
@@ -514,6 +515,10 @@ export class LocalServerClient implements EngineClient {
 
   rebuildFleet() {
     return this.rpc<FleetAnalysis>("rebuild_fleet", {});
+  }
+
+  laneSamples(flightId: string, start: number, end: number, offset: number) {
+    return this.rpc<import("../types/contract").LaneSamples>("lane_samples", { flight_id: flightId, start_s: start, end_s: end, offset });
   }
 
   getFlightSeries(flightId: string, channels: string[], window?: SeriesWindowRange) {

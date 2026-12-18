@@ -1,3 +1,5 @@
+import { laneLabel } from "../lib/flightFacts";
+import { LaneEvidencePanel, LaneSamplesPanel } from "../components/LaneEvidencePanel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { reducedSampling, samplingText, samplingTitle } from "../lib/sampling";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -460,6 +462,24 @@ export function FlightView() {
 
   // ── Events ───────────────────────────────────────────────────────────────
   const eventRows = useMemo(() => buildEventRows(flightAnalysis, insightSet), [flightAnalysis, insightSet]);
+  const [laneFocus, setLaneFocus] = useState<{ id: string; range: [number, number] } | null>(null);
+  const lanes = flightAnalysis.lane_check_evidence;
+  function showSamples(range: [number, number]) {
+    if (!flightId) return;
+    setLaneFocus({ id: flightId, range });
+    mainRef.current?.querySelector("#timeline")?.scrollIntoView?.({ block: "start" });
+  }
+  function selectLane(index: number, lastIndex = index) {
+    const x = lanes?.intervals[index];
+    const last = lanes?.intervals[lastIndex];
+    if (!x || !last || !flightId || flightAnalysis.flight_id !== flightId) return;
+    const range: [number, number] = [Math.max(0, x.elapsed_s - 10), Math.max(x.elapsed_s + x.duration_s, last.elapsed_s + last.duration_s) + 10];
+    setWorst(null);
+    setActiveEventId(null);
+    showSamples(range);
+    tl.showChannels(["rpm", "lane_a_volts", "lane_b_volts"].filter(id => flightAnalysis.available_channels.includes(id)));
+    tl.navigateTo(...range);
+  }
   const markers = useMemo(
     () => eventRows
       .filter((r) => r.elapsed_s !== null)
@@ -520,10 +540,16 @@ export function FlightView() {
   const mixedAircraftCount = aircraftSummary ? aircraftSummary.idents.length : null;
 
   const cardModels = useMemo(
-    () => insightSet.topics.map((t) => topicCardModel(t, {
-      insightsById, markers: referenceChanges, help: topicHelpById[t.topic_id], metrics: flightAnalysis.metrics,
-    })),
-    [insightSet, insightsById, referenceChanges, topicHelpById, flightAnalysis.metrics],
+    () => insightSet.topics.map((t) => {
+      // Saved CAS summaries predate SkyView evidence. Leave the stored text untouched.
+      const topic = lanes && t.topic_id === "engine_ecu_inflight"
+        ? { ...t, analysis: { ...t.analysis, text: "SkyView does not record CAS alerts in this log. In-flight ECU alerts cannot be assessed." } }
+        : t;
+      return topicCardModel(topic, {
+        insightsById, markers: referenceChanges, help: topicHelpById[t.topic_id], metrics: flightAnalysis.metrics,
+      });
+    }),
+    [insightSet, insightsById, referenceChanges, topicHelpById, flightAnalysis.metrics, lanes],
   );
   const editorTopic = editor ? insightSet.topics.find((t) => t.topic_id === editor.topicId) : undefined;
 
@@ -720,7 +746,10 @@ export function FlightView() {
               startUtc={h.start_utc}
               startLocal={ident?.start_local ?? null} tz={ident?.tz_abbrev ?? null}
               hasPhaseWarning={hasPhaseWarning}
-              markers={markers}
+              markers={lanes ? [...markers, ...lanes.intervals.map((x, i) => ({
+                id: "lane-" + i, n: i, x_s: x.elapsed_s, source: "lane" as const,
+                label: laneLabel(x), select: () => selectLane(i),
+              }))] : markers}
               worst={worst}
               emptyText="No timeline available for this flight (its source log wasn't retained by the server)."
               below={flightId && (
@@ -733,6 +762,11 @@ export function FlightView() {
                   ) : undefined} />
               )}
             />
+
+            {flightId && lanes && laneFocus?.id === flightId && flightAnalysis.flight_id === flightId && (
+              <LaneSamplesPanel key={flightId} client={client} flightId={flightId}
+                range={laneFocus.range} close={() => setLaneFocus(null)} />
+            )}
 
             <section id="events" style={{ flexShrink: 0, background: "var(--panel)", borderRadius: 12, padding: "14px 16px" }}>
               <h2 style={{ fontSize: 13, fontWeight: 600, margin: "0 0 10px" }}>Events</h2>
@@ -758,6 +792,11 @@ export function FlightView() {
               <h2 style={{ fontSize: 13, fontWeight: 600, margin: "0 0 10px" }}>Analysis</h2>
               <TopicCards
                 cards={cardModels}
+                laneCard={flightId && lanes && flightAnalysis.flight_id === flightId && (
+                  <LaneEvidencePanel key={flightId} evidence={lanes} select={selectLane}
+                    startLocal={ident?.start_local} tz={ident?.tz_abbrev}
+                    openWindow={() => showSamples([...tl.visibleWindow])} />
+                )}
                 helpById={topicHelpById}
                 engineId={engineProfileId}
                 units={unitsSystem}

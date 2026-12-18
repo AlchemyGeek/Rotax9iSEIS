@@ -217,6 +217,35 @@
       "type": "integer",
       "description": "Spec 01 §8.6 (v0.19): ENGINE ECU runs shorter than the profile's cas.min_event_duration_s after merging — counted, not runs."
     },
+    "lane_check_evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "outcome", "intervals", "recording_interval_s"],
+      "properties": {
+        "source": { "const": "skyview_device_status" },
+        "outcome": { "enum": ["both", "one", "none", "unable_to_assess"] },
+        "reason": { "enum": ["no_status_channels", "no_decoder", "coarse_sampling", "status_unavailable", "no_stationary_run", "no_takeoff"] },
+        "recording_interval_s": { "type": ["number", "null"] },
+        "intervals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["lane_off", "reported_by", "start_utc", "elapsed_s", "duration_s", "rows", "rpm_median", "in_runup_band"],
+            "properties": {
+              "lane_off": { "enum": ["A", "B"] },
+              "reported_by": { "enum": ["A", "B"] },
+              "start_utc": { "type": ["string", "null"] },
+              "elapsed_s": { "type": "number" },
+              "duration_s": { "type": "number", "minimum": 0 },
+              "rows": { "type": "integer", "minimum": 1 },
+              "rpm_median": { "type": "number" },
+              "in_runup_band": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
     "ecu_lane_check": {
       "type": "string", "enum": ["both", "single", "none"],
       "description": "Spec 01 §8.6 (v0.19): this flight's lane check — a paired LANE_CHECK, a single one, or none."

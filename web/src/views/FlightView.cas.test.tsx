@@ -62,7 +62,7 @@ describe("FlightView CAS events", () => {
     expect(screen.getByText("ENGINE ECU · TAXI · 2,550 rpm — below the lane-check band (4,000 ± 500)")).toBeTruthy();
     expect(screen.getByText("ENGINE ECU · in flight · CRUISE · 5,000 rpm")).toBeTruthy();
     const lane = screen.getByTestId("flight-facts").querySelector('[data-fact="lane_check"]');
-    expect(lane?.textContent).toBe("Lane check: not detected");
+    expect(lane?.textContent).toBe("Lane check: no check found");
   });
 
   it("expands to the alert context and the flight's ECU runs by class", async () => {

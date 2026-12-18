@@ -232,6 +232,7 @@ class FlightAnalysis:
     # before v0.19 until they are re-analysed.
     ecu_sub_threshold_blips: int = 0
     ecu_lane_check: str = "none"
+    lane_check_evidence: Optional[dict] = None
     quality: list[dict] = field(default_factory=list)
     provenance: dict = field(default_factory=dict)
     available_channels: list[str] = field(default_factory=list)
@@ -259,6 +260,7 @@ class FlightAnalysis:
             "ecu_runs": self.ecu_runs,
             "ecu_sub_threshold_blips": self.ecu_sub_threshold_blips,
             "ecu_lane_check": self.ecu_lane_check,
+            **({"lane_check_evidence": self.lane_check_evidence} if self.lane_check_evidence else {}),
             "quality": self.quality,
             "provenance": self.provenance,
             "available_channels": self.available_channels,
@@ -510,6 +512,14 @@ def analyze_flight(
         available_channels=available_channels,
         limits=limits,
     )
+    if info.source_format == "dynon":
+        from .lane_check import detect
+        from .loader import dynon_lane_rows
+        # A high-power run-up can enter TAKEOFF_ROLL then return to TAXI.
+        # Use the whole departure segment, independent of fleet's full-power RPM filter.
+        takeoff = next((roll["start_s"] for roll, after in zip(fa.phases, fa.phases[1:])
+                        if roll["phase"] == "TAKEOFF_ROLL" and after["phase"] == "CLIMB"), None)
+        fa.lane_check_evidence = detect(*dynon_lane_rows(log_bytes, filename), engine_config, takeoff)
     # Spec 16 §4.4: the flight's identification (route, local times,
     # takeoffs and landings) from the same frame — facts, not analysis: not
     # part of the analysis document; save_flight_analysis writes it beside.
