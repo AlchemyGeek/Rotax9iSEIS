@@ -1118,6 +1118,45 @@ async def op_set_channel_assignment(params: dict, ctx: dict) -> Any:
     return {"channels": (await _log_channel_rows(workspace_dir, _sources(ctx)))}
 
 
+async def op_lane_samples(params: dict, ctx: dict) -> dict:
+    """A bounded page from the verified recording, never the resampled chart."""
+    from .loader import dynon_lane_rows
+    import math
+
+    root = ctx["workspace_dir"]
+    fid = params["flight_id"]
+    if fid not in ws.list_flight_ids(root):
+        raise RpcError("NOT_FOUND", "Recording unavailable.")
+    fa = ws.load_flight_analysis(root, fid)
+    if not fa or not fa.lane_check_evidence:
+        raise RpcError("NOT_FOUND", "No SkyView evidence. Sync first.")
+    offset = params.get("offset", 0)
+    if (type(offset) is not int or offset < 0 or
+            any(type(params.get(k)) not in (int, float) for k in ("start_s", "end_s"))):
+        raise RpcError("BAD_PARAMS", "Expected numeric times and a non-negative integer offset.")
+    try:
+        start, end = float(params["start_s"]), float(params["end_s"])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise RpcError("BAD_PARAMS", "Invalid sample window.")
+    if not (0 <= start <= end and math.isfinite(end)):
+        raise RpcError("BAD_PARAMS", "Invalid sample window.")
+    found = await ws.flight_bytes_async(root, fid, _sources(ctx))
+    if not found or unit_source_key(*found) not in fa.source_keys:
+        raise RpcError("NOT_FOUND", "Recording changed or unavailable. Reconnect and sync.")
+    rows, _ = dynon_lane_rows(*found)
+    window = rows[rows.elapsed_s.between(start, end)]
+    page = window.iloc[offset:offset + 200]
+    samples = []
+    for row in page.to_dict("records"):
+        sample = {key: float(row[key]) if math.isfinite(row[key]) else None
+                  for key in ("elapsed_s", "rpm", "volts_a", "volts_b")}
+        for lane in ("A", "B"):
+            word = row.get(lane)
+            sample[lane] = f"{int(word):08X}" if word is not None and math.isfinite(word) else None
+        samples.append(sample)
+    return {"samples": samples, "total": len(window)}
+
+
 async def op_get_flight_series(params: dict, ctx: dict) -> Any:
     """The Flight view's timeline. Checks the workspace's own persisted
     copy first (fast path — every upload-imported flight has one), then
@@ -4150,6 +4189,7 @@ _OPS: dict[str, Callable[[dict, dict], Any]] = {
     "get_flight": op_get_flight,
     "get_fleet": op_get_fleet,
     "get_trends_panels": op_get_trends_panels,
+    "lane_samples": op_lane_samples,
     "get_flight_series": op_get_flight_series,
     "rebuild_fleet": op_rebuild_fleet,
     "import_files": op_import_files,

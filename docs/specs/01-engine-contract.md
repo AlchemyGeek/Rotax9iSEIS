@@ -36,7 +36,7 @@
 | 0.38 | **Fuel remaining** (owner, 2026-12-17; engine 1.3.5). §6.4 registry gains `fuel_remaining_gal` (gal, fuel group): the EFIS's own estimate from the pilot-entered quantity less fuel flow, not a tank sender. SkyView `Fuel Remaining (gal)` maps to it. Carried and charted only; no limit, metric or insight reads it. |
 | 0.39 | **ECU lane voltages** (owner, 2026-12-17; engine 1.3.6). §6.4 registry gains `lane_a_volts` and `lane_b_volts` (V, electrical): the Rotax iS ECU lane supply voltages as the CAN bus reports them. SkyView `A VOLTS (CAN)` / `B VOLTS (CAN)` map to them. Carried and charted only; no limit, metric or insight reads them. |
 | 0.41 | **SkyView recording time** (issue #7, engine 1.3.7). §6.5 adds optional header evidence for automatic UTC placement. Existing display dates, phases and metrics are unchanged. |
-| 0.40 | **SkyView lane-check evidence** (issue #9, owner, 2026-12-17; proposed, not implemented). New §8.6.1: on a SkyView recording with a Rotax iS profile, evidence of each lane being switched off comes from bit 19 of the per-lane device status words (*No data received from opposite lane*, MGL RDAC CAN manual Table 7, owner-verified), read in context (on the ground, engine running, stationary, before the recording's first takeoff). New `lane_check_evidence` with four outcomes; detection of a check, never of a pass. Garmin's §8.6 CAS path unchanged. |
+| 0.40 | **SkyView lane-check evidence** (issue #9, owner, 2026-12-17; engine 1.3.9). New §8.6.1: on a SkyView recording with a Rotax iS profile, evidence of each lane being switched off comes from bit 19 of the per-lane device status words (*No data received from opposite lane*, MGL RDAC CAN manual Table 7, owner-verified), read in context (on the ground, engine running, stationary, before the recording's first takeoff). New `lane_check_evidence` with four outcomes; detection of a check, never of a pass. Garmin's §8.6 CAS path unchanged. |
 | 0.35 | **Engine running time from RPM** (issue #8, review R06, 2026-12-16; engine 1.3.2). `FlightAnalysis.metrics.engine_run_min` (min): the time observed with RPM above 500 (`exclusions.ENGINE_RUNNING_RPM`), each reading counted until the next, a gap longer than three typical intervals counted as one; several starts add up; `missing: CHANNEL_MISSING` when the log has no RPM at all. Before, a ground session's running time was the length of its phases other than pre-start and shutdown, which counted a start that stalled below the warm-up threshold as running to the end of the log (an engine at 900 rpm for one minute in a ten-minute log read ten minutes). The Skipped list uses the same measure. Not baselined; the phase-based `limits.engine_running_s` the limit metrics use is unchanged. Engine version 1.3.2: stored analyses lack the metric until re-analysed. |
 | 0.34 | **Named hour meters** (issue #8, 2026-12-16; engine 1.3.1). New §8.3.1: `header.meters` lists every hour meter the log records — SkyView Tach, CAN engine time and Hobbs; AXIS Tach; the aircraft log's Tach and Hobbs; a G3X's Engine and Airframe — each with `start`, `end`, `primary` and `end_estimated`. One rule for which meter is primary and which readings count, applied after every loader fallback; `engine_hours_start`/`engine_hours_end` are read from the primary meter. **Corrections:** an AXIS SD-card log's `engine_hours_end` is its last tach reading, no longer start + duration (the aircraft log already used `tach1In`, v0.26); an aircraft log whose header lacks a tach reading takes it from `e1TachTime`, and Hobbs never stands in for Tach. Zero, non-finite and reset readings are rejected, one test for every format (G3X header fields included); a reset anywhere in a channel rejects the end, and a rejected primary end is never estimated, so `engine_hours_end` is then null. A channel reading first or last seen more than 180 s from the recording's edge is not a boundary reading, and a single observation is a start only. G3X and SkyView engine hours are unchanged on valid logs. |
 | 0.33 | **Events page** (Spec 09 v0.24 §11.2, §12.5; 2026-11-30; proposed). §7 gains `list_rule_occurrences`: read-only, from stored analyses, the occurrences of each rule (a limit at one level, or a classified CAS alert) across the workspace's flights, with the rule's bounds and filter band edge. No type changes beyond its result; `analysis_key` is unchanged. |
@@ -643,7 +643,9 @@ A profile without `ecu_status` interprets nothing: the outcome is `unable_to_ass
 **Context.** A flag counts as lane-check evidence only on **recorded** rows (never interpolated)
 where the engine is running (RPM above the profile's `idle_rpm_min`), the aircraft is stationary
 (ground speed < 2 kt where GPS speed is recorded, else IAS < 20 kt), and before the recording's
-first takeoff. The run-up RPM band (`runup_rpm_min`–`max`) is shown as context, **not** a gate:
+first confirmed departure. The cutoff is the start of the first `TAKEOFF_ROLL` segment
+immediately followed by `CLIMB`. A roll returning to taxi does not close the window.
+The run-up RPM band (`runup_rpm_min`–`max`) is shown as context, **not** a gate:
 the owner's run-ups sit near 3,450 rpm, below the 3,500 band edge. A flag outside this context
 is kept as raw evidence, not counted as a check, and never raised as an alert in this revision.
 
@@ -657,12 +659,18 @@ interface LaneCheckEvidence {
   outcome: "both" | "one" | "none" | "unable_to_assess";
   reason?: "no_status_channels" | "no_decoder" | "coarse_sampling" | "status_unavailable"
          | "no_stationary_run" | "no_takeoff";
-  intervals: Array<{ lane_off: "A" | "B"; reported_by: "A" | "B"; start_utc: string;
+  intervals: Array<{ lane_off: "A" | "B"; reported_by: "A" | "B"; start_utc: string | null;
                      elapsed_s: number; duration_s: number; rows: number;
                      rpm_median: number; in_runup_band: boolean }>;
-  recording_interval_s: number;
+  recording_interval_s: number | null;
 }
 ```
+
+An inferred clock leaves `start_utc` null. Elapsed time remains available. If cadence cannot
+be measured, the recording interval is null. Duration extends from the first flagged row to
+the last plus one nominal interval, capped by the next row and first takeoff. A missing word,
+loss of stationary running or a sampling gap breaks the interval. A gap exceeds the nominal
+interval by more than the greater of 50 ms and half that interval.
 
 **Outcomes.**
 - `both`: at least one interval with lane A off and one with lane B off, at any sampling
@@ -670,6 +678,8 @@ interface LaneCheckEvidence {
 - `one`: intervals for one lane only, on a recording of 1 s or finer with the status words
   available through the stationary running period before takeoff. On coarser recordings, one
   lane is `unable_to_assess` (`coarse_sampling`): a ~5 s check can fall between samples.
+  At 1 s or finer, incomplete coverage gives `unable_to_assess` (`status_unavailable`)
+  unless both lanes were observed. Keep all detected intervals regardless of outcome.
 - `none`: no interval, with the same adequacy as `one`, and at least 30 s of stationary running
   before takeoff.
 - `unable_to_assess`: anything else, with its reason. A recording with no takeoff (a ground

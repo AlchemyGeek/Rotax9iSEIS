@@ -8,6 +8,7 @@
     "notes": "All limit values sourced directly from the Operators Manual except bus voltage (not an OM limit) and phase_detection (derived). Do not modify without updating om_reference."
   },
 
+  "ecu_status": "rotax_is",
   "fuel_press_reference": "manifold",
   "engine_family": "iS",
   "fadec": true,

@@ -20,7 +20,7 @@ export function into(tS: number): string {
   return h ? `+${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `+${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-function clockAt(startLocal: string, tS: number): string | null {
+export function clockAt(startLocal: string, tS: number): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})/.exec(startLocal);
   if (!m) return null;
   // Wall-clock arithmetic in UTC so no browser zone or DST shifts it.

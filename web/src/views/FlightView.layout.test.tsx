@@ -16,11 +16,11 @@ import rules from "../fixtures/insight-rules.json";
 };
 vi.mock("../components/ChannelTimeline", () => ({ ChannelTimeline: () => null }));
 
-const { applyCardRuleEdit } = vi.hoisted(() => ({ applyCardRuleEdit: vi.fn() }));
+const { applyCardRuleEdit, skyView } = vi.hoisted(() => ({ applyCardRuleEdit: vi.fn(), skyView: vi.fn() }));
 
 vi.mock("../lib/engineClient", () => {
   const overrides: Record<string, unknown> = {
-    getFlight: async () => ({ flight_analysis: eventsFlight, insight_set: eventsInsights, reference_state: { excluded: false }, reference_changes: [] }),
+    getFlight: async () => ({ flight_analysis: skyView() ?? eventsFlight, insight_set: eventsInsights, reference_state: { excluded: false }, reference_changes: [] }),
     getChannelRegistry: async () => ({ channels: [], slot_groups: [], max_chart_slots: 6 }),
     getChartPresets: async () => ({ presets: [] }),
     getAppSettings: async () => ({}),
@@ -120,4 +120,27 @@ describe("Flight view layout (v0.16)", () => {
     const row = document.querySelector('[data-event-id="oil_temp_max@2026-02-08T12:09:16"]') as HTMLElement;
     expect(row.style.background).not.toBe("");
   });
+});
+
+it("shows the SkyView card in Analysis and suppresses the stored CAS fallback", async () => {
+  skyView.mockReturnValue({ ...eventsFlight, lane_check_evidence: {
+    source: "skyview_device_status", outcome: "both", recording_interval_s: 1,
+    intervals: ["A", "B"].map((lane, i) => ({ lane_off: lane, reported_by: i ? "A" : "B",
+      elapsed_s: 12 + 10 * i, duration_s: 6, rows: 6, rpm_median: 3450, in_runup_band: false, start_utc: null })),
+  } });
+  try {
+    await ready();
+    expect(screen.getByTestId("flight-facts").textContent).toContain("Lane check: both lanes");
+    const card = screen.getByRole("region", { name: "Lane A/B check" });
+    expect(card.closest("section")?.parentElement?.closest("section")?.querySelector("h2")?.textContent).toBe("Analysis");
+    expect(card.textContent).toContain("Both lanes detected.");
+    expect(card.querySelectorAll(":scope > button")).toHaveLength(3);
+    expect(card.textContent).toContain("Outside run-up RPM band");
+    expect(card.textContent).toContain("+00:12");
+    expect(document.body.textContent).not.toContain("Lane check: not detected");
+    expect(document.body.textContent).toContain("SkyView does not record CAS alerts");
+    expect(screen.getByTestId("flight-main").firstElementChild?.id).toBe("timeline");
+  } finally {
+    skyView.mockReset();
+  }
 });

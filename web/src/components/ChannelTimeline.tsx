@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useEffect, useRef } from "react";
 import type { EChartsOption } from "echarts";
 import { EChartBase } from "./EChartBase";
 import type { Phase, SeriesFixture } from "../types/contract";
@@ -53,7 +53,9 @@ export interface EventMarker {
   id: string;
   n: number;
   x_s: number;
-  source: "limit" | "cas";
+  source: "limit" | "cas" | "lane";
+  label?: string;
+  select?: () => void;
   muted?: boolean;
   active?: boolean;
 }
@@ -66,6 +68,9 @@ export interface EventMarker {
 // The active-channel chip row / picker lives one level up (Spec 07 §8) —
 // this component only draws what's already been decided active.
 export function ChannelTimeline({ series, activeChannels, colorFor, phases, highlight, zoomWindow, onZoomChange, markers, worst }: Props) {
+  // The chart registers its click listener once per mount.
+  const current = useRef(markers);
+  useEffect(() => { current.current = markers; }, [markers]);
   // Must be memoized, not a plain .filter() — it's a dependency of the
   // option useMemo below, and an unmemoized array is a *new reference on
   // every render*. Dragging to pan fires 'dataZoom' events continuously,
@@ -170,12 +175,13 @@ export function ChannelTimeline({ series, activeChannels, colorFor, phases, high
             ? ` <span style="color:${phaseColor(phase)};">&#9679;</span> ${phaseLabel(phase)}`
             : "";
           const lines = [`<div style="font-family:${fontMono};font-size:10px;color:${colors.textSecondary};margin-bottom:4px;">${mm}:${ss} elapsed${phaseTag}</div>`];
-          for (const { unit, color, data } of seriesDefs) {
+          for (const { id, unit, color, data } of seriesDefs) {
             const point = nearestPoint(data, t);
             const real = point?.[2];
             if (real === null || real === undefined) continue;
+            const label = id === "lane_a_volts" ? "Lane A: " : id === "lane_b_volts" ? "Lane B: " : "";
             lines.push(
-              `<div style="font-family:${fontMono};font-size:11px;color:${color};">${real.toFixed(1)} ${unit}</div>`
+              `<div style="font-family:${fontMono};font-size:11px;color:${color};">${label}${real.toFixed(1)} ${unit}</div>`
             );
           }
           return lines.join("");
@@ -243,9 +249,10 @@ export function ChannelTimeline({ series, activeChannels, colorFor, phases, high
         ? [{
             type: "scatter" as const,
             data: markers.map((m) => ({
-              value: [m.x_s, 4],
-              name: `${m.source === "cas" ? "◆" : "▲"}${m.n}`,
-              symbol: m.source === "cas" ? "diamond" : "triangle",
+              value: [m.x_s, m.source === "lane" ? 10 : 4],
+              laneId: m.source === "lane" ? m.id : undefined,
+              name: m.label ?? `${m.source === "cas" ? "◆" : "▲"}${m.n}`,
+              symbol: m.source === "lane" ? "circle" : m.source === "cas" ? "diamond" : "triangle",
               symbolSize: m.active ? 15 : 10,
               itemStyle: {
                 // Neutral, never a severity colour — the glyph is the
@@ -278,7 +285,9 @@ export function ChannelTimeline({ series, activeChannels, colorFor, phases, high
 
   return (
     <div>
-      <EChartBase option={option} height={260} onZoom={onZoomChange} />
+      <EChartBase option={option} height={260} onZoom={onZoomChange} onPointClick={data => {
+        if (data?.laneId) current.current?.find(m => m.id === data.laneId)?.select?.();
+      }} />
       <div style={{ fontSize: 11, color: colors.textTertiary, marginTop: 8 }}>
         Each line is indexed to 0–100% of its own flight range so shapes line up — real values with units are at the cursor.
       </div>

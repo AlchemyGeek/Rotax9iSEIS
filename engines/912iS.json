@@ -8,6 +8,7 @@
     "notes": "All limit values sourced directly from the Operators Manual except bus voltage (not an OM limit), fuel_press_max phase durations (operational suppression inherited from the 916iS profile, not an OM value) and phase_detection (derived). Naturally aspirated: no manifold pressure limit and no EGT split limit exist in this OM, so there is no map_max limit and no egt_spread block — do not add them. The 'overboost' block is kept only because the limit checker reads it for the 5-minute take-off RPM rule; the name is a misnomer for this engine. Do not modify without updating om_reference."
   },
 
+  "ecu_status": "rotax_is",
   "fuel_press_reference": "manifold",
   "engine_family": "iS",
   "fadec": true,
