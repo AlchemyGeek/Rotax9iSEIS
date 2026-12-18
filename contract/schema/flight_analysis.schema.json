@@ -21,6 +21,28 @@
       "properties": {
         "date": { "type": "string" },
         "start_utc": { "type": "string" },
+        "skyview_pressure": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["inference", "requires_manifold", "has_readings"],
+          "properties": {
+            "inference": { "enum": ["outside_air", "manifold", "unknown"] },
+            "requires_manifold": { "type": "boolean" },
+            "has_readings": { "type": "boolean" },
+            "assessment": {
+              "type": "object",
+              "required": ["applicability", "config_id", "state", "map_present"],
+              "properties": {
+                "applicability": { "enum": ["confirmed", "bracketed", "conflicting", "unknown"] },
+                "config_id": { "type": ["string", "null"] },
+                "state": { "enum": ["Qualified", "Plain entry", "Conflicting — unverified", "Unverified"] },
+                "map_present": { "type": "boolean" },
+                "slot": { "type": "string" },
+                "differential": { "enum": [0, 1] }
+              }
+            }
+          }
+        },
         "recording_time": {
           "type": "object",
           "additionalProperties": false,
@@ -286,6 +308,7 @@
             "PHASE_TAKEOFF_NOT_DETECTED", "PHASE_NO_CLIMB", "PHASE_NO_CRUISE",
             "BASELINE_LOW_N", "MODEL_INSUFFICIENT_DATA",
             "ENGINE_PLACEHOLDER_CONFIG", "ENGINE_CUSTOM_OVERRIDE",
+            "FUEL_PRESS_NOT_MANIFOLD_REFERENCED", "FUEL_SENSOR_ENTRY_PLAIN",
             "LOG_RESAMPLED_TO_1HZ", "FUEL_PRESS_REFERENCED_TO_MAP", "ALTITUDE_REFERENCE"
           ]
         },

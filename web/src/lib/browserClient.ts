@@ -334,6 +334,15 @@ export class BrowserWorkerClient extends LocalServerClient implements FolderPick
     return this.send(await file.arrayBuffer(), file.name);
   }
 
+  async aircraftConfig(params: Record<string, unknown> = {}, files?: UploadFile[]) {
+    const items = [];
+    for (const f of files ?? []) {
+      const { upload_id } = await this.send(f.content.slice(0), f.filename);
+      items.push({ upload_id, filename: f.filename });
+    }
+    return this.rpc<import("./engineClient").ConfigView>("aircraft_config", { ...params, files: items });
+  }
+
   async importFiles(files: UploadFile[], engine?: string) {
     const items = [];
     for (const f of files) {

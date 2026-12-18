@@ -5,6 +5,7 @@ import { InlineHelp } from "../components/InlineHelp";
 import { DataLocationPanel } from "../components/DataLocation";
 import { DrivePanel } from "../components/DrivePanel";
 import { StoragePanel } from "../components/StoragePanel";
+import { SkyViewConfiguration } from "../components/settings/SkyViewConfiguration";
 import { AircraftSettings } from "../components/settings/AircraftSettings";
 import { ResearchSettings } from "../components/settings/ResearchSettings";
 import { RUNTIME_TEXT, runtimeOf, useCapabilities } from "../lib/capabilities";
@@ -510,7 +511,7 @@ export function Settings() {
 
         {tab === "aircraft" && (usingFixture
           ? <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>Open or create a workspace first — the aircraft record belongs to its workspaces.</div>
-          : <AircraftSettings />)}
+          : <><SkyViewConfiguration /><AircraftSettings /></>)}
         {tab === "research" && (usingFixture
           ? <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>Open or create a workspace first — the inbox's sensitivity is a workspace setting.</div>
           : <ResearchSettings />)}

@@ -92,6 +92,7 @@ export interface UploadFile {
 }
 
 export interface IngestResult {
+  offer_configuration?: boolean;
   // "merged": the other AXIS log of a flight already here, kept as a second import (Spec 02 v0.16 §5.7).
   classification: "new" | "updated" | "duplicate" | "merged" | "ground_session" | "short_flight" | "corrupt_log" | "user_defined" | "unsupported";
   filename: string;
@@ -119,7 +120,10 @@ export interface SeriesResult {
 /** Seconds into the flight: a stretch of it (Spec 07 §11.3). */
 export type SeriesWindowRange = { start_s: number; end_s: number };
 
+export type ConfigView = { groups: import("../types/contract").ConfigGroup[] };
+
 export interface EngineClient {
+  aircraftConfig(params?: Record<string, unknown>, files?: UploadFile[]): Promise<ConfigView>;
   listEngines(): Promise<{ id: string; engine: string; source_status: string; hash: string }[]>;
   getEngineLimits(): Promise<EngineLimitsResult>;
   // Spec 02 v0.11 §7 — workspace export and import. An export is served as
@@ -153,7 +157,7 @@ export interface EngineClient {
     reference_state: ReferenceState; reference_changes: ReferenceChangeMarker[];
     ident?: { start_local?: string | null; tz_abbrev?: string | null } | null;
   }>;
-  getFleet(): Promise<FleetAnalysis>;
+  getFleet(includePressureCounts?: boolean): Promise<FleetAnalysis>;
   rebuildFleet(): Promise<FleetAnalysis>;
   /** With `window`, that stretch of the flight in full detail (Spec 07 §11.3). */
   getFlightSeries(flightId: string, channels: string[], window?: SeriesWindowRange): Promise<SeriesResult>;
@@ -270,7 +274,7 @@ export interface EngineClient {
 
   // Spec 12 R3.3 (Session A) — Trends panel layout, built by the engine
   // from the topic register, not a frontend metric list (D3).
-  getTrendsPanels(): Promise<{ panels: TrendsPanel[] }>;
+  getTrendsPanels(): Promise<{ panels: TrendsPanel[]; pressure_counts?: Record<string, number> }>;
 
   // Spec 16 §5 — notebooks (Spec 06 v1.0 retired hand studies and their operations).
   loadStudy(studyId: string): Promise<NotebookStudyView>;
@@ -503,8 +507,9 @@ export class LocalServerClient implements EngineClient {
     );
   }
 
-  getFleet() {
-    return this.rpc<FleetAnalysis>("get_fleet", {});
+  // Trends gets counts with its panels. Settings and the shift badge only need the cached fleet.
+  getFleet(includePressureCounts = false) {
+    return this.rpc<FleetAnalysis>("get_fleet", { include_pressure_counts: includePressureCounts });
   }
 
   rebuildFleet() {
@@ -645,6 +650,11 @@ export class LocalServerClient implements EngineClient {
 
   getCapabilities() {
     return this.rpc<HostCapabilities>("get_capabilities", {});
+  }
+
+  aircraftConfig(params: Record<string, unknown> = {}, files?: UploadFile[]) {
+    return this.rpc<ConfigView>("aircraft_config", { ...params,
+      files: files?.map(f => ({ filename: f.filename, content_base64: toBase64(f.content) })) });
   }
 
   getLogChannels() {
@@ -794,7 +804,7 @@ export class LocalServerClient implements EngineClient {
   }
 
   getTrendsPanels() {
-    return this.rpc<{ panels: TrendsPanel[] }>("get_trends_panels", {});
+    return this.rpc<{ panels: TrendsPanel[]; pressure_counts?: Record<string, number> }>("get_trends_panels", {});
   }
 
   // Spec 16 §5 — notebooks.

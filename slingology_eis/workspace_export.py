@@ -57,6 +57,7 @@ IMPORT_RECORD = "import.json"
 #   local     meaningful only on this machine / this workspace
 #   retired   no longer read (left on disk)
 DOCUMENTS: list[tuple[str, str, str]] = [
+    ("aircraft_config.json", "carried", "SkyView sensor definitions, observations and assignments"),
     ("settings.json", "carried", "Workspace settings: engine profile, aircraft aliases; device-specific fields dropped"),
     ("fleet/selection.json", "carried", "Reference & Models settings, reference exclusions, pins"),
     ("fleet/shift_history.json", "carried", "Reference history (Spec 12)"),
@@ -558,6 +559,7 @@ async def export_workspace_async(ws_dir: Path, out_dir: Path, include_logs: bool
                      for a in admission if a["source_key"] in key_map]
         docs = {k: _remap(v, ids, name_map) for k, v in docs.items()}
         docs["settings.json"]["aircraft_aliases"] = []
+        docs.pop("aircraft_config.json", None)  # aircraft groups carry original identifiers
         notes.append("Anonymised: tail number and system ID → pseudonym; GPS position, nav and radio columns "
                      "blanked; file names neutral; flight ids recomputed. Dates, times, engine hours and your "
                      "own text are unchanged.")

@@ -165,6 +165,10 @@ def list_rule_occurrences(
                         occ["lane_check_band"] = e["lane_check_band"]
                 else:
                     occ["phases"] = e.get("phases") or ["UNKNOWN"]
+                    if e.get("param") == "fuel_press_psi":
+                        evidence = fa.header.get("skyview_pressure", {}).get("assessment")
+                        if evidence:
+                            occ["pressure_state"] = evidence["state"]
                     occ["peak"] = e.get("observed_value")
                     occ["excess"] = e.get("excess") if e.get("excess") is not None else (
                         None if e.get("limit_value") is None or e.get("observed_value") is None

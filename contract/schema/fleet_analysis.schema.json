@@ -8,6 +8,7 @@
   "additionalProperties": false,
   "properties": {
     "fleet_key": { "type": "string" },
+    "pressure_counts": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
     "flight_ids": { "type": "array", "items": { "type": "string" } },
     "excluded": {
       "type": "array",

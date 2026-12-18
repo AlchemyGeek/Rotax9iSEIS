@@ -8,6 +8,7 @@
     "notes": "All values sourced directly from the Operators Manual. Do not modify without updating om_reference."
   },
 
+  "fuel_press_reference": "manifold",
   "engine_family": "iS",
   "fadec": true,
   "turbocharged": true,

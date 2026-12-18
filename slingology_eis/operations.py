@@ -408,10 +408,14 @@ def analyze_flight(
             message=f"Logged at {rate}; put on a 1-second grid — {share} of rows filled.",
             refs={"source_format": info.source_format, "filled_share": f"{info.filled_share:.3f}"},
         ))
+    manifold = engine_config.get("fuel_press_reference") == "manifold"
     if info.source_format == "dynon" and info.raw.get("fuel_press_reference") == "outside_air":
         quality.append(Diagnostic(
-            code="FUEL_PRESS_REFERENCED_TO_MAP", severity="info", scope="file",
-            message="Fuel pressure was logged against outside air (the sensor entry without DIFF); shown and "
+            code="FUEL_PRESS_NOT_MANIFOLD_REFERENCED" if manifold else "FUEL_PRESS_REFERENCED_TO_MAP",
+            severity="warn" if manifold else "info", scope="file",
+            message=("Fuel pressure appears to reference outside air. Check the SkyView DIFF entry. "
+                     "Shown relative to manifold pressure where possible. Logged pressure is retained.") if manifold else
+                    "Fuel pressure was logged against outside air (the sensor entry without DIFF); shown and "
                     "checked relative to manifold pressure, the regulator's reference. The logged value is kept "
                     "as fuel_press_logged_psi.",
             refs={k: f"{v}" for k, v in (info.raw.get("fuel_press_evidence") or {}).items()},
@@ -463,6 +467,11 @@ def analyze_flight(
     }
     header["meters"] = _meters(info, header["engine_hours_end"])
     if info.source_format == "dynon":
+        header["skyview_pressure"] = {
+            "inference": info.raw.get("fuel_press_reference", "unknown"),
+            "requires_manifold": manifold,
+            "has_readings": "fuel_press_logged_psi" in df and bool(df["fuel_press_logged_psi"].notna().any()),
+        }
         header["recording_time"] = {key: info.raw[key] for key in
                                     ("time_source", "date_source", "start_recorded", "start_utc", "end_utc")}
 

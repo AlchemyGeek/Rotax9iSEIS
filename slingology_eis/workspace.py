@@ -754,7 +754,13 @@ FLIGHT_DOCUMENTS = ("analysis.json", "sources.json", "ident.json")
 
 
 def save_flight_analysis(ws_dir: Path, fa: FlightAnalysis) -> None:
-    _write_json(ws_dir / "flights" / fa.flight_id / "analysis.json", fa.to_dict())
+    if "skyview_pressure" in fa.header:
+        from . import aircraft_config
+        with aircraft_config.LOCK:
+            aircraft_config.evaluate(fa, aircraft_config.read(ws_dir))
+            _write_json(ws_dir / "flights" / fa.flight_id / "analysis.json", fa.to_dict())
+    else:
+        _write_json(ws_dir / "flights" / fa.flight_id / "analysis.json", fa.to_dict())
     # Spec 16 §4.4: identification computed with the analysis (no second read).
     ident = getattr(fa, "ident", None)
     if ident:
@@ -900,6 +906,8 @@ def remove_missing_flight(ws_dir: Path, flight_id: str) -> bool:
     sources = load_sources(ws_dir, flight_id)
     if sources is None or not sources.missing:
         return False
+    from .aircraft_config import forget
+    forget(ws_dir, {flight_id})
     shutil.rmtree(ws_dir / "flights" / flight_id)
     return True
 
@@ -920,6 +928,8 @@ def remove_flight(ws_dir: Path, flight_id: str) -> bool:
     d = ws_dir / "flights" / flight_id
     if not d.is_dir():
         return False
+    from .aircraft_config import forget
+    forget(ws_dir, {flight_id})
     shutil.rmtree(d)
     selection = load_selection(ws_dir)
     before = len(selection.excluded)
@@ -942,6 +952,8 @@ def remove_flights(ws_dir: Path, flight_ids: list[str]) -> list[str]:
         shutil.rmtree(d)
         removed.append(fid)
     if removed:
+        from .aircraft_config import forget
+        forget(ws_dir, set(removed))
         selection = load_selection(ws_dir)
         before = len(selection.excluded)
         selection.excluded = [e for e in selection.excluded if e["flight_id"] not in ids]
@@ -3372,6 +3384,9 @@ def reconcile_journal(ws_dir: Path, *, active_rules: Optional[dict] = None, ship
             live[("reference_pin", metric_id)] = {
                 "what": metric_id, "where": {"metric_id": metric_id}, "note": ref.get("label"), "at": ref.get("set_at"),
             }
+        from .aircraft_config import decisions
+        for ref, title, _ in decisions(ws_dir):
+            live[("changed_setting", ref)] = {"what": title, "where": {"setting": ref, "tab": "aircraft"}}
         # Spec 14 v0.14 §5.3: each channel assignment is a changed setting.
         for raw, value in load_workspace_settings(ws_dir).channel_assignments.items():
             ref = f"channel_assignment:{raw}"
