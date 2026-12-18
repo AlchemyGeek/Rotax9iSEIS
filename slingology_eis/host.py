@@ -439,6 +439,30 @@ def _setting_text(d: dict) -> str:
     return f"{_setting_value(d, 'current')} (shipped: {_setting_value(d, 'shipped')})"
 
 
+def op_aircraft_config(params: dict, ctx: dict) -> dict:
+    from . import aircraft_config
+    _require_active(ctx)
+    root = ctx["workspace_dir"]
+    try:
+        if params.get("action") and _is_running(ctx, "scan"):
+            raise RpcError("BUSY", "Wait for Sync to finish before changing configuration.")
+        if params.get("action") == "import":
+            if len(params["files"]) != 2:
+                raise RpcError("BAD_PARAMS", "Choose one DFG and one SFG from the same export.")
+            files = []
+            for item in params["files"]:
+                content, name = _log_content(item, ctx)
+                files.append({"filename": name, "content": content})
+            params = {**params, "files": files}
+        with aircraft_config.LOCK:
+            result = aircraft_config.settings(root, params)
+        if params.get("action"):
+            ws.reconcile_journal(root, active_rules=_resolve_rules(ctx), shipped_rules=_default_rules())
+        return result
+    except (KeyError, ValueError, TypeError, AttributeError, StopIteration, OverflowError) as exc:
+        raise RpcError("BAD_PARAMS", "Check the aircraft, recording selection, export time and paired SkyView DFG/SFG files.") from exc
+
+
 def op_list_changed_settings(params: dict, ctx: dict) -> Any:
     """Spec 14 v0.13 §5: the settings that differ from shipped, each with
     its shipped value and its Journal entry — what Settings marks. No
@@ -446,8 +470,12 @@ def op_list_changed_settings(params: dict, ctx: dict) -> Any:
     _require_active(ctx)
     workspace_dir = ctx["workspace_dir"]
     ws.reconcile_journal(workspace_dir, active_rules=_resolve_rules(ctx), shipped_rules=_default_rules())
+    from .aircraft_config import decisions
     entries = {e["ref_id"]: e["id"] for e in ws.load_journal(workspace_dir)["entries"] if e["kind"] == "changed_setting"}
     return {"settings": [
+        {"ref_id": ref, "label": title, "current": a["config_id"][:10], "shipped": "Automatic",
+         "entry_id": entries.get(ref)} for ref, title, a in decisions(workspace_dir)
+    ] + [
         {"ref_id": d["ref_id"], "label": d["label"], "current": _setting_value(d, "current"),
          "shipped": _setting_value(d, "shipped"), "entry_id": entries.get(d["ref_id"])}
         for d in ws.setting_decisions(ws.load_selection(workspace_dir).baseline_config)
@@ -466,6 +494,15 @@ def op_reset_setting(params: dict, ctx: dict) -> Any:
     (other settings, pinned references) stays; the entry goes."""
     _require_active(ctx)
     workspace_dir = ctx["workspace_dir"]
+    if str(params["ref_id"]).startswith("aircraft_config:"):
+        from .aircraft_config import decisions, read
+        for ref, _, assignment in decisions(workspace_dir):
+            if ref == params["ref_id"]:
+                group = next(g for g in read(workspace_dir)["groups"] if assignment in g["assignments"])
+                op_aircraft_config({"action": "assign", "aircraft_idents": group["aircraft_idents"],
+                                    "flight_ids": assignment["flight_ids"]}, ctx)
+                break
+        return _get_or_build_fleet(workspace_dir).to_dict()
     if str(params["ref_id"]).startswith("channel_assignment:"):
         # Spec 14 v0.14 §5.3: Reset to shipped clears the assignment; the
         # affected flights become Needs re-analysis.
@@ -903,7 +940,26 @@ def _get_or_build_fleet(workspace_dir: Path) -> FleetAnalysis:
 
 
 def op_get_fleet(params: dict, ctx: dict) -> Any:
-    return _get_or_build_fleet(ctx["workspace_dir"]).to_dict()
+    fleet = _get_or_build_fleet(ctx["workspace_dir"])
+    result = fleet.to_dict()
+    if params.get("include_pressure_counts", True):
+        result.update(_pressure_counts(ctx, fleet))
+    return result
+
+
+def _pressure_counts(ctx, fleet):
+    from . import aircraft_config
+    root = ctx["workspace_dir"]
+    if not aircraft_config.read(root)["groups"]:
+        return {}
+    counts = {}
+    for fid in fleet.flight_ids:
+        fa = ws.load_flight_analysis(root, fid)
+        result = fa and fa.header.get("skyview_pressure", {}).get("assessment")
+        if result:
+            state = result["state"]
+            counts[state] = counts.get(state, 0) + 1
+    return {"pressure_counts": counts} if counts else {}
 
 
 def op_get_trends_panels(params: dict, ctx: dict) -> Any:
@@ -923,7 +979,7 @@ def op_get_trends_panels(params: dict, ctx: dict) -> Any:
     for p in panels:
         if p.get("cas_id") and durations.get(p["panel"]) is not None:
             p["filter_max_event_s"] = durations[p["panel"]]
-    return {"panels": panels}
+    return {"panels": panels, **_pressure_counts(ctx, fleet)}
 
 
 # ── Log channels (Spec 01 v0.23 §6.5, Spec 14 v0.14 §5.3) ────────────────────
@@ -1218,6 +1274,9 @@ async def op_import_files(params: dict, ctx: dict) -> Any:
         _exclusions.drop_auto_ground_session(workspace_dir, filename, unit_key)
         flagged = [ws.flag_ambiguous(workspace_dir, ws.load_sources(workspace_dir, ofid), oimp, fa.flight_id, filename)
                    for ofid, oimp in ambiguous]
+        assessment = fa.header.get("skyview_pressure", {}).get("assessment")
+        if assessment and assessment["state"] in ("Unverified", "Conflicting — unverified"):
+            classification["offer_configuration"] = True
         new_fas.append(fa)
         by_unit[n] = {**classification, "flight_id": fa.flight_id, **({"ambiguous": flagged} if flagged else {})}
 
@@ -4141,6 +4200,7 @@ _OPS: dict[str, Callable[[dict, dict], Any]] = {
     "save_workspace_settings": op_save_workspace_settings,
     "list_changed_settings": op_list_changed_settings,
     "export_workspace": op_export_workspace,
+    "aircraft_config": op_aircraft_config,
     "get_log_channels": op_get_log_channels,
     "set_channel_assignment": op_set_channel_assignment,
     "preview_workspace_export": op_preview_workspace_export,

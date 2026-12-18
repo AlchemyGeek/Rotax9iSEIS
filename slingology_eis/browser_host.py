@@ -128,7 +128,17 @@ async def handle(envelope_json: str) -> str:
     come as an `upload_id` the worker registered beforehand — never base64."""
     from . import host
     envelope = json.loads(envelope_json)
-    return _json_serialize.dumps(await host.reply_async(envelope, _ctx))
+    try:
+        return _json_serialize.dumps(await host.reply_async(envelope, _ctx))
+    finally:
+        # Configuration pairs are single-use. Drop both worker scratch copies
+        # even if parsing fails. Only worker-owned uploads may be unlinked.
+        if envelope.get("op") == "aircraft_config":
+            for item in (envelope.get("params") or {}).get("files") or []:
+                if isinstance(item, dict) and item.get("upload_id"):
+                    up = _ctx["uploads"].pop(str(item["upload_id"]), None)
+                    if up and up["path"].is_relative_to(Path(scratch_dir()) / "uploads"):
+                        up["path"].unlink(missing_ok=True)
 
 
 def handle_sync(envelope_json: str) -> str:

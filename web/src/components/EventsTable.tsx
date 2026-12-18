@@ -36,6 +36,7 @@ const TD: React.CSSProperties = { padding: "7px 10px", fontSize: 12, whiteSpace:
 const ACTION: React.CSSProperties = { background: "none", border: "none", padding: 0, color: "var(--link)", textDecoration: "underline", textDecorationColor: "var(--link-underline)", textUnderlineOffset: 2, fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" };
 
 export interface EventsTableProps {
+  pressureState?: string;
   rows: EventRow[];
   flightId: string;
   activeEventId: string | null;
@@ -163,6 +164,7 @@ function Row({ row, muted, expanded, onToggle, ...props }: EventsTableProps & { 
         <td style={TD}>{row.phase ?? "—"}</td>
         <td style={{ ...TD, color: muted ? undefined : "var(--text-primary)" }}>
           {row.targetLabel}
+          {lim?.param === "fuel_press_psi" && props.pressureState && <small> · {props.pressureState}</small>}
           {row.filterState === "breach" && <span style={{ marginLeft: 8, fontSize: 10, fontWeight: 700, color: "var(--severity-limit)" }}>beyond your filter</span>}
         </td>
         <td style={TD} className="mono">{fmtDuration(row.duration_s)}</td>

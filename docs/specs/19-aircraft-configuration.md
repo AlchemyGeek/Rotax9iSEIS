@@ -1,7 +1,7 @@
 # Spec 19 — Aircraft Configuration and Sensor Resolution
 
 **Project:** SlingologyEIS web platform
-**Status:** Draft v0.8 — for review. Not implemented. Issue #7.
+**Status:** v0.8 — implementation candidate, engine 1.3.8. Issue #7.
 **Builds on:** Spec 01 (§6.4 channel registry, §6.5 log sources, §8.2 missingness), Spec 02 (§6
 workspace documents, §7 export), Spec 14 (§5 Settings, §6 Journal).
 **Evidence:** read-only inventory of one SkyView installation's exports (EIS-Engineering
@@ -129,7 +129,7 @@ existing observation in Settings at any time (re-importing the same bytes does n
 **Importing.** The `.dfg` and `.sfg` of one export are imported **together**; a file alone is
 refused with a message asking for its companion, and nothing is kept. A file that isn't a
 SkyView `.dfg`/`.sfg` is refused. An assignment naming a sensor missing from the `.sfg` is kept
-with `UNKNOWN_SENSOR_ID` and resolves nothing. A `.dfg` with any non-empty `ems_user_cal` slot
+with `UNKNOWN_SENSOR_ID` and resolves nothing. An `ems_user_cal` slot with a single `valid=0` is unused even if it retains defaults. A missing, repeated or invalid flag blocks resolution as `MALFORMED_BLOCK`. A `.dfg` with any active (`valid=1`) calibration slot
 gets `USER_CAL_PRESENT`: user calibrations are not read in this revision, so every assignment
 of that configuration is treated as unresolved (fail closed).
 
@@ -358,6 +358,12 @@ imports show nothing new.
 **Sequencing (§5).** Applicability needs the Dynon recording-time and recording-identity fixes
 (§5 prerequisites). Until they land, every recording in a workspace with a configuration is
 *unknown*; §5 is implemented after them.
+
+### 8.1 Implementation notes for 1.3.8
+
+The shared `aircraft_config` operation reads the active workspace. A change names the aircraft group and one action (`import`, `date`, `assign`, or `remove`). An empty configuration choice clears a frozen selection. The browser sends paired files through its upload registry. The server accepts the usual file envelope. Dates entered in Settings use the displayed local zone and are converted to UTC.
+
+A library entry can have several allowed names. Preserve the sorted set in the canonical assignment. Each SkyView analysis stores the inference, profile requirement and availability of readings under `header.skyview_pressure`. Configuration edits synchronously re-evaluate that assessment from the stored evidence, updating only affected analyses. No source-file reread is needed. Legacy analyses require Sync. Pressure occurrence labels and fleet totals are derived on read. An undated export alone cannot date a recording.
 
 ## 9. Open questions
 

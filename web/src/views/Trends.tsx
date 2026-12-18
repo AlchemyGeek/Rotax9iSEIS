@@ -27,6 +27,7 @@ export function Trends() {
   const cylFocusParam = cylinderFocusFor(params.get("metric") ?? "");
 
   const [fleet, setFleet] = useState<FleetAnalysis>(fixtureFleet);
+  const [pressureCounts, setPressureCounts] = useState<Record<string, number>>({});
   const [panels, setPanels] = useState<TrendsPanel[]>(fixturePanels);
   const labels = useMemo(() => trendsLabels(panels), [panels]);
   const [engineId, setEngineId] = useState(fixtureFlight.provenance.engine_profile.id);
@@ -65,6 +66,7 @@ export function Trends() {
       // it has to run after that write lands, not race it.
       const liveFleet = rebuild ? await client.rebuildFleet() : await client.getFleet();
       const liveTrends = await client.getTrendsPanels();
+      setPressureCounts(liveTrends.pressure_counts ?? {});
       if (liveFleet.flight_ids.length === 0) {
         setFleet(liveFleet);
         setPanels([]);
@@ -245,6 +247,8 @@ export function Trends() {
     >
       <div style={{ flexGrow: 1, overflowY: "auto", padding: "20px 28px" }}>
         <MixedAircraftNotice usingFixture={usingFixture} />
+        {!usingFixture && !emptyWorkspace && Object.keys(pressureCounts).length > 0 &&
+          <p>Fuel pressure · {Object.entries(pressureCounts).map(([state, n]) => n + " " + state).join(" · ")}</p>}
         <h1 style={{ margin: "0 0 4px", fontSize: 19, fontWeight: 700 }}>Trends</h1>
         <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginBottom: 16 }}>
           What has changed recently, compared against your own history.

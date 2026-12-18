@@ -140,6 +140,24 @@ export interface Provenance {
   channel_assignments?: Record<string, string>;
 }
 
+export interface PressureEvidence {
+  inference: string;
+  requires_manifold: boolean;
+  has_readings: boolean;
+  assessment?: { applicability: string; config_id: string | null; state: string; slot?: string; differential?: number; map_present: boolean };
+}
+export interface ConfigGroup {
+  aircraft_idents: string[];
+  configurations: {
+    config_id: string; problems: string[];
+    assignments: { block: string; slot: string; sensor_id?: string; sensor_digest?: string;
+      sensor?: { names: string[]; function: string; differential: number } }[];
+  }[];
+  observations: { observation_id: string; config_id: string; exported_at?: string; imported_at: string }[];
+  assignments: { config_id: string; flight_ids: string[] }[];
+  recordings: { flight_id: string; date: string; recorded: boolean; pressure?: PressureEvidence }[];
+}
+
 export interface FlightAnalysis {
   flight_id: string;
   analysis_key: string;
@@ -152,6 +170,7 @@ export interface FlightAnalysis {
     meters?: HourMeter[];
     /** #8 (Spec 01 v0.36): absent from analyses before 1.3.3. */
     sampling?: Sampling;
+    skyview_pressure?: PressureEvidence;
     /** SkyView native bounds. Missing or unplaced recordings have no verified UTC interval. */
     recording_time?: {
       time_source: "gps" | "system_time" | "neighbour" | "file_name";
@@ -661,6 +680,7 @@ export interface CylinderBalance {
 }
 
 export interface FleetAnalysis {
+  pressure_counts?: Record<string, number>;
   fleet_key: string;
   flight_ids: string[];
   excluded: { flight_id: string; reason: string }[];
@@ -1495,6 +1515,7 @@ export type FilterStatus = "breached" | "drifting" | "review_due" | "quiet" | "c
 // each rule (a limit at one level, or a classified CAS alert) across the
 // workspace's flights. An occurrence is one entry of a flight's event list.
 export interface RuleOccurrence {
+  pressure_state?: string;
   flight_id: string;
   event_id: string;
   start_s: number | null;

@@ -126,6 +126,7 @@ export function occurrenceTooltip(rule: EventRule, o: RuleOccurrence, data: Rule
   } else {
     lines.push(`${phasesText(o.phases)} · ${fmtDuration(o.duration_s)} · peak ${o.peak != null ? withUnit(o.peak, rule.unit) : "—"}`);
   }
+  if (o.pressure_state) lines.push("Fuel pressure · " + o.pressure_state);
   if (o.suppressed) lines.push(`within your filter${o.suppressed_by ? ` (${o.suppressed_by})` : ""}`);
   if (o.tach_h != null) lines.push(`Tach ${o.tach_h.toFixed(2)} h`);
   return lines;

@@ -640,6 +640,8 @@ export function FlightView() {
                   : null;
                 return (
                   <div key={insight.id} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {limitFor(insight)?.param === "fuel_press_psi" && h.skyview_pressure?.assessment &&
+                      <small>Fuel pressure · {h.skyview_pressure.assessment.state}</small>}
                     <InsightCard
                       insight={insight}
                       topicId={topicId}
@@ -703,6 +705,14 @@ export function FlightView() {
 
           {/* Main column */}
           <div ref={mainRef} data-testid="flight-main" style={{ flexGrow: 1, overflowY: "auto", padding: "20px 24px", display: "flex", flexDirection: "column", gap: 16, minHeight: 0, minWidth: 0 }}>
+            {(h.skyview_pressure?.assessment || flightAnalysis.quality.some(q => q.code === "FUEL_PRESS_NOT_MANIFOLD_REFERENCED")) && (
+              <section aria-label="Fuel pressure reference" style={{ fontSize: 13, padding: 12, border: "1px solid var(--border)", borderRadius: 8 }}>
+                <strong>Fuel pressure · {h.skyview_pressure?.assessment?.state ?? "Check reference"}</strong>
+                {h.skyview_pressure?.assessment && <> · {h.skyview_pressure.assessment.applicability} {h.skyview_pressure.assessment.slot} · Data inference: {h.skyview_pressure.inference.replace("_", " ")}</>}
+                {h.skyview_pressure?.assessment?.state === "Plain entry" && <div>A pass here does not establish compliance with the manifold-relative limit.</div>}
+                {flightAnalysis.quality.filter(q => q.code === "FUEL_PRESS_NOT_MANIFOLD_REFERENCED" || q.code === "FUEL_SENSOR_ENTRY_PLAIN").map(q => <div key={q.code}>{q.message}</div>)}
+              </section>
+            )}
             <TimelinePanel
               tl={tl}
               phases={flightAnalysis.phases}
@@ -727,6 +737,7 @@ export function FlightView() {
             <section id="events" style={{ flexShrink: 0, background: "var(--panel)", borderRadius: 12, padding: "14px 16px" }}>
               <h2 style={{ fontSize: 13, fontWeight: 600, margin: "0 0 10px" }}>Events</h2>
               <EventsTable
+                pressureState={h.skyview_pressure?.assessment?.state}
                 rows={eventRows}
                 flightId={flightAnalysis.flight_id}
                 activeEventId={activeEventId}

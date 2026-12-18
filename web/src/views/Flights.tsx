@@ -103,7 +103,7 @@ type GroupBy = "date" | "folder";
 type Banner =
   | { kind: "progress"; text: string; detail?: string }
   | { kind: "prompt"; newLogs: number; stale: number; uploads: File[] }
-  | { kind: "summary"; lines: string[] };
+  | { kind: "summary"; lines: string[]; offerConfig?: boolean };
 
 // Spec 16 §4.7: the flight's local start with its zone ("09:12 PDT").
 function localStart(row: FlightTableRow): string | null {
@@ -383,7 +383,7 @@ export function Flights() {
           .map((r) => `${r.filename} — ${r.reason ?? "Unsupported log format"}`),
         failed ?? "",
       ].filter(Boolean);
-      setBanner({ kind: "summary", lines: lines.length ? lines : ["Nothing new in those files."] });
+      setBanner({ kind: "summary", offerConfig: newResults.some(r => r.offer_configuration), lines: lines.length ? lines : ["Nothing new in those files."] });
     },
     [refresh]
   );
@@ -1222,6 +1222,7 @@ export function Flights() {
             {banner.kind === "summary" && (
               <>
                 <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                  {banner.offerConfig && <button onClick={() => navigate("/settings?tab=aircraft")}>Add configuration…</button>}
                   {banner.lines.map((l) => <span key={l}>{l}</span>)}
                 </span>
                 <span style={{ flexGrow: 1 }} />
