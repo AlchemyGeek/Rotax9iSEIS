@@ -1,7 +1,7 @@
 # Spec 19 — Aircraft Configuration and Sensor Resolution
 
 **Project:** SlingologyEIS web platform
-**Status:** Draft v0.7 — for review. Not implemented. Issue #7.
+**Status:** Draft v0.8 — for review. Not implemented. Issue #7.
 **Builds on:** Spec 01 (§6.4 channel registry, §6.5 log sources, §8.2 missingness), Spec 02 (§6
 workspace documents, §7 export), Spec 14 (§5 Settings, §6 Journal).
 **Evidence:** read-only inventory of one SkyView installation's exports (EIS-Engineering
@@ -11,6 +11,7 @@ workspace documents, §7 export), Spec 14 (§5 Settings, §6 Journal).
 
 | Rev | Change |
 |---|---|
+| 0.8 | **Astra r2** (I007 follow-up CF-006, CF-007, CF-008 and the id-privacy note, 2026-12-17). `config_id` covers everything that decides resolution (calibration present, blocking problems, sensor function, allow-listed name, normalised `differential`); `differential` defined once (absent in a library entry = 0; anything but 0/1 unresolved); a tie of different configurations is a barrier to bracketing, not dropped; sensor ids kept only when on the app's list of Dynon library ids, else as a digest. |
 | 0.7 | **Fourth review** (Claude I007-CL3-001…006, Gemini R5-01/02, 2026-12-17). Exception to principle 2 stated (the warning replaces today's info diagnostic, with or without a configuration); warnings SkyView-only; profile field defined in Spec 01 §6.3 with OM citation; *Plain entry* never qualified and shown as such on fuel-pressure results; library `name` allow-listed; accepted risk of the MAP precondition recorded; implementation of §5 gated on the Dynon recording-time and identity fixes. |
 | 0.6 | **Fuel-pressure reference warnings** (owner, 2026-12-17). Required on Rotax iS profiles, absent elsewhere (UL Power), not silenceable by limit filters. §6.3: a warning when the data shows fuel pressure was not logged relative to manifold pressure (with or without a configuration), and when the configuration's fuel sender uses the plain entry. Values unchanged. |
 | 0.5 | **Third review** (Claude I007-CL2-001…007, Gemini r4; owner decisions 2026-12-17). **A:** FUEL-1 can be qualified on any SkyView installation whose configuration shows exactly one analog fuel-pressure sender and a manifold-pressure source, found by sensor type, not pin. **B:** configuration never changes a fuel-pressure value: older plain-entry flights stay as they are today, and a plain entry is reported as such, because those flights are how the owner found the misconfigured sender. The owner's sender on `c37_p8` confirmed. Prerequisites on recording time and identity recorded; before/after counts required; `exported_at` editable on an existing observation. |
@@ -80,10 +81,13 @@ interface AircraftConfiguration {        // the definition; immutable
   assignments: Array<{
     block: "ems1" | "ems2";
     slot: string;                        // "c37_p8", "can_gen_fuelp", …
-    sensor_id?: string;                  // the .sfg id, only when it matches a library entry
+    sensor_id?: string;                  // the .sfg id, only when it matches a library entry AND is on the
+                                         // app's list of known Dynon library ids (shipped with the app)
+    sensor_digest?: string;              // otherwise: sha-256 of the id text, never the text
     sensor?: SensorDefinition;           // that entry: function, library name only if in the allow-list
                                          // (FUEL, MAP, OIL, COOLNT, VOLTS, AMPS — else dropped),
-                                         // min/max, resolution, round, polynomial and resistance fields, differential
+                                         // min/max, resolution, round, polynomial and resistance fields,
+                                         // differential: 0 | 1, normalised (below)
   }>;
   problems: ProblemCode[];               // codes only, never text from the files
 }
@@ -100,14 +104,22 @@ interface ConfigObservation {            // one per distinct export imported
 type ProblemCode = "UNKNOWN_SENSOR_ID" | "DUPLICATE_SLOT" | "MALFORMED_BLOCK" | "USER_CAL_PRESENT";
 ```
 
-`config_id` is the sha-256 of a canonical text: one line per assignment, sorted by (`block`,
-`slot`), giving `block`, `slot`, `sensor_id` (or `-` when it matches no library entry, so two
-configurations differing only in unmatched ids share a `config_id`; both resolve nothing for
-those slots) and the sensor's numeric fields, each number
-written in its shortest exact decimal form. Labels and names are not part of it (they are not
-stored), so renaming a gauge does not create a definition. Firmware, alarms, colour ranges, meters and every other setting are outside it, so
-an alarm-only or meter-only change is the same configuration: a new observation, not a new
-definition. Two exports of the same subset are one definition with two observations.
+`config_id` is the sha-256 of a canonical text that contains **everything that decides
+resolution** and nothing else: a header line with the sorted blocking problem codes
+(`USER_CAL_PRESENT`, `MALFORMED_BLOCK`, `DUPLICATE_SLOT`; `-` when none), then one line per
+assignment, sorted by (`block`, `slot`), giving `block`, `slot`, `sensor_id` (or its digest, or
+`-` when it matches no library entry), the sensor's `function`, its allow-listed library name
+(or `-`), the normalised `differential`, and the numeric fields, each number in its shortest
+exact decimal form. Labels, user calibration contents, firmware, alarms, colour ranges and
+meters are outside it: renaming a gauge or editing an alarm keeps the `config_id` (a new
+observation), while adding a user calibration, or anything that changes whether an
+assignment resolves, makes a new definition. Two exports of the same subset are one definition
+with two observations.
+
+**`differential`, defined once.** In a library entry, the field absent means **0** (plain): the
+Dynon library writes `differential=1` only on DIFF entries (inventory: every plain entry omits
+it). `0` and `1` are taken as written. Any other value makes the assignment unresolved
+(`MALFORMED_BLOCK`). §6.1 and §6.3 read only this normalised value.
 
 `exported_at` is never inferred from a file name or the file's modification time. The import
 dialog may offer the modification time as an editable default that the pilot confirms; until
@@ -122,10 +134,11 @@ gets `USER_CAL_PRESENT`: user calibrations are not read in this revision, so eve
 of that configuration is treated as unresolved (fail closed).
 
 **Privacy.** Only the fields above are stored: no labels, names or other free text, and a
-sensor id only when it matches a library entry (an unmatched one is recorded as
-`UNKNOWN_SENSOR_ID`, not its text). Problems are codes. The `.sfg` library ids are Dynon's
-part names. A test seeds marker text into labels, unknown ids, ignored settings and
-malformed blocks and checks that none appears in stored records, diagnostics or an anonymised
+sensor id only when it matches a library entry **and** is on the app's shipped list of known
+Dynon library ids; any other id is kept only as a digest (matching two supplied files cannot
+show that a string is a manufacturer's part name). An unmatched id is `UNKNOWN_SENSOR_ID`.
+Problems are codes. A test seeds marker text into labels, unknown ids, the same invented id in
+both files, ignored settings and malformed blocks and checks that none appears in stored records, diagnostics or an anonymised
 workspace export.
 
 ## 4. Where it lives
@@ -142,7 +155,10 @@ The original files are not stored.
 
 Observations of one aircraft group are ordered by `exported_at` (UTC). Observations without it
 take no part in automatic ordering. Two observations with the same `exported_at` count as one
-point if their `config_id`s are equal; if they differ, both are left out of ordering.
+point if their `config_id`s are equal. If they differ, that minute is a **barrier**: it stays in
+the ordering as a point whose configuration is disputed, so no recording is bracketed across it
+(A at 0, A and B at 10, A at 30: a recording at 15–20 is *unknown*, not bracketed by the outer
+A's) until an undisputed adjacent pair exists or the pilot assigns it.
 
 A recording is placed by its start and end in UTC from its **recorded** timestamps (Spec 01
 §6.5). **Prerequisites** (Dynon recording time and identity): a SkyView start time counts as
@@ -224,7 +240,7 @@ DIFF entry subtracts that source; the owner's evidence is that it does on his in
 
 | Otherwise | FUEL-1 state |
 |---|---|
-| Configuration applies but a precondition fails, or the assignment is unresolved (`USER_CAL_PRESENT`, unknown sensor, no `differential` field) | **Unverified** |
+| Configuration applies but a precondition fails, or the assignment is unresolved (`USER_CAL_PRESENT`, unknown sensor, malformed `differential`) | **Unverified** |
 | Workspace has a configuration; applicability unknown or conflicting | **Unverified** |
 | Workspace has no configuration | none — no marking (§2) |
 
@@ -259,7 +275,7 @@ installed.
 | Code | Severity | When | Message (gist) |
 |---|---|---|---|
 | `FUEL_PRESS_NOT_MANIFOLD_REFERENCED` | warning | The data inference for the recording is `outside_air` — with or without a configuration (replaces today's info-level `FUEL_PRESS_REFERENCED_TO_MAP`) | Fuel pressure moves with manifold pressure, so it was logged against outside air, not manifold pressure. The SkyView sensor entry is probably the plain one; the DIFF entry is the documented setting for this engine. Shown here corrected to manifold reference; the logged value is kept. |
-| `FUEL_SENSOR_ENTRY_PLAIN` | warning | The applicable configuration's fuel sender (§6.1) uses a plain entry (`differential` absent or 0) | The aircraft's configuration uses the plain entry for the fuel-pressure sender, so fuel pressure is logged against outside air. The DIFF entry is the documented setting for this engine. |
+| `FUEL_SENSOR_ENTRY_PLAIN` | warning | The applicable configuration's fuel sender (§6.1) uses a plain entry (normalised `differential` = 0, §3) | The aircraft's configuration uses the plain entry for the fuel-pressure sender, so fuel pressure is logged against outside air. The DIFF entry is the documented setting for this engine. |
 
 **Not hidden for a Rotax iS, not invented for others.** The engine profile field
 (`fuel_press_reference: "manifold"`) is required in the 912iS, 915iS and 916iS profiles, and a
@@ -301,10 +317,17 @@ imports show nothing new.
 6. Applicability: bracketed; before-only; after-only; change between neighbours; A, B, A; tied
    and missing `exported_at`; a recording spanning an export; a recording dated only by its file
    name; pilot assignment (frozen set, and a flight removed from it) and conflict — each gives
-   the §5 state.
+   the §5 state. A disputed tie (A at 0, A and B at 10, A at 30; recording at 15–20) is
+   *unknown*, in both import orders; an equal-`config_id` tie collapses to one point.
 6a. A workspace without a configuration: every SkyView value and limit result identical to the
    current release, no marking; the only diagnostic change is §6.3's warning on Rotax iS
    `outside_air` recordings.
+6b. Definitions: the same assignments with and without a non-empty user calibration give two
+   `config_id`s (both import orders, and after reopening); no automatic bracket across the change;
+   the calibrated observation resolves nothing. A gauge rename or alarm edit keeps the `config_id`.
+6c. `differential`: absent, 0, 1 and an invalid value, each against §6.1 and §6.3 on a supported
+   profile — absent and 0 give *Plain entry* and its warning, 1 *Qualified*, invalid
+   *Unverified*; fuel-pressure values unchanged.
 7. Binding: a resolved column; an unbound column; a fallback between two columns bound to the
    same input (resolves — the owner's logs have such rows: the second fuel column alone);
    a fallback between columns bound to different inputs (does not resolve); an unknown sender.
