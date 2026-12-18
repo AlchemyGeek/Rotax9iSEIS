@@ -335,3 +335,23 @@ def test_an_upload_keeps_a_flight_left_out_of_the_baseline_out(isolated_packaged
     assert left_out not in _fleet_ids(ctx["workspace_dir"])
     up("log_20260101_120000_TEST.csv", _flying_log_bytes())
     assert left_out not in _fleet_ids(ctx["workspace_dir"]) and len(_fleet_ids(ctx["workspace_dir"])) == 1
+
+
+def test_promoted_digest_id_is_not_reused_for_an_ambiguous_prefix(isolated_packaged_home):
+    ctx = host.new_context(log_sources=ws.DISK, emit_progress=lambda s, u: None, deliver_file=lambda p, n: str(p))
+    host.dispatch("create_workspace", {"name": "identity", "engine_model": "912iS"}, ctx)
+
+    def upload(day, rows):
+        files = [{"content": _csv(rows), "filename": _name(day)}]
+        return host.dispatch("import_files", {"files": files}, ctx)["results"][0]
+
+    upload(10, A)
+    upload(11, B)
+    short = upload(12, C)
+    assert short["classification"] == "new"
+    third = C + [r.replace(",6.5,", ",8.5,") for r in A[len(C):]]
+    promoted = upload(13, third)
+    assert promoted["classification"] == "updated" and promoted["flight_id"] == short["flight_id"]
+    again = upload(14, C)
+    assert again["classification"] == "new" and again["flight_id"] != short["flight_id"]
+    assert upload(15, C)["flight_id"] == again["flight_id"]

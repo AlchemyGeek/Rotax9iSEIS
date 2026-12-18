@@ -152,6 +152,14 @@ export interface FlightAnalysis {
     meters?: HourMeter[];
     /** #8 (Spec 01 v0.36): absent from analyses before 1.3.3. */
     sampling?: Sampling;
+    /** SkyView native bounds. Missing or unplaced recordings have no verified UTC interval. */
+    recording_time?: {
+      time_source: "gps" | "system_time" | "neighbour" | "file_name";
+      date_source: "gps" | "file_name";
+      start_recorded: boolean;
+      start_utc: string | null;
+      end_utc: string | null;
+    };
     engine_hours_end: number | null;
     airport_hint: string | null;
     aircraft: { ident: string | null; system_id: string | null };

@@ -1062,6 +1062,7 @@ def _load_dynon(data: bytes, filename: str, max_fill_gap_s: float,
         s, unit_name = max(units, key=lambda u: int(counts[u[0]]))
     anchors = _session_anchors(p, base)
     anchor, time_source = anchors[s]
+    date_source = _session_date_sources(p, base)[s]
     df = _dynon_session_frame(p, s, anchor, max_fill_gap_s)
 
     _apply_channel_assignments(df, channel_assignments)
@@ -1101,6 +1102,12 @@ def _load_dynon(data: bytes, filename: str, max_fill_gap_s: float,
             "cadence_s": float(st.diff().median()) if len(st) > 1 else None,
             "time_source": time_source,
             "clock_inferred": time_source not in ("gps", "system_time"),
+            # A neighbouring GPS date does not establish the zone of System Time.
+            # Keep the native bounds, including fractions lost on the chart grid.
+            "date_source": date_source,
+            "start_recorded": time_source == "gps",
+            "start_utc": (anchor + pd.Timedelta(seconds=float(st.min()))).isoformat() + "Z" if time_source == "gps" else None,
+            "end_utc": (anchor + pd.Timedelta(seconds=float(st.max()))).isoformat() + "Z" if time_source == "gps" else None,
             "recording": dynon_version(data, unit_name),
             "can_temp_unit": p.can_temp_unit, "can_temp_unit_source": p.can_temp_unit_source,
             "fuel_press_reference": df.attrs.get("fuel_press_reference", ("unknown", {}))[0],
