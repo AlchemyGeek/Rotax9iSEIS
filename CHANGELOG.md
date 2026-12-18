@@ -15,6 +15,70 @@ flights whose stored result predates the running engine. Web-only changes don't 
 
 ---
 
+## 1.2.5 — December 18, 2026
+
+**Records from another server: Claude reads your maintenance tracker beside EIS** (Spec 18 v0.1–v0.3;
+Spec 16 v1.24–v1.31, D21), three fixes to Google Drive sync and Settings, and research paper
+Edition 0.5.
+
+**Existing workspaces:** the engine version stays **1.2.4** — nothing stored changes and Sync offers
+no re-analysis. The extension and the server mode gain one tool; the website's pages change only
+in the Drive and Settings fixes below. The extension's bundle keeps version 1.2.4 (it follows the
+engine): install this release's `.mcpb` over the old one to get the new tool.
+
+### Records from another server (Spec 18, Spec 16 D21, §3.11 RN1–RN8, §3.12 RV1–RV5)
+
+- **A records server beside EIS.** When Claude Desktop also has a maintenance-records MCP server
+  connected — SlingologyMX, or any other — Claude uses it in an investigation for what EIS cannot
+  know: when a service bulletin was done, a part replaced, firmware loaded. EIS does not call that
+  server and stores nothing from it except what Claude writes to the aircraft's notes.
+- **Spec 18, Records servers** — what such a server should offer: owner-only access over OAuth, a
+  description of its record types, listing by date range, text search and fetch by id, bounded
+  pages; an equipment item's current version is current, not history. SlingologyMX is the
+  reference shape, not a requirement: the guide asks for these capabilities, never for tool
+  names (v0.3). `docs/specs/mx-records-server.md` is the companion page for the MX authors.
+- **New tool `aircraft_note_append`** (both hosts; **37 tools**). Appends one dated, sourced line,
+  `- <date> — <text> (<source>)`, under `## Timeline` in the aircraft's `notes.md` (the heading is
+  made at the end if absent). Never edits or removes; the same line twice is written once. Date,
+  text and source are required.
+- **Before/after** finds the change's date on a records server when one is connected, cites the
+  record in *Scope* and *How this was done* (never in *Findings*), and copies the fact into the
+  notes' Timeline, its source the server's name and the record's own id (*SlingologyMX record 142*).
+- **The guide** tells Claude to read a server's record types first and to treat an equipment
+  version as current, not history.
+- **Acceptance 27 and 28** pass against two differently shaped stub servers (SlingologyMX's shape
+  and a *Hangar Logbook* with other tool names and fields), run in a Desktop-shaped harness and
+  over stdio; the scripted run picks each tool by its description. The owner's Claude Desktop run
+  of *Before/after* with SlingologyMX beside the extension confirmed it (RN1–RN8, RV1–RV5).
+
+### Google Drive sync and Settings
+
+- **A sync outlives the Settings page** (Spec 14 v0.28). Leaving Settings while a sync runs no
+  longer loses its progress: coming back shows the strip with its elapsed time, then the summary,
+  and the header shows a *Google Drive…* indicator on every page while it runs.
+- **Change data location with Drive on** (Spec 02 v0.29, Spec 17 v0.11) sends pending changes
+  before copying, pulls the open workspace once the new folder is open, and says afterwards that
+  the old copy is still linked to Drive and must not be opened with EIS again (the extension
+  included).
+- **Settings → Aircraft: documents folders save on Add and Remove** (Spec 16 v1.24). A folder added
+  used to be kept only after a separate *Save folders*; leaving the page dropped it. *Save folders*
+  is gone; a refused path stays in the box with the error.
+
+### Documentation
+- **Research paper, Edition 0.5** (`docs/ROTAX 91XiS Engine Data Analytics.md`, also on the
+  documentation site): 65 flights re-derived from engine 1.2.4 analyses; new sections on what a
+  logged channel is (G3X and AXIS manifold pressure), Investigations and how far to trust them,
+  and the take-off rpm and manifold-pressure cycle; ECO/POWER observed on throttle-logged
+  flights; the take-off MAP model and fuel pressure re-read. No change to the engine or the app.
+- **Take-off rpm readings withdrawn** from the paper, Specs 01, 06, 09, 10 and 16 and the topic
+  register: per-aircraft counts and magnitudes are no longer quoted. Wording only; rules, caps and
+  tests unchanged.
+- The tool and prompt references cover `aircraft_note_append` and the records-server step;
+  *Research investigations* gains *Other records*. Research-paper section pointers corrected
+  (stratification §6.2, fuel quantity §7.7).
+
+---
+
 ## 1.2.4 — December 11, 2026
 
 **Google Drive sync: a workspace on every computer you use** (Spec 17 v0.1–v0.10; Spec 14 v0.24–v0.27,
@@ -102,12 +166,6 @@ home page, *Logs, flights and workspaces*, export and import, documents, the set
 the glossary and the privacy policy mention sync. *Install the extension* describes the data
 folder setting as a starting point; the OM limits page names the take-off power time limit per
 engine; *Phases of flight* describes ground speed and the taxi-in.
-
-- **Research paper, Edition 0.5** (`docs/ROTAX 91XiS Engine Data Analytics.md`, also on the
-  documentation site): 65 flights re-derived from engine 1.2.4 analyses; new sections on what a
-  logged channel is (G3X and AXIS manifold pressure), Investigations and how far to trust them,
-  and the take-off rpm and manifold-pressure cycle; ECO/POWER observed on throttle-logged
-  flights; the take-off MAP model and fuel pressure re-read. No change to the engine or the app.
 
 ---
 
