@@ -427,6 +427,7 @@ class _DynonParse:
     row_hashes: np.ndarray = field(repr=False, default=None)
     header_hash: str = ""
     # Issue 23. Parallel metadata only, excluded from identity and analytical frames.
+    blank_lines: tuple[int, ...] = field(repr=False, default=())
     physical_lines: np.ndarray = field(repr=False, default=None)
     status_text: np.ndarray = field(repr=False, default=None)
 
@@ -480,8 +481,10 @@ def _parse_dynon_bytes(data: bytes) -> _DynonParse:
     n_fields, n_commas = len(header), header_line.count(",")
     good, dropped = [], 0
     ordinals = []
+    blanks = []
     for ordinal, line in enumerate(lines[1:], 1):
         if not line.strip():
+            blanks.append(ordinal)
             continue
         # The common case is decided by counting commas; anything else
         # (a quoted comma, a cut-off row) is parsed properly.
@@ -547,6 +550,7 @@ def _parse_dynon_bytes(data: bytes) -> _DynonParse:
                          can_temp_unit_source=unit_source, rows=rows, row_hashes=hashes[~spike.to_numpy()],
                          header_hash=hashlib.sha256(header_line.encode()).hexdigest())
     if raw_status is not None:
+        parsed.blank_lines = tuple(blanks)
         parsed.physical_lines = ordinals[~spike.to_numpy()]
         parsed.status_text = raw_status[~spike.to_numpy()]
     return parsed

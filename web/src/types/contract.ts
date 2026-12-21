@@ -188,6 +188,8 @@ export interface EngineStatusRow {
   continuous: boolean;
   selection: string | null;
   session_s?: number;
+  source_record?: number;
+  recorded_gps?: string | null;
   rpm?: number | null;
   throttle?: number | null;
   map_inhg?: number | null;

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { EngineStatusPage, EngineStatusRow } from "../types/contract";
-import { appendPage, bitAt, clusters, type Overview } from "../lib/statusStrip";
+import { appendPage, bitAt, clusters, interpretRuns, type Overview } from "../lib/statusStrip";
 import type { Timeline } from "../lib/useTimeline";
 import { TimelinePanel } from "./TimelinePanel";
 import { EngineStatus } from "./EngineStatus";
@@ -46,7 +46,10 @@ it("preserves page-cut edges once and leaves gaps unfilled", () => {
 it("leaves the chart alone without support, starts off and reads only the selected bracket", async () => {
   const engineStatusSamples = vi.fn().mockResolvedValueOnce(page([before],"next"))
     .mockResolvedValueOnce(page([changed,returned]))
-    .mockResolvedValueOnce(page([{ ...before, rpm: 3100 }, { ...changed, rpm: 3250 }]));
+    .mockResolvedValueOnce(page([
+      { ...before, rpm: 3100, ordinal: 12, source_record: 10, recorded_gps: "2025-01-01 12:00:03" },
+      { ...changed, rpm: 3250, ordinal: 13, source_record: 11, recorded_gps: "2025-01-01 11:59:46" },
+    ]));
   const source = { client: { engineStatusSamples }, flightId: "fixture" };
   const { rerender } = render(<EngineStatus {...props}>Analog</EngineStatus>);
   expect(screen.queryByRole("checkbox")).toBeNull();
@@ -60,9 +63,23 @@ it("leaves the chart alone without support, starts off and reads only the select
   expect(engineStatusSamples).toHaveBeenLastCalledWith("fixture", { selection: "edge" });
   expect(screen.getByText(/Recorded change/).textContent).toContain("09:10:02 EST");
   expect(screen.getByText("3250")).toBeTruthy();
+  const values = (label: string) => Array.from(screen.getByText(label).parentElement!.querySelectorAll("td"), td => td.textContent);
+  expect(values("Recorded GPS")).toEqual(["2025-01-01 12:00:03", "2025-01-01 11:59:46"]);
+  expect(values("CSV record")).toEqual(["10", "11"]);
+  expect(values("Line after header")).toEqual(["12", "13"]);
   expect(screen.getByText("Analog")).toBeTruthy();
   expect(document.body.textContent).not.toMatch(/ECO|POWER/);
-  fireEvent.click(screen.getByRole("checkbox"));
+  const toggle = screen.getByRole("checkbox", { name: "Infer engine mode" });
+  fireEvent.click(toggle);
+  expect(screen.getByText(/Recorded change/).textContent).toContain("Inferred ECO → POWER");
+  expect(screen.getByText(/No manufacturer validation/)).toBeTruthy();
+  expect(screen.getByRole("combobox").textContent).toContain("Inferred POWER → ECO");
+  expect(screen.getByText("3250")).toBeTruthy();
+  fireEvent.click(toggle);
+  expect(document.body.textContent).not.toMatch(/ECO|POWER/);
+  expect(engineStatusSamples).toHaveBeenCalledTimes(3);
+  expect(navigate).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("checkbox", { name: /Experimental/ }));
   expect(screen.queryByText(/Recorded change/)).toBeNull();
 });
 
@@ -94,6 +111,8 @@ it("keeps the strip for a retry, displays session time and handles absent EGT un
   expect(await screen.findByText(/again to retry/)).toBeTruthy();
   pick();
   expect(await screen.findByText("52.25")).toBeTruthy();
+  expect(screen.getByText("Recorded GPS").parentElement?.textContent).toBe("Recorded GPS——");
+  expect(screen.getByText("CSV record").parentElement?.textContent).toBe("CSV record——");
   expect(screen.getByText(/unit unknown/)).toBeTruthy();
   pick();
   expect(await screen.findByText(/Evidence unavailable/)).toBeTruthy();
@@ -122,4 +141,49 @@ it("keeps the chart zoom independent of visible-window feedback before opt-in", 
   rerender(panel(30));
   expect(screen.getByText("Chart zoom [10,90]")).toBeTruthy();
   expect(engineStatusSamples).not.toHaveBeenCalled();
+});
+
+
+function interpret(rows: EngineStatusRow[]) {
+  const view: Overview = { lastOrdinal: 0, spans: [], changes: [] };
+  for (const row of rows) appendPage(view, [row]); // every boundary is a page cut
+  interpretRuns(view.spans);
+  return view;
+}
+
+it("infers only complete supported cycles and preserves adjacent short cycles", () => {
+  const v = interpret([before, changed, returned, sample(4, false, "down"), sample(5, true, "up")]);
+  expect(v.spans.map(s => s.inferred)).toEqual(["ECO", "POWER", "ECO", "POWER", "ECO"]);
+  expect(v.changes.map(c => c.selection)).toEqual(["edge", "return", "down", "up"]);
+  expect(bitAt(v.spans, 1.5)).toBe("unknown");
+  for (const partial of [[before, changed], [changed, returned]]) {
+    expect(interpret(partial).changes[0].interpretation).toMatch(/incomplete/);
+  }
+});
+
+it("retains lane-loss markers without pairing through the unknown interval", () => {
+  const loss: EngineStatusRow = { ...sample(3, false), continuous: false, state: "unknown", reason: "lane_uncertain" };
+  for (const lead of [[before, changed], [before]]) {
+    const v = interpret([...lead, { ...loss, ordinal: lead.length + 1 },
+      { ...sample(lead.length + 2, false), continuous: false }, sample(lead.length + 3, true, "up")]);
+    expect(v.changes).toHaveLength(lead.length);
+    expect(v.changes.every(c => c.interpretation === "Ambiguous · lane data loss")).toBe(true);
+    expect(v.spans.every(s => !s.inferred)).toBe(true);
+  }
+});
+
+it("keeps tach loss, clock breaks, alternate words and mixed runs ambiguous", () => {
+  const shutdown = interpret([before, changed, sample(3, false),
+    { ...sample(4, false), continuous: false, state: "unknown", reason: "tach_unavailable" }]);
+  expect(shutdown.changes[0].interpretation).toMatch(/Ambiguous.*tach lost/);
+  const gap = interpret([before, changed, { ...sample(3, false), continuous: false }, sample(4, true, "up")]);
+  expect(gap.changes.every(c => c.interpretation?.includes("incomplete"))).toBe(true);
+  const alternate = [before, changed, returned].map(s => ({ ...s, word: s.word! - 4 }));
+  const mixed = [before, changed, { ...sample(3, false), word: 0x00400005 }, sample(4, true, "up")];
+  for (const rows of [alternate, mixed]) {
+    const v = interpret(rows);
+    expect(v.changes).toHaveLength(2);
+    expect(v.changes.every(c => c.interpretation?.includes("other status word"))).toBe(true);
+    expect(v.spans.every(s => !s.inferred)).toBe(true);
+  }
 });

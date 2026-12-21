@@ -1,4 +1,6 @@
 """Read-only native SkyView bit 1 evidence (Spec 01 §8.6.2). No mode inference."""
+from bisect import bisect_left
+from datetime import datetime
 import hashlib
 import math
 
@@ -18,6 +20,17 @@ def _number(value):
     except (TypeError, ValueError):
         return None
     return n if math.isfinite(n) else None
+
+
+def _recorded_gps(value):
+    # Evidence only. Do not attach a zone, correct clock jumps or use the anchor.
+    if not isinstance(value, str) or len(value) != 19:
+        return None
+    try:
+        stamp = datetime.strptime(value, "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return None
+    return value if stamp.isoformat(sep=" ") == value else None
 
 
 def _reason(word, tach, lanes):
@@ -76,7 +89,7 @@ def page(data, name, root, fid, limit, cursor=None, selection=None):
     first = max(0, offset - 1)
     columns = ["TACH (CAN)", *loader.DEVICE_WORDS.values()]
     if detail:
-        columns.extend(["THROTTLE (CAN)", "Manifold Pressure (inHg)", "FLOW (CAN)",
+        columns.extend(["GPS Date & Time", "THROTTLE (CAN)", "Manifold Pressure (inHg)", "FLOW (CAN)",
                         *(f"EGT {n} (CAN)" for n in range(1, 5))])
     records = parsed.frame.iloc[positions[first:stop]][parsed.frame.columns.intersection(columns)]
     samples = []
@@ -98,7 +111,10 @@ def page(data, name, root, fid, limit, cursor=None, selection=None):
                    raw=raw[:32], truncated=len(raw)>32, word=word, parse=parse,
                    state=state, reason=reason, continuous=False, selection=None)
         if detail:
-            row.update(session_s=float(t), rpm=tach, throttle=_number(record.get("THROTTLE (CAN)")),
+            ordinal = row["ordinal"]
+            row.update(source_record=ordinal - bisect_left(parsed.blank_lines, ordinal),
+                       recorded_gps=_recorded_gps(record.get("GPS Date & Time")),
+                       session_s=float(t), rpm=tach, throttle=_number(record.get("THROTTLE (CAN)")),
                        map_inhg=_number(record.get("Manifold Pressure (inHg)")),
                        flow_gph=_number(record.get("FLOW (CAN)")), lanes=lanes,
                        egt=[_number(record.get(f"EGT {n} (CAN)")) for n in range(1, 5)])
