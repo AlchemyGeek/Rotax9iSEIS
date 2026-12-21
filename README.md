@@ -31,7 +31,11 @@ own flight, a rolling download that repeats or extends earlier flights never dup
 the Rotax ECU's CAN readings are preferred. It also takes a flight's local time from its
 airports' time zones instead of the longitude, so a flight from Sarasota (KSRQ) is in Eastern
 time and its arrival in the arrival airport's zone. Existing flights are offered re-analysis once;
-see `CHANGELOG.md`. 1.2.4 added **Google Drive sync**: turn it on for a workspace and it stays up to date
+see `CHANGELOG.md`. Upstream 1.2.5 lets Claude use your **maintenance tracker** in an investigation: with a
+records server such as SlingologyMX connected in Claude Desktop beside EIS, *Before/after* finds
+when the work was done, cites the record and copies the date into your aircraft's notes. It also
+keeps a Google Drive sync visible after you leave Settings and saves documents folders as soon as
+you add or remove one. No re-analysis. 1.2.4 added **Google Drive sync**: turn it on for a workspace and it stays up to date
 on every computer and browser you use — the app in the browser, the local server and the Claude
 Desktop extension — through a `SlingologyEIS` folder in your own Google Drive. Off until you turn
 it on for each workspace; EIS sees only the files it creates there. It also labels the taxi-in
@@ -181,7 +185,7 @@ flight — takes a scientist's loop: look at one flight, then across all of them
 mechanism, rule out the alternatives, say what it means. 1.1.0 gives that loop to your own Claude.
 
 **How it works.** *Claude investigates; EIS measures.* The Claude Desktop extension runs the EIS
-engine on your computer and exposes it to Claude as 36 tools: your flights (with routes and
+engine on your computer and exposes it to Claude as 37 tools: your flights (with routes and
 names), slices of them, the four deterministic questions (*is this signal cycling? do these two
 move together? are these groups different? which slice is unusual?*), a sandboxed Python bench
 with the `eis` library, your aircraft record and notes, and the manuals and maintenance records
@@ -189,6 +193,12 @@ with the `eis` library, your aircraft record and notes, and the manuals and main
 writes what it finds as a Jupyter notebook in your workspace; the Research page renders it with
 live flight charts, and it opens and runs unchanged in JupyterLab. Nothing is sent anywhere except
 Claude Desktop's own conversation with Anthropic; EIS stores nothing outside your data folder.
+
+**Other records.** If Claude Desktop also has a maintenance-records server connected (SlingologyMX,
+or any server that lists, searches and fetches records), Claude uses it for dates EIS cannot know —
+when a bulletin was done, a part replaced — cites the record in the notebook, and writes the fact as
+one dated, sourced line in your aircraft's notes, so later investigations know it too. EIS never
+calls that server itself; Spec 18 (`docs/specs/18-records-servers.md`) describes what it should offer.
 
 **The loop in the app.**
 
