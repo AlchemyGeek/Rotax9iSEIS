@@ -17,6 +17,7 @@ import type {
   ExclusionsResult,
   ChangedSetting,
   HostCapabilities,
+  EngineStatusPage,
   StorageUsage,
   LogChannelRow,
   LogSourceFormat,
@@ -160,6 +161,7 @@ export interface EngineClient {
   getFleet(includePressureCounts?: boolean): Promise<FleetAnalysis>;
   rebuildFleet(): Promise<FleetAnalysis>;
   /** With `window`, that stretch of the flight in full detail (Spec 07 §11.3). */
+  engineStatusSamples(flightId: string, request: { cursor?: string; selection?: string }): Promise<EngineStatusPage>;
   laneSamples(flightId: string, start: number, end: number, offset: number): Promise<import("../types/contract").LaneSamples>;
   getFlightSeries(flightId: string, channels: string[], window?: SeriesWindowRange): Promise<SeriesResult>;
 
@@ -515,6 +517,10 @@ export class LocalServerClient implements EngineClient {
 
   rebuildFleet() {
     return this.rpc<FleetAnalysis>("rebuild_fleet", {});
+  }
+
+  engineStatusSamples(flightId: string, request: { cursor?: string; selection?: string }) {
+    return this.rpc<EngineStatusPage>("engine_status_samples", { flight_id: flightId, limit: 1000, ...request });
   }
 
   laneSamples(flightId: string, start: number, end: number, offset: number) {

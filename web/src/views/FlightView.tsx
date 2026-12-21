@@ -740,6 +740,9 @@ export function FlightView() {
               </section>
             )}
             <TimelinePanel
+              status={caps?.features.engine_status_bit && !usingFixture && flightId && lanes &&
+                flightAnalysis.flight_id === flightId && engineProfileId === "912iS"
+                ? { client, flightId, key: flightAnalysis.analysis_key } : undefined}
               tl={tl}
               phases={flightAnalysis.phases}
               availableChannels={pickableChannels(flightAnalysis.available_channels, flightAnalysis.provenance.channel_assignments)}

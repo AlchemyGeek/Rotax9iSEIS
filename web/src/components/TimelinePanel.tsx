@@ -1,4 +1,5 @@
 import type React from "react";
+import { EngineStatus, type StatusSource } from "./EngineStatus";
 import type { Phase } from "../types/contract";
 import type { Timeline } from "../lib/useTimeline";
 import { ChannelTimeline, type EventMarker } from "./ChannelTimeline";
@@ -18,9 +19,10 @@ const ZOOM_BUTTON: React.CSSProperties = {
 // picker, the chart with phase tint (and, on a flight, event markers) and
 // the phase caption. Shared by Flight view and Log preview.
 export function TimelinePanel({
-  tl, phases, availableChannels, startUtc, startLocal = null, tz = null, hasPhaseWarning, markers, worst, emptyText, below,
+  tl, status, phases, availableChannels, startUtc, startLocal = null, tz = null, hasPhaseWarning, markers, worst, emptyText, below,
 }: {
   tl: Timeline;
+  status?: StatusSource & { key: string };
   phases: Phase[];
   availableChannels: string[] | null | undefined;
   startUtc: string | null;
@@ -151,6 +153,8 @@ export function TimelinePanel({
               {unavailableActiveLabels.join(", ")} not recorded in this log.
             </div>
           )}
+          <EngineStatus key={status?.key} source={status} window={visibleWindow} fullEnd={tl.fullEnd}
+            startLocal={startLocal} tz={tz} navigate={tl.navigateTo}>
           <ChannelTimeline
             series={tl.series}
             activeChannels={tl.activeChannelIds}
@@ -162,6 +166,7 @@ export function TimelinePanel({
             markers={markers}
             worst={worst}
           />
+          </EngineStatus>
           {below}
         </>
       ) : (

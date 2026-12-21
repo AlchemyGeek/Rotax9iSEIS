@@ -426,6 +426,9 @@ class _DynonParse:
 
     row_hashes: np.ndarray = field(repr=False, default=None)
     header_hash: str = ""
+    # Issue 23. Parallel metadata only, excluded from identity and analytical frames.
+    physical_lines: np.ndarray = field(repr=False, default=None)
+    status_text: np.ndarray = field(repr=False, default=None)
 
     def session(self, s: int) -> pd.DataFrame:
         return self.frame.iloc[self.rows[s]]
@@ -476,13 +479,15 @@ def _parse_dynon_bytes(data: bytes) -> _DynonParse:
     header = next(csv.reader([header_line]))
     n_fields, n_commas = len(header), header_line.count(",")
     good, dropped = [], 0
-    for line in lines[1:]:
+    ordinals = []
+    for ordinal, line in enumerate(lines[1:], 1):
         if not line.strip():
             continue
         # The common case is decided by counting commas; anything else
         # (a quoted comma, a cut-off row) is parsed properly.
         if line.count(",") == n_commas or len(next(csv.reader([line]))) == n_fields:
             good.append(line)
+            ordinals.append(ordinal)
         else:
             dropped += 1
     df = pd.read_csv(io.StringIO("\n".join([header_line] + good)), dtype=str, low_memory=False)
@@ -491,7 +496,22 @@ def _parse_dynon_bytes(data: bytes) -> _DynonParse:
     hashes = np.fromiter((hashlib.sha256(line.encode()).digest() for line in good), dtype="V32")
     df = df.loc[:, [c for c in df.columns if not str(c).startswith("Unnamed:")]]
     df.columns = [str(c).strip() for c in df.columns]
+    status = "ENGINE STATUS (CAN)"
+    raw_status = None
+    if len(df) == len(good) and [c.strip() for c in header].count(status) == 1:
+        # Keep original text even for tokens pandas treats as NA. Never replace
+        # values in the shared frame or reconstruct ordinals after filtering.
+        if status in df:
+            raw_status = df[status].to_numpy(copy=True)
+            col = [c.strip() for c in header].index(status)
+            for i in np.flatnonzero(pd.isna(raw_status)):
+                cells = next(csv.reader([good[i]]))
+                raw_status[i] = cells[col] if len(cells) == n_fields else ""
     st = pd.to_numeric(df["Session Time"], errors="coerce")
+    if raw_status is not None:
+        kept = st.notna().to_numpy()
+        raw_status = raw_status[kept]
+        ordinals = np.asarray(ordinals)[kept]
     hashes = hashes[st.notna().to_numpy()]
     dropped += int(st.isna().sum())
     df = df[st.notna()].reset_index(drop=True)
@@ -526,6 +546,9 @@ def _parse_dynon_bytes(data: bytes) -> _DynonParse:
     parsed = _DynonParse(frame=df, sessions=sessions, dropped_rows=dropped, can_temp_unit=unit,
                          can_temp_unit_source=unit_source, rows=rows, row_hashes=hashes[~spike.to_numpy()],
                          header_hash=hashlib.sha256(header_line.encode()).hexdigest())
+    if raw_status is not None:
+        parsed.physical_lines = ordinals[~spike.to_numpy()]
+        parsed.status_text = raw_status[~spike.to_numpy()]
     return parsed
 
 
