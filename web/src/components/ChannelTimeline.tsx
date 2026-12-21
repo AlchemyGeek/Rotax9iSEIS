@@ -67,6 +67,11 @@ export interface EventMarker {
 // y-axis stays honest about being an index rather than a value scale.
 // The active-channel chip row / picker lives one level up (Spec 07 §8) —
 // this component only draws what's already been decided active.
+const cursorLabels = new Map([
+  ["lane_a_volts", "Lane A"], ["lane_b_volts", "Lane B"],
+  ["egt1_f", "EGT 1"], ["egt2_f", "EGT 2"], ["egt3_f", "EGT 3"], ["egt4_f", "EGT 4"],
+]);
+
 export function ChannelTimeline({ series, activeChannels, colorFor, phases, highlight, zoomWindow, onZoomChange, markers, worst }: Props) {
   // The chart registers its click listener once per mount.
   const current = useRef(markers);
@@ -179,9 +184,9 @@ export function ChannelTimeline({ series, activeChannels, colorFor, phases, high
             const point = nearestPoint(data, t);
             const real = point?.[2];
             if (real === null || real === undefined) continue;
-            const label = id === "lane_a_volts" ? "Lane A: " : id === "lane_b_volts" ? "Lane B: " : "";
+            const label = cursorLabels.get(id);
             lines.push(
-              `<div style="font-family:${fontMono};font-size:11px;color:${color};">${label}${real.toFixed(1)} ${unit}</div>`
+              `<div style="font-family:${fontMono};font-size:11px;color:${color};white-space:pre;">${real.toFixed(1)} ${unit}${label ? "  " + label : ""}</div>`
             );
           }
           return lines.join("");
