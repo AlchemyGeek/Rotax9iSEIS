@@ -1118,6 +1118,37 @@ async def op_set_channel_assignment(params: dict, ctx: dict) -> Any:
     return {"channels": (await _log_channel_rows(workspace_dir, _sources(ctx)))}
 
 
+async def op_engine_status_samples(params: dict, ctx: dict) -> dict:
+    """Spec 01 §7. Experimental raw evidence only, never stored."""
+    from . import engine_status
+    from .contract import engine_profile_ref
+
+    root = ctx["workspace_dir"]
+    fid = params.get("flight_id")
+    limit = params.get("limit", 200)
+    keys = [k for k in ("cursor", "selection") if k in params and not (k == "cursor" and params[k] is None)]
+    if (not isinstance(fid, str) or type(limit) is not int or not 1 <= limit <= 1000
+            or len(keys) > 1 or any(not isinstance(params[k], str) or not re.fullmatch(
+                r"[1-9][0-9]{0,18}\.[0-9a-f]{64}", params[k]) for k in keys)):
+        raise RpcError("BAD_PARAMS", "Invalid evidence request.")
+    if fid not in ws.list_flight_ids(root):
+        raise RpcError("NOT_FOUND", "Recording unavailable.")
+    fa = ws.load_flight_analysis(root, fid)
+    if not fa or not fa.lane_check_evidence:
+        return engine_status.unsupported("source")
+    profile = fa.provenance.get("engine_profile") or {}
+    expected = engine_profile_ref(load_engine_config("912iS"), "912iS")
+    if profile.get("id") != expected.id or profile.get("hash") != expected.hash:
+        return engine_status.unsupported("profile")
+    found = await ws.flight_bytes_async(root, fid, _sources(ctx))
+    if not found or unit_source_key(*found) not in fa.source_keys:
+        raise RpcError("NOT_FOUND", "Recording changed or unavailable.")
+    try:
+        return engine_status.page(*found, root, fid, limit, params.get("cursor"), params.get("selection"))
+    except ValueError as exc:
+        raise RpcError("NOT_FOUND", "Recording or evidence selection changed.") from exc
+
+
 async def op_lane_samples(params: dict, ctx: dict) -> dict:
     """A bounded page from the verified recording, never the resampled chart."""
     from .loader import dynon_lane_rows
@@ -4122,7 +4153,7 @@ _FEATURES = {
 
 def op_get_capabilities(params: dict, ctx: dict) -> Any:
     host = ctx.get("host", "server")
-    features = dict(_FEATURES[host])
+    features = dict(_FEATURES[host], engine_status_bit=True)
     # How folders are added follows the log sources the transport installed.
     factory = ctx.get("log_sources")
     if factory is not None:
@@ -4190,6 +4221,7 @@ _OPS: dict[str, Callable[[dict, dict], Any]] = {
     "get_fleet": op_get_fleet,
     "get_trends_panels": op_get_trends_panels,
     "lane_samples": op_lane_samples,
+    "engine_status_samples": op_engine_status_samples,
     "get_flight_series": op_get_flight_series,
     "rebuild_fleet": op_rebuild_fleet,
     "import_files": op_import_files,

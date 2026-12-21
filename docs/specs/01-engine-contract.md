@@ -1,7 +1,7 @@
 # Spec 01 — Engine Contract
 
 **Project:** SlingologyEIS web platform
-**Status:** Draft v0.41 — for review (v0.41: SkyView recording time, §6.5; v0.40: SkyView lane-check evidence, §8.6.1; v0.39: `lane_a_volts`, `lane_b_volts`; v0.38: `fuel_remaining_gal`; v0.37: aircraft configuration, Spec 19; v0.36: header.sampling, recording resolution; v0.35: engine_run_min from RPM; v0.34: named hour meters, §8.3.1; v0.33: `list_rule_occurrences`, every occurrence of one rule across the workspace — Spec 09 v0.24 §11.2, proposed; v0.32: a limit's events carry a level, and a limit may carry the OM's outer figure — Spec 09 v0.22 §6.9; v0.31: a finished notebook reopens on new analysis and keeps its earlier summaries; cruise DA and OAT in a flight's facts — Spec 16 v0.16; v0.30: §7's study operations agree with Spec 06 v1.1 and Spec 16 v0.13 — notebooks only, the hand-study operations and `.eisstudy` retired; the owner's marks and questions; v0.29: Investigations operations after Spec 16 v0.5, Session E, built on `research`; v0.28: Investigations operations, §7, Spec 16 v0.3, built on `research`; v0.27: Research operations, §7, Spec 06 v0.3, built on `research`; v0.23–0.26: Garmin AXIS log sources, §6.5; v0.25 implemented on `main`)
+**Status:** Draft v0.42 — On-demand SkyView status bit 1 evidence (§7, §8.6.2) (#23). v0.41 — for review (v0.41: SkyView recording time, §6.5; v0.40: SkyView lane-check evidence, §8.6.1; v0.39: `lane_a_volts`, `lane_b_volts`; v0.38: `fuel_remaining_gal`; v0.37: aircraft configuration, Spec 19; v0.36: header.sampling, recording resolution; v0.35: engine_run_min from RPM; v0.34: named hour meters, §8.3.1; v0.33: `list_rule_occurrences`, every occurrence of one rule across the workspace — Spec 09 v0.24 §11.2, proposed; v0.32: a limit's events carry a level, and a limit may carry the OM's outer figure — Spec 09 v0.22 §6.9; v0.31: a finished notebook reopens on new analysis and keeps its earlier summaries; cruise DA and OAT in a flight's facts — Spec 16 v0.16; v0.30: §7's study operations agree with Spec 06 v1.1 and Spec 16 v0.13 — notebooks only, the hand-study operations and `.eisstudy` retired; the owner's marks and questions; v0.29: Investigations operations after Spec 16 v0.5, Session E, built on `research`; v0.28: Investigations operations, §7, Spec 16 v0.3, built on `research`; v0.27: Research operations, §7, Spec 06 v0.3, built on `research`; v0.23–0.26: Garmin AXIS log sources, §6.5; v0.25 implemented on `main`)
 **Suggested repo path:** `docs/specs/01-engine-contract.md`
 **Baseline reviewed:** repo snapshot at commit `ed0ca33` (2026-07-07); provided project logs
 **Follows:** design discussion (Sept 2026). **Precedes:** Spec 02 (Results Bundle & Workspace), Spec 03 (UI Information Architecture), Spec 04 (Pyodide Spike Plan)
@@ -35,8 +35,9 @@
 | 0.37 | **Aircraft configuration** (Spec 19 v0.8, issue #7, 2026-12-17; proposed, not implemented). §6.3 defines the profile field `fuel_press_reference`. §6.5 gains a SkyView paragraph: a SkyView column may be resolved to its configured sensor through an optional `AircraftConfiguration` (Spec 19), separate from the source format and the engine profile. The loader's per-session `fuel_press_reference` inference is unchanged; fuel-pressure limit results on a SkyView recording carry a FUEL-1 state (Spec 19 §6.1): a state only — values unchanged in every case (Spec 19 v0.5). No Garmin change. |
 | 0.38 | **Fuel remaining** (owner, 2026-12-17; engine 1.3.5). §6.4 registry gains `fuel_remaining_gal` (gal, fuel group): the EFIS's own estimate from the pilot-entered quantity less fuel flow, not a tank sender. SkyView `Fuel Remaining (gal)` maps to it. Carried and charted only; no limit, metric or insight reads it. |
 | 0.39 | **ECU lane voltages** (owner, 2026-12-17; engine 1.3.6). §6.4 registry gains `lane_a_volts` and `lane_b_volts` (V, electrical): the Rotax iS ECU lane supply voltages as the CAN bus reports them. SkyView `A VOLTS (CAN)` / `B VOLTS (CAN)` map to them. Carried and charted only; no limit, metric or insight reads them. |
-| 0.41 | **SkyView recording time** (issue #7, engine 1.3.7). §6.5 adds optional header evidence for automatic UTC placement. Existing display dates, phases and metrics are unchanged. |
 | 0.40 | **SkyView lane-check evidence** (issue #9, owner, 2026-12-17; engine 1.3.9). New §8.6.1: on a SkyView recording with a Rotax iS profile, evidence of each lane being switched off comes from bit 19 of the per-lane device status words (*No data received from opposite lane*, MGL RDAC CAN manual Table 7, owner-verified), read in context (on the ground, engine running, stationary, before the recording's first takeoff). New `lane_check_evidence` with four outcomes; detection of a check, never of a pass. Garmin's §8.6 CAS path unchanged. |
+| 0.41 | **SkyView recording time** (issue #7, engine 1.3.7). §6.5 adds optional header evidence for automatic UTC placement. Existing display dates, phases and metrics are unchanged. |
+| 0.42 | On-demand SkyView status bit 1 evidence (§7, §8.6.2) (#23, experimental). |
 | 0.35 | **Engine running time from RPM** (issue #8, review R06, 2026-12-16; engine 1.3.2). `FlightAnalysis.metrics.engine_run_min` (min): the time observed with RPM above 500 (`exclusions.ENGINE_RUNNING_RPM`), each reading counted until the next, a gap longer than three typical intervals counted as one; several starts add up; `missing: CHANNEL_MISSING` when the log has no RPM at all. Before, a ground session's running time was the length of its phases other than pre-start and shutdown, which counted a start that stalled below the warm-up threshold as running to the end of the log (an engine at 900 rpm for one minute in a ten-minute log read ten minutes). The Skipped list uses the same measure. Not baselined; the phase-based `limits.engine_running_s` the limit metrics use is unchanged. Engine version 1.3.2: stored analyses lack the metric until re-analysed. |
 | 0.34 | **Named hour meters** (issue #8, 2026-12-16; engine 1.3.1). New §8.3.1: `header.meters` lists every hour meter the log records — SkyView Tach, CAN engine time and Hobbs; AXIS Tach; the aircraft log's Tach and Hobbs; a G3X's Engine and Airframe — each with `start`, `end`, `primary` and `end_estimated`. One rule for which meter is primary and which readings count, applied after every loader fallback; `engine_hours_start`/`engine_hours_end` are read from the primary meter. **Corrections:** an AXIS SD-card log's `engine_hours_end` is its last tach reading, no longer start + duration (the aircraft log already used `tach1In`, v0.26); an aircraft log whose header lacks a tach reading takes it from `e1TachTime`, and Hobbs never stands in for Tach. Zero, non-finite and reset readings are rejected, one test for every format (G3X header fields included); a reset anywhere in a channel rejects the end, and a rejected primary end is never estimated, so `engine_hours_end` is then null. A channel reading first or last seen more than 180 s from the recording's edge is not a boundary reading, and a single observation is a start only. G3X and SkyView engine hours are unchanged on valid logs. |
 | 0.33 | **Events page** (Spec 09 v0.24 §11.2, §12.5; 2026-11-30; proposed). §7 gains `list_rule_occurrences`: read-only, from stored analyses, the occurrences of each rule (a limit at one level, or a classified CAS alert) across the workspace's flights, with the rule's bounds and filter band edge. No type changes beyond its result; `analysis_key` is unchanged. |
@@ -286,6 +287,19 @@ All operations use one envelope, regardless of transport.
 **Staleness rules** (drives incremental recompute): a `FlightAnalysis` is stale if its log, profile, params, or engine major.minor changed; a `FleetAnalysis` if its set of flight analyses, selection, or baseline config changed; an `InsightSet` if its flight, fleet, or rules changed.
 
 **`list_rule_occurrences` (v0.33, Spec 09 §11.2; proposed).** Read-only, from the stored flight analyses and the workspace's filters. Returns, per rule (a limit at one level, or a classified CAS alert), the rule's identity, level and severity or CAS class, its bounds and filter band edge, and every occurrence across the workspace's flights with the fields Spec 09 §11.2 lists. It forms no event: an occurrence is an entry of a flight's event list (§8.6). Same result on both hosts.
+
+**engine_status_samples** (both hosts, feature `engine_status_bit`). Given `flight_id`,
+read the current bound session. Supply either the last `cursor` or a transition `selection`,
+never both. A null cursor starts the first page. Tokens must be a positive decimal index (1–19 digits without leading zeros), a period and 64 lowercase hex digits. A page scans `limit` retained rows (default 200, maximum 1000, minimum one).
+The response has `supported`, optional `reason`, `samples`, nullable `next_cursor`, and
+when supported, `egt_unit`, `egt_unit_source`, `cadence_s`, `time_source`, `build_hint` and `hardware_verified: false`.
+Each row has physical ordinal, elapsed_s, raw hex, unsigned word or null, parse state,
+truncation flag, set/clear/unknown state, reason, continuity to predecessor and optional
+selection. The later row owns the edge, including across page cuts. Selection re-reads
+both contiguous endpoints, including original time (`session_s`), status, lane words, ECU RPM, throttle,
+MAP, fuel flow and EGT 1–4. Missing values are null. No filled samples. Tokens bind workspace,
+flight, source version, unit, purpose and ordinal. Reject bad parameters (BAD_PARAMS) and
+stale or inaccessible sources (NOT_FOUND). No storage, reanalysis or analysis-version change.
 
 ### 7.1 CLI front end
 
@@ -718,6 +732,22 @@ Whether the list is the existing `exceedances` array with `source` added or a si
 **Phase-detector dependence.** This classification is only as good as `phases.py`. Finding 9 (takeoff not detected on some flights) must not silently turn a flight's TAKEOFF_ROLL run into `GROUND`: when `PHASE_TAKEOFF_NOT_DETECTED` is raised for a flight, any `GROUND` run with IAS above the taxi ceiling is reported as `IN_FLIGHT` with `phase_uncertain: true`. The phase-regression snapshot (`notebooks/06_phase_regression.py`, per CLAUDE.md) is taken before and after this change.
 
 **Why v0.19.** The previous classifier labelled a run `IN_FLIGHT` whenever it was not POWERUP (< 30 % engine-running rows in *that run*), SHUTDOWN (voltage decline) or LANE_CHECK. It never tested for flight. A one-row blip seconds after the engine catches is 100 % "running" and fell through. Review of the project snapshot's 145 runs: 2026-04-23 19:44:50 (1 s, 1,720 rpm, 2.5 min after power-on, EFIS/NAV still on backup), 2026-04-30 18:30:26 (1 s, 1,770 rpm, on the ground), 2026-05-27 20:06:38 (1 s, 510 rpm, oil 2 psi, OIL PRESS + FUEL PRESS co-active — the engine catching), 2026-06-04 21:17:17 (5 s, 1,760 rpm, oil-pressure NaN 3/5 rows — read at the time as a CAN dropout at idle; the raw log shows RPM and oil pressure stopping after two rows and the log ending — a shutdown, v0.20). Zero in-flight events.
+
+#### 8.6.2 Experimental engine status bit 1
+
+User-requested raw field inspection only. Require stored lane_check_evidence (engine 1.3.9 or later, no detected check required), a matching 912iS profile id and hash,
+bound SkyView USER_LOG_DATA unit, status column and exact 17.6.0.30385 filename build hint.
+Hardware and publisher remain unverified. Never promote to confirmed engine mode.
+Preserve original physical ordinals before all loader masks and bound raw words to 32
+characters. Read the rightmost hexadecimal digit’s bit 1 (mask 2) only on complete valid
+words. Unknown covers zero, all ones, malformed/missing fields, nonpositive or missing
+ECU tach, speed code ((word >> 20) & 15) other than 4, either warning bit (mask 0x30), missing/invalid lane words or bit 19 loss.
+Do not infer engine state or freshness from these checks. No RPM or throttle mode thresholds.
+Use native elapsed seconds as in §8.6.1. A repeated or reversed time invalidates both
+neighbors involved. Connect only consecutive physical lines one native step apart
+(at the recorder's hundredth-second precision), with unchanged control/selection bits (mask 0x05 only, upper bits ignored for this comparison). Require valid context.
+These masks are provisional and unverified. A dropped row, gap, ambiguous cadence or invalid context breaks the strip.
+Record observations only, never switch timing, dwell, alerts, engine mode or power percentage.
 
 ### 8.7 Series for charts
 

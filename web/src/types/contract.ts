@@ -175,6 +175,39 @@ export interface LaneEvidence {
   recording_interval_s: number | null;
   intervals: LaneInterval[];
 }
+export type BitState = "set" | "clear" | "unknown";
+export interface EngineStatusRow {
+  ordinal: number;
+  elapsed_s: number;
+  raw: string;
+  truncated: boolean;
+  word: number | null;
+  parse: string;
+  state: BitState;
+  reason: string | null;
+  continuous: boolean;
+  selection: string | null;
+  session_s?: number;
+  rpm?: number | null;
+  throttle?: number | null;
+  map_inhg?: number | null;
+  flow_gph?: number | null;
+  lanes?: (number | null)[];
+  egt?: (number | null)[];
+}
+export interface EngineStatusPage {
+  supported: boolean;
+  reason?: string;
+  hardware_verified?: false;
+  build_hint?: string;
+  time_source?: string;
+  cadence_s?: number | null;
+  samples: EngineStatusRow[];
+  next_cursor: string | null;
+  egt_unit?: string;
+  egt_unit_source?: string;
+}
+
 export interface LaneSamples {
   samples: { elapsed_s: number; rpm: number | null; volts_a: number | null; volts_b: number | null; A: string | null; B: string | null }[];
   total: number;
@@ -1220,6 +1253,7 @@ export interface HostCapabilities {
     persistent_storage_status: boolean;
     download_url: boolean;
     folder_watching: boolean;
+    engine_status_bit?: boolean;
     research?: boolean; // Spec 06 §11 — absent on a host older than Research
     investigations?: boolean; // Spec 16 — notebooks and the inbox (both hosts)
     bench?: boolean; // Spec 16 D3/D8 — runs notebook code (server host only)

@@ -2282,7 +2282,7 @@ def test_get_capabilities(server):
     assert caps["host"] == "server" and caps["engine_version"] == __version__ and caps["host_version"] == __version__
     # Spec 14 v0.27: `slingology-eis serve` says it is the local server.
     assert caps["runtime"] == "local_server"
-    assert caps["features"] == {"data_location": True, "add_folder_by_path": True, "choose_folder": False,
+    assert caps["features"] == {"engine_status_bit": True, "data_location": True, "add_folder_by_path": True, "choose_folder": False,
                                 "persistent_storage_status": False, "download_url": True, "folder_watching": False,
                                 "research": True, "investigations": True, "documents": True,
                                 # Spec 16 D17: the website offers the move; a server receives it.
