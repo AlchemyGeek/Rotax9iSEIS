@@ -3,6 +3,7 @@ import type { EChartsOption } from "echarts";
 import { EChartBase } from "./EChartBase";
 import type { Phase, SeriesFixture } from "../types/contract";
 import { clipPhasesToWindow, phaseAtTime, phaseColor, phaseColorAlpha, phaseLabel } from "../lib/phases";
+import { elapsedClock, timelineTick } from "../lib/timeLabel";
 import { colors, fontMono } from "../theme/colors";
 
 // Each channel is now downsampled independently (Spec 07 §11.2) — active
@@ -173,13 +174,11 @@ export function ChannelTimeline({ series, activeChannels, colorFor, phases, high
           const list = Array.isArray(params) ? params : [params];
           if (!list.length) return "";
           const t = Number(list[0].axisValue);
-          const mm = String(Math.floor(t / 60)).padStart(2, "0");
-          const ss = String(Math.round(t % 60)).padStart(2, "0");
           const phase = phaseAtTime(phases, t);
           const phaseTag = phase
             ? ` <span style="color:${phaseColor(phase)};">&#9679;</span> ${phaseLabel(phase)}`
             : "";
-          const lines = [`<div style="font-family:${fontMono};font-size:10px;color:${colors.textSecondary};margin-bottom:4px;">${mm}:${ss} elapsed${phaseTag}</div>`];
+          const lines = [`<div style="font-family:${fontMono};font-size:10px;color:${colors.textSecondary};margin-bottom:4px;">${elapsedClock(t)} elapsed${phaseTag}</div>`];
           for (const { id, unit, color, data } of seriesDefs) {
             const point = nearestPoint(data, t);
             const real = point?.[2];
@@ -197,7 +196,7 @@ export function ChannelTimeline({ series, activeChannels, colorFor, phases, high
         type: "value",
         min: 0,
         max: axisEnd > 0 ? axisEnd : undefined,
-        axisLabel: { formatter: (v: number) => `${Math.round(v / 60)}m`, color: colors.textTertiary, fontSize: 10, fontFamily: fontMono },
+        axisLabel: { formatter: timelineTick, hideOverlap: true, color: colors.textTertiary, fontSize: 10, fontFamily: fontMono },
         axisLine: { lineStyle: { color: colors.border } },
         axisTick: { show: false },
         splitLine: { show: false },
