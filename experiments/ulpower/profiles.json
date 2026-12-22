@@ -1,0 +1,322 @@
+[
+  {
+    "model": "UL260i",
+    "family": "UL260",
+    "cylinders": 4,
+    "turbo": false,
+    "production_enabled": false,
+    "qualification": "unqualified",
+    "limits": null,
+    "source_adapter": null,
+    "capabilities": {
+      "limits": false,
+      "phase_analysis": false,
+      "egt_balance": false,
+      "ecu_diagnostics": false,
+      "mode_inference": false,
+      "fleet_metrics": false
+    },
+    "development_priority": "later",
+    "target_recorder": null
+  },
+  {
+    "model": "UL260iS",
+    "family": "UL260",
+    "cylinders": 4,
+    "turbo": false,
+    "production_enabled": false,
+    "qualification": "unqualified",
+    "limits": null,
+    "source_adapter": null,
+    "capabilities": {
+      "limits": false,
+      "phase_analysis": false,
+      "egt_balance": false,
+      "ecu_diagnostics": false,
+      "mode_inference": false,
+      "fleet_metrics": false
+    },
+    "development_priority": "later",
+    "target_recorder": null
+  },
+  {
+    "model": "UL260iSA",
+    "family": "UL260",
+    "cylinders": 4,
+    "turbo": false,
+    "production_enabled": false,
+    "qualification": "unqualified",
+    "limits": null,
+    "source_adapter": null,
+    "capabilities": {
+      "limits": false,
+      "phase_analysis": false,
+      "egt_balance": false,
+      "ecu_diagnostics": false,
+      "mode_inference": false,
+      "fleet_metrics": false
+    },
+    "development_priority": "later",
+    "target_recorder": null
+  },
+  {
+    "model": "UL260iF",
+    "family": "UL260",
+    "cylinders": 4,
+    "turbo": false,
+    "production_enabled": false,
+    "qualification": "unqualified",
+    "limits": null,
+    "source_adapter": null,
+    "capabilities": {
+      "limits": false,
+      "phase_analysis": false,
+      "egt_balance": false,
+      "ecu_diagnostics": false,
+      "mode_inference": false,
+      "fleet_metrics": false
+    },
+    "development_priority": "later",
+    "target_recorder": null
+  },
+  {
+    "model": "UL350i",
+    "family": "UL350",
+    "cylinders": 4,
+    "turbo": false,
+    "production_enabled": false,
+    "qualification": "unqualified",
+    "limits": null,
+    "source_adapter": null,
+    "capabilities": {
+      "limits": false,
+      "phase_analysis": false,
+      "egt_balance": false,
+      "ecu_diagnostics": false,
+      "mode_inference": false,
+      "fleet_metrics": false
+    },
+    "development_priority": "first",
+    "target_recorder": "SkyView Classic"
+  },
+  {
+    "model": "UL350iS",
+    "family": "UL350",
+    "cylinders": 4,
+    "turbo": false,
+    "production_enabled": false,
+    "qualification": "unqualified",
+    "limits": null,
+    "source_adapter": null,
+    "capabilities": {
+      "limits": false,
+      "phase_analysis": false,
+      "egt_balance": false,
+      "ecu_diagnostics": false,
+      "mode_inference": false,
+      "fleet_metrics": false
+    },
+    "development_priority": "later",
+    "target_recorder": null
+  },
+  {
+    "model": "UL350iSA",
+    "family": "UL350",
+    "cylinders": 4,
+    "turbo": false,
+    "production_enabled": false,
+    "qualification": "unqualified",
+    "limits": null,
+    "source_adapter": null,
+    "capabilities": {
+      "limits": false,
+      "phase_analysis": false,
+      "egt_balance": false,
+      "ecu_diagnostics": false,
+      "mode_inference": false,
+      "fleet_metrics": false
+    },
+    "development_priority": "later",
+    "target_recorder": null
+  },
+  {
+    "model": "UL350iHPS",
+    "family": "UL350",
+    "cylinders": 4,
+    "turbo": false,
+    "production_enabled": false,
+    "qualification": "unqualified",
+    "limits": null,
+    "source_adapter": null,
+    "capabilities": {
+      "limits": false,
+      "phase_analysis": false,
+      "egt_balance": false,
+      "ecu_diagnostics": false,
+      "mode_inference": false,
+      "fleet_metrics": false
+    },
+    "development_priority": "later",
+    "target_recorder": null
+  },
+  {
+    "model": "UL390i",
+    "family": "UL390",
+    "cylinders": 6,
+    "turbo": false,
+    "production_enabled": false,
+    "qualification": "unqualified",
+    "limits": null,
+    "source_adapter": null,
+    "capabilities": {
+      "limits": false,
+      "phase_analysis": false,
+      "egt_balance": false,
+      "ecu_diagnostics": false,
+      "mode_inference": false,
+      "fleet_metrics": false
+    },
+    "development_priority": "later",
+    "target_recorder": null
+  },
+  {
+    "model": "UL390iS",
+    "family": "UL390",
+    "cylinders": 6,
+    "turbo": false,
+    "production_enabled": false,
+    "qualification": "unqualified",
+    "limits": null,
+    "source_adapter": null,
+    "capabilities": {
+      "limits": false,
+      "phase_analysis": false,
+      "egt_balance": false,
+      "ecu_diagnostics": false,
+      "mode_inference": false,
+      "fleet_metrics": false
+    },
+    "development_priority": "later",
+    "target_recorder": null
+  },
+  {
+    "model": "UL390iSA",
+    "family": "UL390",
+    "cylinders": 6,
+    "turbo": false,
+    "production_enabled": false,
+    "qualification": "unqualified",
+    "limits": null,
+    "source_adapter": null,
+    "capabilities": {
+      "limits": false,
+      "phase_analysis": false,
+      "egt_balance": false,
+      "ecu_diagnostics": false,
+      "mode_inference": false,
+      "fleet_metrics": false
+    },
+    "development_priority": "later",
+    "target_recorder": null
+  },
+  {
+    "model": "UL520i",
+    "family": "UL520",
+    "cylinders": 6,
+    "turbo": false,
+    "production_enabled": false,
+    "qualification": "unqualified",
+    "limits": null,
+    "source_adapter": null,
+    "capabilities": {
+      "limits": false,
+      "phase_analysis": false,
+      "egt_balance": false,
+      "ecu_diagnostics": false,
+      "mode_inference": false,
+      "fleet_metrics": false
+    },
+    "development_priority": "later",
+    "target_recorder": null
+  },
+  {
+    "model": "UL520iS",
+    "family": "UL520",
+    "cylinders": 6,
+    "turbo": false,
+    "production_enabled": false,
+    "qualification": "unqualified",
+    "limits": null,
+    "source_adapter": null,
+    "capabilities": {
+      "limits": false,
+      "phase_analysis": false,
+      "egt_balance": false,
+      "ecu_diagnostics": false,
+      "mode_inference": false,
+      "fleet_metrics": false
+    },
+    "development_priority": "later",
+    "target_recorder": null
+  },
+  {
+    "model": "UL520iSA",
+    "family": "UL520",
+    "cylinders": 6,
+    "turbo": false,
+    "production_enabled": false,
+    "qualification": "unqualified",
+    "limits": null,
+    "source_adapter": null,
+    "capabilities": {
+      "limits": false,
+      "phase_analysis": false,
+      "egt_balance": false,
+      "ecu_diagnostics": false,
+      "mode_inference": false,
+      "fleet_metrics": false
+    },
+    "development_priority": "later",
+    "target_recorder": null
+  },
+  {
+    "model": "UL520iSRR",
+    "family": "UL520",
+    "cylinders": 6,
+    "turbo": false,
+    "production_enabled": false,
+    "qualification": "unqualified",
+    "limits": null,
+    "source_adapter": null,
+    "capabilities": {
+      "limits": false,
+      "phase_analysis": false,
+      "egt_balance": false,
+      "ecu_diagnostics": false,
+      "mode_inference": false,
+      "fleet_metrics": false
+    },
+    "development_priority": "later",
+    "target_recorder": null
+  },
+  {
+    "model": "UL520T",
+    "family": "UL520",
+    "cylinders": 6,
+    "turbo": true,
+    "production_enabled": false,
+    "qualification": "unqualified",
+    "limits": null,
+    "source_adapter": null,
+    "capabilities": {
+      "limits": false,
+      "phase_analysis": false,
+      "egt_balance": false,
+      "ecu_diagnostics": false,
+      "mode_inference": false,
+      "fleet_metrics": false
+    },
+    "development_priority": "later",
+    "target_recorder": null
+  }
+]

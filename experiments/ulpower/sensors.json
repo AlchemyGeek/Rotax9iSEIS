@@ -1,0 +1,144 @@
+[
+  {
+    "id": "rpm",
+    "unit": "rpm",
+    "source_binding": null
+  },
+  {
+    "id": "oil_temp_f",
+    "unit": "\u00b0F",
+    "source_binding": null
+  },
+  {
+    "id": "oil_press_psi",
+    "unit": "psi",
+    "source_binding": null
+  },
+  {
+    "id": "fuel_press_psi",
+    "unit": "psi",
+    "source_binding": null
+  },
+  {
+    "id": "fuel_flow_gph",
+    "unit": "US gal/h",
+    "source_binding": null
+  },
+  {
+    "id": "map_inhg",
+    "unit": "inHg",
+    "source_binding": null
+  },
+  {
+    "id": "intake_air_temp_f",
+    "unit": "\u00b0F",
+    "source_binding": null
+  },
+  {
+    "id": "ecu_temp_f",
+    "unit": "\u00b0F",
+    "source_binding": null
+  },
+  {
+    "id": "throttle_pct",
+    "unit": "%",
+    "source_binding": null
+  },
+  {
+    "id": "ecu_voltage_v",
+    "unit": "V",
+    "source_binding": null
+  },
+  {
+    "id": "engine_hours",
+    "unit": "h",
+    "source_binding": null
+  },
+  {
+    "id": "turbo_pressure_bar",
+    "unit": "bar",
+    "source_binding": null
+  },
+  {
+    "id": "ignition_status",
+    "unit": null,
+    "source_binding": null
+  },
+  {
+    "id": "ecu_fault_raw",
+    "unit": null,
+    "source_binding": null
+  },
+  {
+    "id": "egt1_f",
+    "unit": "\u00b0F",
+    "source_binding": null,
+    "cylinder": 1
+  },
+  {
+    "id": "cht1_f",
+    "unit": "\u00b0F",
+    "source_binding": null,
+    "cylinder": 1
+  },
+  {
+    "id": "egt2_f",
+    "unit": "\u00b0F",
+    "source_binding": null,
+    "cylinder": 2
+  },
+  {
+    "id": "cht2_f",
+    "unit": "\u00b0F",
+    "source_binding": null,
+    "cylinder": 2
+  },
+  {
+    "id": "egt3_f",
+    "unit": "\u00b0F",
+    "source_binding": null,
+    "cylinder": 3
+  },
+  {
+    "id": "cht3_f",
+    "unit": "\u00b0F",
+    "source_binding": null,
+    "cylinder": 3
+  },
+  {
+    "id": "egt4_f",
+    "unit": "\u00b0F",
+    "source_binding": null,
+    "cylinder": 4
+  },
+  {
+    "id": "cht4_f",
+    "unit": "\u00b0F",
+    "source_binding": null,
+    "cylinder": 4
+  },
+  {
+    "id": "egt5_f",
+    "unit": "\u00b0F",
+    "source_binding": null,
+    "cylinder": 5
+  },
+  {
+    "id": "cht5_f",
+    "unit": "\u00b0F",
+    "source_binding": null,
+    "cylinder": 5
+  },
+  {
+    "id": "egt6_f",
+    "unit": "\u00b0F",
+    "source_binding": null,
+    "cylinder": 6
+  },
+  {
+    "id": "cht6_f",
+    "unit": "\u00b0F",
+    "source_binding": null,
+    "cylinder": 6
+  }
+]
