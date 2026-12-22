@@ -486,6 +486,17 @@ export function FlightView() {
       .map((r) => ({ id: r.key, n: r.n, x_s: r.elapsed_s as number, source: r.source, muted: r.filterState === "suppressed", active: r.key === activeEventId })),
     [eventRows, activeEventId],
   );
+  // I023-UI-008 (A1): one array per real change, not per render — a fresh
+  // array here rebuilt the chart option on every pan event.
+  const selectLaneRef = useRef(selectLane);
+  selectLaneRef.current = selectLane;
+  const timelineMarkers = useMemo(
+    () => lanes ? [...markers, ...lanes.intervals.map((x, i) => ({
+      id: "lane-" + i, n: i, x_s: x.elapsed_s, source: "lane" as const,
+      label: laneLabel(x), select: () => selectLaneRef.current(i),
+    }))] : markers,
+    [lanes, markers],
+  );
   const casEvents = useMemo(
     () => flightAnalysis.exceedances.filter((e): e is CasEvent => (e as CasEvent).source === "cas"),
     [flightAnalysis],
@@ -749,10 +760,7 @@ export function FlightView() {
               startUtc={h.start_utc}
               startLocal={ident?.start_local ?? null} tz={ident?.tz_abbrev ?? null}
               hasPhaseWarning={hasPhaseWarning}
-              markers={lanes ? [...markers, ...lanes.intervals.map((x, i) => ({
-                id: "lane-" + i, n: i, x_s: x.elapsed_s, source: "lane" as const,
-                label: laneLabel(x), select: () => selectLane(i),
-              }))] : markers}
+              markers={timelineMarkers}
               worst={worst}
               emptyText="No timeline available for this flight (its source log wasn't retained by the server)."
               below={flightId && (

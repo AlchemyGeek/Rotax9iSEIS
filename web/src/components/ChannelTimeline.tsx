@@ -161,7 +161,10 @@ export function ChannelTimeline({ series, activeChannels, colorFor, phases, high
 
     return {
       animation: false,
-      grid: { left: 32, right: 24, top: 16, bottom: 40 },
+      // I023-UI-008 (A1): the plot keeps exactly these insets, which EngineStatus
+      // shares. ECharts 6 otherwise narrows the grid when an edge tick label
+      // (e.g. "03:56.73" after a pan) would overflow, moving every time by pixels.
+      grid: { left: 32, right: 24, top: 16, bottom: 40, outerBoundsMode: "none" },
       axisPointer: { type: "line", lineStyle: { color: colors.brandTint } },
       tooltip: {
         trigger: "axis",
@@ -289,7 +292,7 @@ export function ChannelTimeline({ series, activeChannels, colorFor, phases, high
 
   return (
     <div>
-      <EChartBase option={option} height={260} onZoom={onZoomChange} onPointClick={data => {
+      <EChartBase option={option} height={260} zoomKey={zoomWindow ?? null} onZoom={onZoomChange} onPointClick={data => {
         if (data?.laneId) current.current?.find(m => m.id === data.laneId)?.select?.();
       }} />
       <div style={{ fontSize: 11, color: colors.textTertiary, marginTop: 8 }}>
