@@ -1,0 +1,100 @@
+[
+  {
+    "model": "UL350i",
+    "synthetic": true,
+    "source": "synthetic normalized samples; not a recorder export",
+    "samples": [
+      {
+        "elapsed_s": 0,
+        "rpm": 1000,
+        "egt1_f": 1010,
+        "egt2_f": 1020,
+        "egt3_f": 1030,
+        "egt4_f": 1040,
+        "cht1_f": 202,
+        "cht2_f": 204,
+        "cht3_f": 206,
+        "cht4_f": 208
+      },
+      {
+        "elapsed_s": 1,
+        "rpm": 2000,
+        "egt1_f": 1011,
+        "egt2_f": 1021,
+        "egt3_f": 1031,
+        "egt4_f": 1041,
+        "cht1_f": 202,
+        "cht2_f": 204,
+        "cht3_f": 206,
+        "cht4_f": 208
+      },
+      {
+        "elapsed_s": 2,
+        "rpm": 2500,
+        "egt1_f": 1012,
+        "egt2_f": 1022,
+        "egt3_f": 1032,
+        "egt4_f": 1042,
+        "cht1_f": 202,
+        "cht2_f": 204,
+        "cht3_f": 206,
+        "cht4_f": 208
+      }
+    ]
+  },
+  {
+    "model": "UL520T",
+    "synthetic": true,
+    "source": "synthetic normalized samples; not a recorder export",
+    "samples": [
+      {
+        "elapsed_s": 0,
+        "rpm": 1000,
+        "egt1_f": 1010,
+        "egt2_f": 1020,
+        "egt3_f": 1030,
+        "egt4_f": 1040,
+        "egt5_f": 1050,
+        "egt6_f": 1060,
+        "cht1_f": 202,
+        "cht2_f": 204,
+        "cht3_f": 206,
+        "cht4_f": 208,
+        "cht5_f": 210,
+        "cht6_f": 212
+      },
+      {
+        "elapsed_s": 1,
+        "rpm": 2000,
+        "egt1_f": 1011,
+        "egt2_f": 1021,
+        "egt3_f": 1031,
+        "egt4_f": 1041,
+        "egt5_f": 1051,
+        "egt6_f": null,
+        "cht1_f": 202,
+        "cht2_f": 204,
+        "cht3_f": 206,
+        "cht4_f": 208,
+        "cht5_f": 210,
+        "cht6_f": 212
+      },
+      {
+        "elapsed_s": 2,
+        "rpm": 2500,
+        "egt1_f": 1012,
+        "egt2_f": 1022,
+        "egt3_f": 1032,
+        "egt4_f": 1042,
+        "egt5_f": 1052,
+        "egt6_f": 1062,
+        "cht1_f": 202,
+        "cht2_f": 204,
+        "cht3_f": 206,
+        "cht4_f": 208,
+        "cht5_f": 210,
+        "cht6_f": 212
+      }
+    ]
+  }
+]
