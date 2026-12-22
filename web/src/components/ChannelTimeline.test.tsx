@@ -105,3 +105,16 @@ it("uses precise ticks on a 21-second selection and rolls cursor seconds into mi
   expect(screen.getByTestId("ticks").dataset.hide).toBe("true");
   expect(screen.getByTestId("carry").textContent).toContain("01:00 elapsed");
 });
+
+it("wraps a long label inside the nowrap tooltip while the value stays on one line", () => {
+  const channels = { analog_3: { label: "Auxiliary manifold pressure sensor", unit: "inHg", points: [[33, 27.5]] } };
+  render(<ChannelTimeline phases={[]} colorFor={() => "#aaa"} series={{ flight_id: "fixture", channels }}
+    activeChannels={["analog_3"]} />);
+  const doc = new DOMParser().parseFromString(screen.getByTestId("cursor").textContent ?? "", "text/html");
+  const [value, label] = [...doc.querySelectorAll("[data-cursor-row] span")] as HTMLElement[];
+  expect(value.style.whiteSpace).toBe("nowrap");
+  expect(label.style.whiteSpace).toBe("normal");
+  expect(label.style.minWidth).toBe("0px");
+  expect(label.style.overflowWrap).toBe("anywhere");
+  expect(label.style.maxWidth).toBe("22ch");
+});

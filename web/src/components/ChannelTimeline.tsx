@@ -195,7 +195,7 @@ export function ChannelTimeline({ series, activeChannels, colorFor, phases, high
             lines.push(
               `<div data-cursor-row style="display:flex;justify-content:space-between;align-items:baseline;gap:16px;font-family:${fontMono};font-size:11px;color:${color};">`
               + `<span style="white-space:nowrap;">${real.toFixed(1)} ${escapeHtml(unit)}</span>`
-              + `<span style="text-align:right;max-width:22ch;overflow-wrap:anywhere;">${escapeHtml(label)}</span></div>`
+              + `<span style="text-align:right;max-width:22ch;min-width:0;white-space:normal;overflow-wrap:anywhere;">${escapeHtml(label)}</span></div>`
             );
           }
           return lines.join("");
