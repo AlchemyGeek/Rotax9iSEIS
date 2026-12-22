@@ -57,6 +57,8 @@ export interface EChartBaseProps {
 export function EChartBase({ option, height, onZoom, onZoomY, onPointClick, zoomKey }: EChartBaseProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
+  // Issue #30: whether the user moved the window since zoomKey last changed.
+  const userMoved = useRef(false);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -66,9 +68,12 @@ export function EChartBase({ option, height, onZoom, onZoomY, onPointClick, zoom
     const resizeObserver = new ResizeObserver(() => chart.resize());
     resizeObserver.observe(containerRef.current);
 
-    if (onZoom || onZoomY) {
+    {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       chart.on("dataZoom", (params: any) => {
+        // ECharts raises this for a user's drag or wheel, not for setOption.
+        userMoved.current = true;
+        if (!onZoom && !onZoomY) return;
         const opt = chart.getOption();
         const dzList = opt.dataZoom as { startValue?: number; endValue?: number }[] | undefined;
         const dzX = dzList?.[0];
@@ -129,7 +134,9 @@ export function EChartBase({ option, height, onZoom, onZoomY, onPointClick, zoom
     const chart = chartRef.current;
     if (!chart) return;
     let next = option;
-    if (zoomKey !== undefined && appliedZoomKey.current === zoomKey) {
+    // Issue #30: keep the live window only when the user moved it. A window
+    // ECharts derived from a transient axis (no series yet) is not intent.
+    if (zoomKey !== undefined && appliedZoomKey.current === zoomKey && userMoved.current) {
       const dzOpt = (chart.getOption()?.dataZoom as { startValue?: number; endValue?: number }[] | undefined)?.[0];
       const asked = (option.dataZoom as Record<string, unknown>[] | undefined)?.[0];
       const xAxis = option.xAxis as { min?: unknown; max?: unknown } | undefined;
@@ -143,6 +150,7 @@ export function EChartBase({ option, height, onZoom, onZoomY, onPointClick, zoom
           ...((option.dataZoom as Record<string, unknown>[]).slice(1))] };
       }
     }
+    if (appliedZoomKey.current !== zoomKey) userMoved.current = false;
     appliedZoomKey.current = zoomKey;
     chart.setOption(next, { notMerge: true });
   }, [option, zoomKey]);

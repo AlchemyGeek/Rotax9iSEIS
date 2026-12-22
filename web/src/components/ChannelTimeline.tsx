@@ -42,6 +42,11 @@ interface Props {
   highlight?: { start_s: number; end_s: number; marker_s?: number } | null;
   zoomWindow?: [number, number] | null;
   onZoomChange?: (start: number, end: number) => void;
+  // Issue #30: the recording's duration (the header's full window) and an
+  // identity that changes with the recording shown. With no zoomWindow the
+  // chart shows [0, fullEnd], however much of the data has arrived.
+  fullEnd?: number;
+  recordingKey?: unknown;
   // Spec 03 v0.16 §5.2: one marker per Events-table row, same order and
   // the same two glyphs (▲ limit, ◆ CAS); a filtered event is muted, the
   // row the pilot is looking at is emphasised.
@@ -78,7 +83,7 @@ function cursorLabel(id: string, label: string | undefined): string {
   return shortCursorLabels[id] ?? (label?.trim() || id);
 }
 
-export function ChannelTimeline({ series, activeChannels, colorFor, phases, highlight, zoomWindow, onZoomChange, markers, worst }: Props) {
+export function ChannelTimeline({ series, activeChannels, colorFor, phases, highlight, zoomWindow, onZoomChange, markers, worst, fullEnd = 0, recordingKey }: Props) {
   // The chart registers its click listener once per mount.
   const current = useRef(markers);
   useEffect(() => { current.current = markers; }, [markers]);
@@ -91,6 +96,11 @@ export function ChannelTimeline({ series, activeChannels, colorFor, phases, high
   // the chart's zoom mid-drag — which is exactly the "doesn't
   // consistently move" symptom.
   const active = useMemo(() => activeChannels.filter((id) => series.channels[id]), [activeChannels, series]);
+
+  // I023-UI-008 / Issue #30: a new key (navigation, reset, detail
+  // replacement, another recording) applies the option's window; while it
+  // holds, only a window the user moved to is kept across redraws.
+  const zoomKey = useMemo(() => ({ recordingKey, zoomWindow: zoomWindow ?? null }), [recordingKey, zoomWindow]);
 
   const option = useMemo<EChartsOption>(() => {
     const seriesDefs = active.map((id) => {
@@ -119,13 +129,18 @@ export function ChannelTimeline({ series, activeChannels, colorFor, phases, high
     // dataZoom percentage computed against dataEnd alone clips both the
     // zoom window and the marker's coordinate off the renderable domain
     // (ECharts doesn't draw a markPoint outside axis min/max).
-    const axisEnd = Math.max(dataEnd, zoomWindow?.[1] ?? 0, highlight?.end_s ?? 0, highlight?.marker_s ?? 0,
+    // Issue #30: the recording's own duration bounds the axis too, so a
+    // moment with no series loaded (a preset or recording change) never
+    // shrinks it to the last marker.
+    const axisEnd = Math.max(fullEnd, dataEnd, zoomWindow?.[1] ?? 0, highlight?.end_s ?? 0, highlight?.marker_s ?? 0,
       ...(markers ?? []).map((m) => m.x_s));
+    // No navigated window: the header's full window, [0, fullEnd].
+    const asked = zoomWindow ?? (fullEnd > 0 ? [0, fullEnd] : null);
     let dzStart = 0;
     let dzEnd = 100;
-    if (zoomWindow && axisEnd > 0) {
-      dzStart = Math.max(0, Math.min(100, (zoomWindow[0] / axisEnd) * 100));
-      dzEnd = Math.max(0, Math.min(100, (zoomWindow[1] / axisEnd) * 100));
+    if (asked && axisEnd > 0) {
+      dzStart = Math.max(0, Math.min(100, (asked[0] / axisEnd) * 100));
+      dzEnd = Math.max(0, Math.min(100, (asked[1] / axisEnd) * 100));
     }
 
     // The chart's own background tint (Spec 03 v0.7 §5.2/§6.1) — what the
@@ -295,11 +310,11 @@ export function ChannelTimeline({ series, activeChannels, colorFor, phases, high
           }]
         : [])],
     } as EChartsOption;
-  }, [active, series, colorFor, phases, highlight, zoomWindow, markers, worst]);
+  }, [active, series, colorFor, phases, highlight, zoomWindow, markers, worst, fullEnd]);
 
   return (
     <div>
-      <EChartBase option={option} height={260} zoomKey={zoomWindow ?? null} onZoom={onZoomChange} onPointClick={data => {
+      <EChartBase option={option} height={260} zoomKey={zoomKey} onZoom={onZoomChange} onPointClick={data => {
         if (data?.laneId) current.current?.find(m => m.id === data.laneId)?.select?.();
       }} />
       <div style={{ fontSize: 11, color: colors.textTertiary, marginTop: 8 }}>

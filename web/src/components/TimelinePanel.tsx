@@ -160,6 +160,8 @@ export function TimelinePanel({
             startLocal={startLocal} tz={tz} navigate={tl.navigateTo}>
           <ChannelTimeline
             series={tl.series}
+            fullEnd={tl.fullEnd}
+            recordingKey={tl.recordingEpoch}
             activeChannels={tl.activeChannelIds}
             colorFor={tl.colorFor}
             phases={shownPhases}

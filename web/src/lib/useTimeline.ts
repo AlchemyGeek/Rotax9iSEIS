@@ -86,6 +86,9 @@ export function useTimeline({ phases, usingFixture }: { phases: Phase[]; usingFi
     fetchWindow?: (ids: string[], w: SeriesWindowRange) => Promise<SeriesResult>;
   } | null>(null);
   const [detail, setDetail] = useState<{ key: string; window: [number, number]; channels: SeriesFixture["channels"] } | null>(null);
+  // Issue #30: one number per recording shown (beginFlight). The chart keys
+  // its viewport on it, so a window from another recording is never kept.
+  const [recordingEpoch, setRecordingEpoch] = useState(0);
   // The chart's zoom is baked into its option (zoomWindow, EChartBase): a
   // redraw re-applies it. Wheel and drag zooming only move visibleWindow, so
   // before the detail changes the series (and the chart redraws), zoomWindow
@@ -116,6 +119,10 @@ export function useTimeline({ phases, usingFixture }: { phases: Phase[]; usingFi
   // to another leaves Insight and restores the state before it. Returns
   // the selection to carry into the new flight.
   function beginFlight(): CarriedState {
+    // Issue #30: replies to requests made for the previous recording are
+    // dropped (ensureLoaded and the detail fetch compare this object).
+    source.current = null;
+    setRecordingEpoch((n) => n + 1);
     setZoomWindow(null);
     setHighlight(null);
     const carried: CarriedState =
@@ -233,7 +240,7 @@ export function useTimeline({ phases, usingFixture }: { phases: Phase[]; usingFi
     const timer = setTimeout(() => {
       src.fetchWindow!(activeChannelIds, { start_s: w[0], end_s: w[1] })
         .then((raw) => {
-          if (source.current?.key !== src.key) return;
+          if (source.current !== src) return;
           const fixture = toSeriesFixture(src.key, raw, (id) => channelMetaFor(id, channelRegistry));
           replaceDetail({ key: src.key, window: w, channels: fixture.channels });
         })
@@ -273,11 +280,17 @@ export function useTimeline({ phases, usingFixture }: { phases: Phase[]; usingFi
     if (usingFixture || !source.current) return;
     const missing = ids.filter((id) => !seriesCache.channels[id]);
     if (missing.length === 0) return;
-    const { key, fetch } = source.current;
+    const src = source.current;
+    const { key, fetch } = src;
     fetch(missing)
       .then((raw) => {
+        // Issue #30: a reply for a recording no longer shown (or shown again
+        // since: a new setup) is dropped, never merged into the current one.
+        if (source.current !== src) return;
         const fixture = toSeriesFixture(key, raw, (id) => channelMetaFor(id, channelRegistry));
-        setSeriesCache((prev) => ({ flight_id: key, channels: { ...prev.channels, ...fixture.channels } }));
+        setSeriesCache((prev) => prev.flight_id === key
+          ? { flight_id: key, channels: { ...prev.channels, ...fixture.channels } }
+          : prev);
       })
       .catch(() => {
         // leave the cache as-is — ChannelTimeline skips channels it has no data for
@@ -457,7 +470,7 @@ export function useTimeline({ phases, usingFixture }: { phases: Phase[]; usingFi
 
   return {
     // state
-    zoomWindow, visibleWindow, setVisibleWindow, highlight, fullEnd,
+    zoomWindow, visibleWindow, setVisibleWindow, highlight, fullEnd, recordingEpoch,
     channelRegistry, slotGroups, maxSlots, presets, seriesCache, series, hasTimeline,
     savePresetDraft, setSavePresetDraft, activeSlots, activeChannelIds, presetId, chartState, insightLabel,
     previousStateLabel, expandGroups, colorFor,
