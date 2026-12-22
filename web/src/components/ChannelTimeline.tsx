@@ -5,6 +5,7 @@ import type { Phase, SeriesFixture } from "../types/contract";
 import { clipPhasesToWindow, phaseAtTime, phaseColor, phaseColorAlpha, phaseLabel } from "../lib/phases";
 import { elapsedClock, timelineTick } from "../lib/timeLabel";
 import { colors, fontMono } from "../theme/colors";
+import { escapeHtml } from "../lib/notebook";
 
 // Each channel is now downsampled independently (Spec 07 §11.2) — active
 // series no longer share a point at every x, so the readout can't lean on
@@ -68,10 +69,14 @@ export interface EventMarker {
 // y-axis stays honest about being an index rather than a value scale.
 // The active-channel chip row / picker lives one level up (Spec 07 §8) —
 // this component only draws what's already been decided active.
-const cursorLabels = new Map([
-  ["lane_a_volts", "Lane A"], ["lane_b_volts", "Lane B"],
-  ["egt1_f", "EGT 1"], ["egt2_f", "EGT 2"], ["egt3_f", "EGT 3"], ["egt4_f", "EGT 4"],
-]);
+// Issue #27: every cursor row names its channel. The label comes from the
+// channel's own metadata (the registry's short label, carried on the series);
+// only the lane volts keep their established shorter wording. A channel with
+// no label is named by its id, never left to its colour.
+const shortCursorLabels: Record<string, string> = { lane_a_volts: "Lane A", lane_b_volts: "Lane B" };
+function cursorLabel(id: string, label: string | undefined): string {
+  return shortCursorLabels[id] ?? (label?.trim() || id);
+}
 
 export function ChannelTimeline({ series, activeChannels, colorFor, phases, highlight, zoomWindow, onZoomChange, markers, worst }: Props) {
   // The chart registers its click listener once per mount.
@@ -97,7 +102,7 @@ export function ChannelTimeline({ series, activeChannels, colorFor, phases, high
       const max = values.length ? Math.max(...values) : 1;
       const range = max - min || 1;
       const data = points.map(([t, v]) => [t, v === null ? null : ((v - min) / range) * 100, v]);
-      return { id, unit: ch.unit, color, data };
+      return { id, unit: ch.unit, label: cursorLabel(id, ch.label), color, data };
     });
 
     // The zoom range is baked into the option itself (start/end percentages
@@ -172,6 +177,7 @@ export function ChannelTimeline({ series, activeChannels, colorFor, phases, high
         borderColor: colors.border,
         padding: 10,
         textStyle: { color: colors.textPrimary, fontSize: 11, fontFamily: fontMono },
+        confine: true,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         formatter: (params: any) => {
           const list = Array.isArray(params) ? params : [params];
@@ -182,13 +188,14 @@ export function ChannelTimeline({ series, activeChannels, colorFor, phases, high
             ? ` <span style="color:${phaseColor(phase)};">&#9679;</span> ${phaseLabel(phase)}`
             : "";
           const lines = [`<div style="font-family:${fontMono};font-size:10px;color:${colors.textSecondary};margin-bottom:4px;">${elapsedClock(t)} elapsed${phaseTag}</div>`];
-          for (const { id, unit, color, data } of seriesDefs) {
+          for (const { unit, label, color, data } of seriesDefs) {
             const point = nearestPoint(data, t);
             const real = point?.[2];
             if (real === null || real === undefined) continue;
-            const label = cursorLabels.get(id);
             lines.push(
-              `<div style="font-family:${fontMono};font-size:11px;color:${color};white-space:pre;">${real.toFixed(1)} ${unit}${label ? "  " + label : ""}</div>`
+              `<div data-cursor-row style="display:flex;justify-content:space-between;align-items:baseline;gap:16px;font-family:${fontMono};font-size:11px;color:${color};">`
+              + `<span style="white-space:nowrap;">${real.toFixed(1)} ${escapeHtml(unit)}</span>`
+              + `<span style="text-align:right;max-width:22ch;overflow-wrap:anywhere;">${escapeHtml(label)}</span></div>`
             );
           }
           return lines.join("");
