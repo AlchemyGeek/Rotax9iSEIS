@@ -1,4 +1,5 @@
 import type React from "react";
+import { useMemo } from "react";
 import { EngineStatus, type StatusSource } from "./EngineStatus";
 import type { Phase } from "../types/contract";
 import type { Timeline } from "../lib/useTimeline";
@@ -38,7 +39,8 @@ export function TimelinePanel({
 }) {
   const { visibleWindow } = tl;
   // Issue #8: post-flight WARMUP shown as cool-down (presentation only).
-  const shownPhases = presentPhases(phases);
+  // I023-UI-008 (A1): stable across re-renders, so a pan does not rebuild the chart.
+  const shownPhases = useMemo(() => presentPhases(phases), [phases]);
 
   function formatTimeRange(startS: number, endS: number): string {
     return timelineRange(startLocal, tz, startUtc, startS, endS);
@@ -53,7 +55,8 @@ export function TimelinePanel({
           const sg = tl.slotGroups.find((s) => s.id === id);
           return !(sg ? sg.members : [id]).some((cid) => availableSet.has(cid));
         })
-        .map((id) => tl.slotGroups.find((s) => s.id === id)?.label ?? tl.channelRegistry.find((c) => c.id === id)?.label ?? id)
+        .map((id) => id === "power_pct" ? "Engine power (%)" :
+          tl.slotGroups.find((s) => s.id === id)?.label ?? tl.channelRegistry.find((c) => c.id === id)?.label ?? id)
     : [];
 
   return (
@@ -153,7 +156,7 @@ export function TimelinePanel({
               {unavailableActiveLabels.join(", ")} not recorded in this log.
             </div>
           )}
-          <EngineStatus key={status?.key} source={status} window={visibleWindow} fullEnd={tl.fullEnd}
+          <EngineStatus key={status && status.flightId + ":" + status.key} source={status} window={visibleWindow} fullEnd={tl.fullEnd}
             startLocal={startLocal} tz={tz} navigate={tl.navigateTo}>
           <ChannelTimeline
             series={tl.series}

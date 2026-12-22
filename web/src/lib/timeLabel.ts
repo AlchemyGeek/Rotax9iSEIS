@@ -77,17 +77,43 @@ export function labelTime(label: string | null | undefined): WindowTime {
   return { short: shortWindow(full), full };
 }
 
-/** Spec 03 v0.37 §5.2 — the timeline header's visible range in the flight's local time and zone,
- * as the captions are: "08:26–08:27 PDT (1 min)". Without the flight's local time, UTC, said so. */
+/** Elapsed chart time. Split after rounding so the cursor never shows :60. */
+export function elapsedClock(seconds: number): string {
+  const t = Math.round(seconds);
+  return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0");
+}
+
+// Format each ECharts tick directly, including during wheel zoom and pan.
+export function timelineTick(seconds: number): string {
+  const ms = Math.round(seconds * 1000);
+  if (ms % 60000 === 0) return (ms / 60000) + "m";
+  const fraction = ms % 1000;
+  return elapsedClock(Math.floor(ms / 1000)) +
+    (fraction ? "." + String(fraction).padStart(3, "0").replace(/0+$/, "") : "");
+}
+
+function visibleDuration(span: number): string {
+  if (span >= 300) return Math.round(span / 60) + " min";
+  if (span > 0 && span < 1) return span < 0.001 ? "<1 ms" : Math.round(span * 1000) + " ms";
+  const seconds = Math.round(span);
+  if (seconds < 60) return seconds + " s";
+  return Math.floor(seconds / 60) + " min" + (seconds % 60 ? " " + seconds % 60 + " s" : "");
+}
+
+/** Spec 03 §5.2. Keep the flight wall clock independent of the browser time zone. */
 export function timelineRange(startLocal: string | null | undefined, tz: string | null | undefined,
   startUtc: string | null | undefined, startS: number, endS: number): string {
-  const mins = `(${Math.round((endS - startS) / 60)} min)`;
-  const a = startLocal ? clockAt(startLocal, startS) : null;
-  const b = startLocal ? clockAt(startLocal, endS) : null;
-  if (a && b) return `${a.slice(11, 16)}–${b.slice(11, 16)}${tz ? ` ${tz}` : ""} ${mins}`;
-  if (!startUtc) return "—";
-  const base = new Date(startUtc);
-  if (isNaN(base.getTime())) return "—";
-  const fmt = (t: number) => new Date(base.getTime() + t * 1000).toISOString().slice(11, 16);
-  return `${fmt(startS)}–${fmt(endS)} UTC ${mins}`;
+  const local = startLocal ? clockAt(startLocal, 0) : null;
+  if (!local && !startUtc) return "—";
+  // Treat local calendar fields as UTC solely for wall-clock arithmetic, as in clockAt.
+  const base = Date.parse(local ? local.replace(" ", "T") + "Z" : startUtc!);
+  if (!Number.isFinite(base)) return "—";
+  const span = endS - startS;
+  const precision = span >= 300 ? 16 : span < 1 ? 23 : 19;
+  const fmt = (t: number) => {
+    const ms = span >= 1 && (local || span < 300) ? Math.round(t) * 1000 : Math.round(t * 1000);
+    return new Date(base + ms).toISOString().slice(11, precision);
+  };
+  const zone = local ? (tz ? " " + tz : "") : " UTC";
+  return fmt(startS) + "–" + fmt(endS) + zone + " (" + visibleDuration(span) + ")";
 }

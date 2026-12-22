@@ -47,9 +47,14 @@ export interface EChartBaseProps {
   // [x, value, flightId, date]); not fired for markLine/markArea clicks.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   onPointClick?: (data: any) => void;
+  // I023-UI-008 (A1): identifies the zoom the option asks for (ChannelTimeline:
+  // its zoomWindow). While it is unchanged, a redraw keeps the x window the
+  // chart is actually showing — after a wheel zoom or drag — instead of
+  // snapping back to the option's stale range. Callers without it: unchanged.
+  zoomKey?: unknown;
 }
 
-export function EChartBase({ option, height, onZoom, onZoomY, onPointClick }: EChartBaseProps) {
+export function EChartBase({ option, height, onZoom, onZoomY, onPointClick, zoomKey }: EChartBaseProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
 
@@ -119,9 +124,28 @@ export function EChartBase({ option, height, onZoom, onZoomY, onPointClick }: EC
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const appliedZoomKey = useRef<unknown>(undefined);
   useEffect(() => {
-    chartRef.current?.setOption(option, { notMerge: true });
-  }, [option]);
+    const chart = chartRef.current;
+    if (!chart) return;
+    let next = option;
+    if (zoomKey !== undefined && appliedZoomKey.current === zoomKey) {
+      const dzOpt = (chart.getOption()?.dataZoom as { startValue?: number; endValue?: number }[] | undefined)?.[0];
+      const asked = (option.dataZoom as Record<string, unknown>[] | undefined)?.[0];
+      const xAxis = option.xAxis as { min?: unknown; max?: unknown } | undefined;
+      const min = typeof xAxis?.min === "number" ? xAxis.min : 0;
+      const max = xAxis?.max;
+      // Kept as start/end percentages of the new axis, the same mechanism the
+      // option uses, so the axis lays out exactly as for a navigated window.
+      if (asked && typeof max === "number" && max > min && dzOpt?.startValue !== undefined && dzOpt?.endValue !== undefined) {
+        const pct = (v: number) => Math.max(0, Math.min(100, ((v - min) / (max - min)) * 100));
+        next = { ...option, dataZoom: [{ ...asked, start: pct(dzOpt.startValue), end: pct(dzOpt.endValue) },
+          ...((option.dataZoom as Record<string, unknown>[]).slice(1))] };
+      }
+    }
+    appliedZoomKey.current = zoomKey;
+    chart.setOption(next, { notMerge: true });
+  }, [option, zoomKey]);
 
   return <div ref={containerRef} style={{ width: "100%", height }} />;
 }

@@ -116,12 +116,16 @@ def test_transport(registry_server):
     op = "engine_status_samples"
     first = call(op, **params)
     assert call(op, **params, cursor=None) == first
+    assert "recorded_gps" not in first["samples"][0] and "source_record" not in first["samples"][0]
     assert first["hardware_verified"] is False and not first["samples"][0]["selection"]
     second = call(op, **params, cursor=first["next_cursor"])
     token = second["samples"][0]["selection"]
     assert token
     detail = call(op, **params, selection=token)
     assert [s["raw"] for s in detail["samples"]] == [SET, CLEAR]
+    assert [s["source_record"] for s in detail["samples"]] == [1, 2]
+    assert [s["recorded_gps"] for s in detail["samples"]] == [
+        line.split(",")[COLS.index("GPS Date & Time")] for line in lines[1:3]]
     assert detail["samples"][1]["rpm"] == 3450 and detail["next_cursor"] is None
     for bad in ({"limit": True}, {"limit": 1001}, {"cursor": "abc"}, {"cursor": ""}, {"selection": None}, {"limit": 0}, {"selection": token, "cursor": token}):
         assert rpc(registry_server, op, {**params, **bad})["error"]["code"] == "BAD_PARAMS"
@@ -158,3 +162,49 @@ def test_positional_page_and_cached_parse(monkeypatch):
     second = page(data, NAME, "", "", 1000, first["next_cursor"])
     assert len(first["samples"]) == 1000 and len(second["samples"]) == 2
     assert second["samples"][0]["selection"]
+
+
+@pytest.mark.parametrize("gps", ["2025-01-01 12:00:03", "2025-01-01 11:59:46", "", "2025-02-31 00:00:00"])
+def test_endpoint_provenance(gps):
+    # Independent CSV and physical counters across sessions and rejected records.
+    lines = example([SET, SET, CLEAR, CLEAR, CLEAR])
+    lines[1] = field(lines[1], "GPS Date & Time", "2025-01-01 12:00:03")
+    lines[2] = field(lines[2], "GPS Date & Time", gps)
+    data = _csv(example([SET] * 5), lines, between=["", "short,row", "  ",
+                field(lines[0], "Session Time", "ERR")])
+    args = data, NAME+"#s02", "workspace", "flight"
+    first = page(*args, 2)
+    edge = page(*args, 2, first["next_cursor"])["samples"][0]
+    assert edge["selection"] and edge["elapsed_s"] == pytest.approx(2.06)
+    pair = page(*args, 2, selection=edge["selection"])["samples"]
+    assert [q["ordinal"] for q in pair] == [11, 12]
+    assert [q["source_record"] for q in pair] == [9, 10]
+    assert [q["recorded_gps"] for q in pair] == [
+        "2025-01-01 12:00:03", gps if gps.startswith("2025-01-01") else None]
+
+
+def test_alternate_composite_word_edges_remain_raw():
+    words = ["90400001", "90400003", "90400003", "90400001", SET, CLEAR]
+    lines = example(words)
+    rows = collect(lines, 1)
+    assert [i for i, q in enumerate(rows) if q["selection"]] == [1, 3, 5]
+    assert not rows[4]["continuous"]  # bit 2 also changed
+    for i in [1, 3, 5]:
+        pair = page(_csv(lines), NAME, "workspace", "flight", 1, selection=rows[i]["selection"])["samples"]
+        assert [q["raw"] for q in pair] == words[i-1:i+1]
+        assert [q["state"] for q in pair] == (["clear", "set"] if i == 1 else ["set", "clear"])
+
+
+@pytest.mark.parametrize("lag", [0, 1])
+def test_lane_loss_timing_and_unpaired_tach_loss(lag):
+    lines = example([SET, CLEAR, CLEAR, CLEAR, CLEAR])
+    lines[1+lag] = field(lines[1+lag], DEVICE_WORDS["A"], "00080000")
+    rows = collect(lines, 1)
+    assert bool(rows[1]["selection"]) == bool(lag)
+    assert rows[1+lag]["reason"] == "lane_uncertain"
+    assert not rows[2+lag]["continuous"]
+    lines = example([SET, CLEAR, CLEAR, CLEAR, CLEAR])
+    lines[-1] = field(lines[-1], "TACH (CAN)", "")
+    rows = collect(lines)
+    assert [i for i, q in enumerate(rows) if q["selection"]] == [1]
+    assert rows[-1]["state"] == "unknown" and not rows[-1]["continuous"]

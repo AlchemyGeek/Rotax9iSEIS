@@ -5,6 +5,9 @@
 // (Spec 13 reuses this registry as its first tier, so the two cannot
 // drift).
 export const INLINE_HELP = {
+  // Flight → Timeline (Spec 03 §5.2)
+  "timeline.engine_mode":
+    "Experimental ECO and POWER are inferred only for complete cycles — manufacturer validation is pending and hardware, source lane and freshness are unverified.",
   // Settings → Reference & Models
   "reference.outlier_z_threshold":
     "How far from your usual a flight must be before it is called out — lower flags more flights, including more ordinary variation.",
