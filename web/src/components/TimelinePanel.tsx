@@ -53,7 +53,8 @@ export function TimelinePanel({
           const sg = tl.slotGroups.find((s) => s.id === id);
           return !(sg ? sg.members : [id]).some((cid) => availableSet.has(cid));
         })
-        .map((id) => tl.slotGroups.find((s) => s.id === id)?.label ?? tl.channelRegistry.find((c) => c.id === id)?.label ?? id)
+        .map((id) => id === "power_pct" ? "Engine power (%)" :
+          tl.slotGroups.find((s) => s.id === id)?.label ?? tl.channelRegistry.find((c) => c.id === id)?.label ?? id)
     : [];
 
   return (
@@ -153,7 +154,7 @@ export function TimelinePanel({
               {unavailableActiveLabels.join(", ")} not recorded in this log.
             </div>
           )}
-          <EngineStatus key={status?.key} source={status} window={visibleWindow} fullEnd={tl.fullEnd}
+          <EngineStatus key={status && status.flightId + ":" + status.key} source={status} window={visibleWindow} fullEnd={tl.fullEnd}
             startLocal={startLocal} tz={tz} navigate={tl.navigateTo}>
           <ChannelTimeline
             series={tl.series}

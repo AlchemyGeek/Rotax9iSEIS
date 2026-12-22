@@ -15,7 +15,7 @@ const EXPECTED = [
   "trigger.enabled", "trigger.r2_min", "trigger.n_min", "trigger.baseline_deviation",
   "preview.counts",
   "journal.live_effect", "journal.change_notices",
-  "flight.excluded_from_reference",
+  "flight.excluded_from_reference", "timeline.engine_mode",
   "signal.strips", "signal.window",
 ];
 

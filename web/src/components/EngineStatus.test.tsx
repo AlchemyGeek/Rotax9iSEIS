@@ -56,9 +56,14 @@ it("leaves the chart alone without support, starts off and reads only the select
   rerender(<EngineStatus {...props} source={source}>Analog</EngineStatus>);
   expect(engineStatusSamples).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("checkbox"));
-  fireEvent.click(await screen.findByRole("button", { name: "2 nearby changes" }));
+  const edge = await screen.findByRole("button", { name: /09:10:02 EST · Inferred ECO → POWER/ });
+  fireEvent.focus(edge);
+  expect(screen.getByText(/09:10:02 EST · Inferred ECO/)).toBeTruthy();
+  fireEvent.blur(edge);
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(screen.getByText("Uncertain")).toBeTruthy();
   expect(engineStatusSamples).toHaveBeenLastCalledWith("fixture", { cursor: "next" });
-  fireEvent.change(screen.getByRole("combobox"), { target: { value: "0" } });
+  fireEvent.click(edge);
   await waitFor(() => expect(navigate).toHaveBeenCalledWith(0, 12));
   expect(engineStatusSamples).toHaveBeenLastCalledWith("fixture", { selection: "edge" });
   expect(screen.getByText(/Recorded change/).textContent).toContain("09:10:02 EST");
@@ -68,18 +73,23 @@ it("leaves the chart alone without support, starts off and reads only the select
   expect(values("CSV record")).toEqual(["10", "11"]);
   expect(values("Line after header")).toEqual(["12", "13"]);
   expect(screen.getByText("Analog")).toBeTruthy();
-  expect(document.body.textContent).not.toMatch(/ECO|POWER/);
-  const toggle = screen.getByRole("checkbox", { name: "Infer engine mode" });
-  fireEvent.click(toggle);
+  expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+  expect(screen.queryByText(/Infer engine mode|engine status bit 1/i)).toBeNull();
+  expect(values("Bit 1")).toEqual(["set", "clear"]);
+  expect(values("Status (hex)")).toEqual(["90400007", "90400005"]);
   expect(screen.getByText(/Recorded change/).textContent).toContain("Inferred ECO → POWER");
-  expect(screen.getByText(/No manufacturer validation/)).toBeTruthy();
-  expect(screen.getByRole("combobox").textContent).toContain("Inferred POWER → ECO");
+  expect(screen.queryByText(/manufacturer/i)).toBeNull();
+  expect(edge.getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "What is this?" }));
+  expect(screen.getByRole("tooltip").textContent).toContain("only for complete cycles");
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("tooltip")).toBeNull();
   expect(screen.getByText("3250")).toBeTruthy();
-  fireEvent.click(toggle);
-  expect(document.body.textContent).not.toMatch(/ECO|POWER/);
+  expect(screen.getByRole("group", { name: "Engine mode transitions" }).textContent).not.toMatch(/[↑↓0-9]/);
   expect(engineStatusSamples).toHaveBeenCalledTimes(3);
   expect(navigate).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole("checkbox", { name: /Experimental/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "ECO/POWER mode" }));
   expect(screen.queryByText(/Recorded change/)).toBeNull();
 });
 
@@ -105,8 +115,8 @@ it("keeps the strip for a retry, displays session time and handles absent EGT un
     .mockRejectedValueOnce({ code: "NOT_FOUND" });
   render(<EngineStatus {...props} source={{ client: { engineStatusSamples }, flightId: "f" }}>Analog</EngineStatus>);
   fireEvent.click(screen.getByRole("checkbox"));
-  const select = await screen.findByRole("combobox");
-  const pick = () => fireEvent.change(select, { target: { value: "0" } });
+  const target = await screen.findByRole("button", { name: /09:10:02/ });
+  const pick = () => fireEvent.click(target);
   pick();
   expect(await screen.findByText(/again to retry/)).toBeTruthy();
   pick();
@@ -143,6 +153,31 @@ it("keeps the chart zoom independent of visible-window feedback before opt-in", 
   expect(engineStatusSamples).not.toHaveBeenCalled();
 });
 
+
+it("distinguishes the numeric power channel from inferred mode", () => {
+  const tl = { hasTimeline: true, fullEnd: 120, zoomWindow: null, visibleWindow: [0, 120],
+    activeSlots: ["power_pct"], slotGroups: [], channelRegistry: [], savePresetDraft: null } as unknown as Timeline;
+  render(<TimelinePanel tl={tl} phases={[]} availableChannels={["rpm"]}
+    startUtc={null} hasPhaseWarning={false} emptyText="" />);
+  expect(screen.getByText("Engine power (%) not recorded in this log.")).toBeTruthy();
+});
+
+it("selects closely spaced transitions independently and explains ambiguity", async () => {
+  const far = { ...sample(4, false, "far"), elapsed_s: 100 };
+  const next = { ...sample(5, true, "next"), elapsed_s: 101 };
+  const loss = { ...sample(6, false, "loss"), elapsed_s: 102 };
+  const missing = { ...sample(7, false), state: "unknown" as const, continuous: false, elapsed_s: 103, reason: "lane_uncertain" };
+  const engineStatusSamples = vi.fn().mockResolvedValueOnce(page([before, changed, returned, far, next, loss, missing]))
+    .mockResolvedValueOnce(page([next, loss]));
+  render(<EngineStatus {...props} source={{ client: { engineStatusSamples }, flightId: "f" }}>Chart</EngineStatus>);
+  fireEvent.click(screen.getByRole("checkbox"));
+  const lossButton = await screen.findByRole("button", { name: /09:11:42 EST · Ambiguous · lane data loss/ });
+  fireEvent.click(lossButton);
+  await screen.findByText(/Recorded change/);
+  expect(lossButton.getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText(/Recorded change/).textContent).toContain("Ambiguous · lane data loss");
+  expect(engineStatusSamples).toHaveBeenLastCalledWith("f", { selection: "loss" });
+});
 
 function interpret(rows: EngineStatusRow[]) {
   const view: Overview = { lastOrdinal: 0, spans: [], changes: [] };
@@ -186,4 +221,39 @@ it("keeps tach loss, clock breaks, alternate words and mixed runs ambiguous", ()
     expect(v.changes.every(c => c.interpretation?.includes("other status word"))).toBe(true);
     expect(v.spans.every(s => !s.inferred)).toBe(true);
   }
+});
+
+it("restores only a verified selection without zooming again and resets for another flight", async () => {
+  const overview = page([before, changed, returned]);
+  const detail = page([before, changed]);
+  const engineStatusSamples = vi.fn().mockResolvedValueOnce(overview).mockResolvedValueOnce(detail)
+    .mockResolvedValueOnce(overview).mockResolvedValueOnce(detail)
+    .mockResolvedValueOnce(page([before, { ...changed, selection: "different" }, returned]));
+  const panel = (flightId: string) => {
+    const tl = { hasTimeline: true, fullEnd: 120, visibleWindow: [0, 120], zoomWindow: null,
+      savePresetDraft: null, navigateTo: navigate } as unknown as Timeline;
+    return <TimelinePanel tl={tl} status={{ key: "same", client: { engineStatusSamples }, flightId }}
+      phases={[]} availableChannels={null} startUtc={null} hasPhaseWarning={false} emptyText="" />;
+  };
+  const { rerender } = render(panel("one"));
+  const box = screen.getByRole("checkbox") as HTMLInputElement;
+  expect(box.checked).toBe(false);
+  fireEvent.click(box);
+  fireEvent.click(await screen.findByRole("button", { name: /Inferred ECO → POWER/ }));
+  await screen.findByText(/Recorded change/);
+  fireEvent.click(box);
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(screen.queryByText("Bit 1")).toBeNull();
+  fireEvent.click(box);
+  await screen.findByText(/Recorded change/);
+  expect(screen.getByRole("button", { pressed: true })).toBeTruthy();
+  expect(navigate).toHaveBeenCalledTimes(1);
+  fireEvent.click(box);
+  fireEvent.click(box);
+  expect(await screen.findByRole("group", { name: "Engine mode transitions" })).toBeTruthy();
+  expect(screen.queryByText(/Recorded change/)).toBeNull();
+  rerender(panel("two"));
+  expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(engineStatusSamples).toHaveBeenCalledTimes(5);
 });

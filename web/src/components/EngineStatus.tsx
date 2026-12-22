@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { EngineClient } from "../lib/engineClient";
 import type { EngineStatusPage } from "../types/contract";
-import { appendPage, spanAt, interpretRuns, clusters, type Change, type Overview } from "../lib/statusStrip";
+import { appendPage, interpretRuns, type Change, type Overview } from "../lib/statusStrip";
+import { InlineHelp } from "./InlineHelp";
 import { clockAt, into } from "../lib/timeLabel";
 
 export interface StatusSource {
@@ -18,20 +19,19 @@ interface Props {
   children: React.ReactNode;
 }
 
+const colors = { ECO: "#15805f", POWER: "#ac5500", Uncertain: "#687483" };
 const link = { padding: 0, border: 0, background: "none", color: "var(--link)", cursor: "pointer", fontSize: 12 };
 const caption = { fontSize: 11, color: "var(--text-secondary)" };
 
 export function EngineStatus({ source, children, window: [start, end], fullEnd, navigate, startLocal, tz }: Props) {
   const [enabled, enable] = useState(false);
-  const [infer, setInfer] = useState(false);
+  const lastSelection = useRef<string | undefined>(undefined);
   const [view, setView] = useState<Overview>();
   const [detail, setDetail] = useState<EngineStatusPage>();
   const [notice, setNotice] = useState("");
-  const [group, setGroup] = useState<Change[]>([]);
+  const [hover, setHover] = useState<Change>();
   const [width, setWidth] = useState(0);
   const track = useRef<HTMLDivElement>(null);
-  const cursor = useRef<HTMLDivElement>(null);
-  const readout = useRef<HTMLSpanElement>(null);
   const generation = useRef(0);
   const ready = enabled && view && end > start;
 
@@ -46,24 +46,23 @@ export function EngineStatus({ source, children, window: [start, end], fullEnd, 
   if (!source) return children;
   const { client, flightId } = source;
 
-  function time(t: number) {
+  function time(t: number, includeZone = true) {
     const local = startLocal && view?.timeSource === "gps" ? clockAt(startLocal, t) : null;
-    return local ? local.slice(11) + (tz ? " " + tz : "") : into(t);
+    return local ? local.slice(11) + (includeZone && tz ? " " + tz : "") : into(t);
   }
 
   function failed() {
     setView(undefined);
     setDetail(undefined);
-    setGroup([]);
+    lastSelection.current = undefined;
     setNotice("Evidence unavailable. Check the recording and retry.");
   }
 
   async function toggle(on: boolean) {
     const id = ++generation.current;
+    setHover(undefined);
     enable(on);
-    setInfer(false);
     setView(undefined);
-    setGroup([]);
     setDetail(undefined);
     setNotice(on ? "Reading recorded status…" : "");
     if (!on) return;
@@ -74,6 +73,7 @@ export function EngineStatus({ source, children, window: [start, end], fullEnd, 
         const page = await client.engineStatusSamples(flightId, { cursor });
         if (id !== generation.current) return;
         if (!page.supported) {
+          lastSelection.current = undefined;
           setNotice(page.reason === "build" ? "Unsupported or unknown SkyView build." :
             "No compatible engine status evidence in this recording.");
           return;
@@ -88,23 +88,28 @@ export function EngineStatus({ source, children, window: [start, end], fullEnd, 
       overview.spans.sort((a, b) => a.start - b.start);
       setView(overview);
       setNotice("");
+      // A token binds the recording version and endpoint. Never restore by list index.
+      const previous = overview.changes.find(c => c.selection === lastSelection.current);
+      lastSelection.current = undefined;
+      if (previous) await select(previous, false);
     } catch {
       if (id === generation.current) failed();
     }
   }
 
-  async function select(change: Change) {
+  async function select(change: Change, focus = true) {
+    lastSelection.current = undefined;
     const id = ++generation.current;
-    setGroup([]);
     setDetail(undefined);
     setNotice("Reading native samples…");
     try {
       const page = await client.engineStatusSamples(flightId, { selection: change.selection });
       if (id !== generation.current) return;
       if (page.samples.length !== 2 || page.samples[1].selection !== change.selection) return failed();
+      lastSelection.current = change.selection;
       setDetail(page);
       setNotice("");
-      navigate(Math.max(0, change.before - 10), Math.min(fullEnd, change.at + 10));
+      if (focus) navigate(Math.max(0, change.before - 10), Math.min(fullEnd, change.at + 10));
     } catch (error) {
       if (id !== generation.current) return;
       if (error && typeof error === "object" && "code" in error && error.code === "NOT_FOUND") return failed();
@@ -113,79 +118,63 @@ export function EngineStatus({ source, children, window: [start, end], fullEnd, 
   }
 
   const pct = (t: number) => 100 * (t - start) / (end - start);
-  const tick = (c: Change) => c.state === "set" ? "↑" : "↓";
-  const describe = (c: Change) => tick(c) + " " + c.state +
-    (infer ? " · " + (c.interpretation ?? "Ambiguous") : "");
+  const describe = (c: Change) => c.interpretation ?? "Ambiguous";
   const selected = detail && view?.changes.find(c => c.selection === detail.samples[1].selection);
-  function move(e: React.PointerEvent) {
-    if (!track.current || !cursor.current || !readout.current || !view) return;
-    const rect = track.current.getBoundingClientRect();
-    const dx = e.clientX - rect.left;
-    const t = start + dx / (rect.width || 1) * (end - start);
-    const inside = rect.width > 0 && dx >= 0 && dx <= rect.width;
-    cursor.current.hidden = !inside;
-    cursor.current.style.left = dx + "px";
-    const span = spanAt(view.spans, t);
-    const mode = infer && span ? (span.inferred ? " · Inferred " + span.inferred : " · Ambiguous") : "";
-    readout.current.textContent = inside ? time(t) + " · " + (span?.state ?? "unknown") + mode : "";
-  }
+  const visible = view?.changes.filter(c => c.at >= start && c.at <= end).sort((a,b) => a.at - b.at) ?? [];
 
-  return <div onPointerMove={move} onPointerLeave={() => {
-    if (cursor.current) cursor.current.hidden = true;
-    if (readout.current) readout.current.textContent = "";
-  }}>
-    <div style={{ ...caption, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-      <label><input type="checkbox" checked={enabled} onChange={e => void toggle(e.target.checked)} /> Experimental · engine status bit 1</label>
+  return <div>
+    <div style={{ ...caption, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+      <label><input type="checkbox" checked={enabled} onChange={e => void toggle(e.target.checked)} /> ECO/POWER mode</label>
+      <InlineHelp id="timeline.engine_mode" />
       {notice && <span role="status">{notice}</span>}
-      {ready && <label><input type="checkbox" checked={infer} onChange={e => {
-        setInfer(e.target.checked);
-        if (readout.current) readout.current.textContent = "";
-      }} /> Infer engine mode</label>}
-      {ready && <><span>↑ Set · ↓ Clear · Hatched: unknown</span><span className="mono" ref={readout} /></>}
     </div>
     {ready && <>
-      <div style={caption}>{infer ? <>
-        <strong>Experimental inference · No manufacturer validation.</strong>{" "}
-        Solid runs show inferred ECO (set) or POWER (clear) only for complete cycles.
-        Dashed runs are ambiguous. {view.laneGap && "Lane data loss leaves gaps. "}
-      </> : "Recorded bit only. "}Hardware, source lane and freshness unverified.</div>
-      {/* Match the existing ChannelTimeline grid insets. */}
-      <div ref={track} style={{ margin: "6px 24px 0 32px", height: 28, position: "relative", overflow: "hidden",
-        background: "repeating-linear-gradient(135deg,var(--panel-control) 0 3px,var(--border) 3px 4px)" }}>
-        {view.spans.map((s, i) => s.end < start || s.start > end ? null :
-          <div key={i} style={{ position: "absolute", left: pct(s.start)+"%", width: (pct(s.end)-pct(s.start))+"%",
-            minWidth: 2, height: 28, background: "var(--panel-control)" }}>
-            <div style={{ marginTop: s.state === "set" ? 4 : 20, height: 4,
-              color: s.state === "set" ? "var(--text-primary)" : "var(--text-secondary)",
-              background: infer && !s.inferred
-                ? "repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 7px)" : "currentColor" }} />
-          </div>)}
-        {width > 0 && clusters(view.changes, start, end, width).map(g =>
-          <button type="button" key={g[0].selection}
-            aria-label={g.length === 1 ? time(g[0].at)+" "+describe(g[0]) : g.length+" nearby changes"}
-            style={{ ...link, position: "absolute", left: "clamp(0px, calc("+pct(g[0].at)+"% - 12px), calc(100% - 24px))",
-              background: "var(--panel)", border: "1px solid var(--border)", top: 2, height: 24, minWidth: 24, borderRadius: 6 }}
-            onClick={() => g.length === 1 ? void select(g[0]) : setGroup(g)}>
-            {g.length === 1 ? tick(g[0]) : g.length}
-          </button>)}
-        <div ref={cursor} hidden style={{ position: "absolute", height: 28, borderLeft: "1px solid var(--text-primary)", pointerEvents: "none" }} />
+      {/* Same plot insets as ChannelTimeline. Unobserved intervals stay gray. */}
+      <div style={{ position: "relative", margin: "6px 24px 0 32px" }}>
+        <div ref={track} role="group" aria-label="Engine mode transitions" title="Uncertain"
+          style={{ height: 30, position: "relative", overflow: "hidden",
+            borderRadius: 4, background: colors.Uncertain }}>
+          {view.spans.map((s, i) => {
+            if (!s.inferred || s.end < start || s.start > end) return null;
+            const left = Math.max(0, pct(s.start));
+            const size = Math.min(100, pct(s.end)) - left;
+            return <div key={i} title={s.inferred} style={{ position: "absolute", left: left+"%", width: size+"%",
+              height: 30, lineHeight: "30px", textAlign: "center", fontSize: 12, fontWeight: 600,
+              background: colors[s.inferred], color: "white", overflow: "hidden" }}>
+              {size * width / 100 >= (s.inferred === "POWER" ? 60 : 40) && s.inferred}
+            </div>;
+          })}
+          {/* Divide close targets at their midpoint without changing painted intervals. */}
+          {visible.map((c, i) => {
+            const x = pct(c.at);
+            const radius = 1400 / (width || 1);
+            const left = Math.max(x - radius, i ? (x + pct(visible[i-1].at))/2 : 0);
+            const right = Math.min(x + radius, visible[i+1] ? (x + pct(visible[i+1].at))/2 : 100);
+            const label = time(c.at) + " · " + describe(c);
+            return <button type="button" key={c.selection} aria-label={label} title=""
+              onPointerEnter={() => setHover(c)} onPointerLeave={() => setHover(undefined)}
+              onFocus={() => setHover(c)} onBlur={() => setHover(undefined)}
+              onKeyDown={e => { if (e.key === "Escape") setHover(undefined); }}
+              aria-pressed={selected === c} onClick={() => { setHover(undefined); void select(c); }}
+              style={{ position: "absolute", left: left+"%", width: (right-left)+"%", top: 0, height: "100%",
+                minWidth: 0, padding: 0, border: 0, background: "transparent", cursor: "pointer", outlineOffset: -3 }}
+            />;
+          })}
+        </div>
+        {hover && visible.includes(hover) && <div aria-hidden="true" style={{ position: "absolute", bottom: "100%",
+          left: "50%", transform: "translateX(-50%)", pointerEvents: "none", background: "var(--panel)",
+          border: "1px solid var(--border)", borderRadius: 4, padding: "4px 8px", fontSize: 12,
+          width: "max-content", maxWidth: "100%", zIndex: 2 }}>{time(hover.at)} · {describe(hover)}</div>}
       </div>
-      {view.changes.length > 0 ? <div style={caption}>
-        <label>{group.length ? "Nearby changes" : "All changes"}{" "}
-          <select value="" onChange={e => {
-            if (e.target.value) void select((group.length ? group : view.changes)[Number(e.target.value)]);
-          }}>
-            <option value="">Select a change ({group.length || view.changes.length})</option>
-            {(group.length ? group : view.changes).map((c, i) =>
-              <option key={c.selection} value={i}>{time(c.at)} · {describe(c)}</option>)}
-          </select>
-        </label>
-        {group.length > 0 && <button type="button" style={link} onClick={() => setGroup([])}>All changes</button>}
-      </div> : <small>{view.spans.length ? "No adjacent bit changes recorded." : "No usable status samples."}</small>}
+      <div style={{ ...caption, display: "flex", justifyContent: "center", gap: 14, marginBlock: 4 }}>
+        {Object.entries(colors).map(([name, color]) => <span key={name}>
+          <span style={{ display: "inline-block", background: color, width: 9, height: 9, borderRadius: 2 }} /> {name}
+        </span>)}
+      </div>
     </>}
     {children}
     {detail && <details key={detail.samples[1].selection} style={{ ...caption, overflowX: "auto" }}>
-      <summary style={{ ...link, marginTop: 6 }}>Recorded change · {time(detail.samples[0].elapsed_s)} → {time(detail.samples[1].elapsed_s)}{infer && selected && <> · {selected.interpretation ?? "Ambiguous"}</>} · View evidence</summary>
+      <summary style={{ ...link, marginTop: 6 }}>Recorded change · {time(detail.samples[0].elapsed_s)} → {time(detail.samples[1].elapsed_s)}{selected && <> · {describe(selected)}</>} · View evidence</summary>
       Timeline time can differ from recorded GPS. CSV records skip blank lines. Exact switching time is unknown.
       <table style={{ overflowWrap: "anywhere" }}>
         <thead><tr><th>Recorded field</th><th>Previous</th><th>First changed</th></tr></thead>
